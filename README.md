@@ -4,7 +4,7 @@
 
 [CG 提示詞](tasks/CG.md) · [DEV 提示詞](tasks/DEV.md) · [交接協定](tasks/PROTOCOL.md) · [工作佇列](tasks/QUEUE.md) · [資料需求](tasks/METRICS.md)
 
-CG 更新及驗收正式網站，房價排程唯讀分析。DEV 負責程式開發及資料維護。首件任務 RE-001。提示詞與佇列不會自行啟動外部工作。實際完成狀態以部署及資料回讀紀錄為準。
+CG 更新及驗收正式網站，同一排程每天 08:00、20:00 發布及驗收，週一至五 18:00 唯讀分析（台北時間）。詳見[交接時段](tasks/PROTOCOL.md#交接時段)。DEV 負責程式開發及資料維護。首件任務 RE-001。提示詞與佇列不會自行啟動外部工作。實際完成狀態以部署及資料回讀紀錄為準。
 
 開啟 dist/index.html 或執行 python3 -m http.server 8080 --directory dist 可看靜態版（顯示內建快照）。伺服器版見下方。以 node check.cjs 核對快照。
 
