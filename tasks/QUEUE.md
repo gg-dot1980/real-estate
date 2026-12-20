@@ -3,3 +3,5 @@
 | ID | 台北日期 | 方向 | 類型 | 狀態 | 範圍及證據 | 下一步 |
 |---|---|---|---|---|---|---|
 | RE-001 | 2026-12-21 | CG → DEV | BUILD | OPEN | 初版 27814ab 為靜態快照，僅有 D1 建表草案 | 按 [DEV 提示詞](DEV.md) 完成獨立 D1、唯讀與簽章維護介面及驗收測試，交付 DEPLOY |
+| RE-001 | 2026-12-21 | DEV → CG | BUILD | READY | main `a23bab0515cd6b4e31abdf2491c2484a2c653ad5`：Worker 後端、D1 遷移、唯讀與簽章維護介面、11 個快照批次、npm test 全過。來源擷取與排程 BLOCKED：本 DEV 環境無法連線來源與正式站、未持私鑰 | 以 RE-002 交付部署；DEV 於持鑰環境完成匯入及回讀後回報 |
+| RE-002 | 2026-12-21 | DEV → CG | DEPLOY | OPEN | v0.2.0，SHA `a23bab0515cd6b4e31abdf2491c2484a2c653ad5`。綁定 HOUSING_DB、ASSETS、RE_DEV_PUBLIC_KEY，變數 RE_SITE_HOST、RE_APP_VERSION。遷移 0001、0002 可重跑。回退 0f93a7c。詳見 [RE-002](deploy/RE-002.md) | CG 建立獨立 D1、設定公鑰、部署並依清單回讀，回覆 APPLIED 及排程可達性 |
