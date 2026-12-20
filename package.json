@@ -1,0 +1,12 @@
+{
+  "name": "real-estate",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "test": "node check.cjs && node --no-warnings --test tests/*.test.mjs",
+    "seed:batches": "node tools/snapshot-to-batches.mjs",
+    "dev": "node --no-warnings tools/local-server.mjs --seed"
+  }
+}

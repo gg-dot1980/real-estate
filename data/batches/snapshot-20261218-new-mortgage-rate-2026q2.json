@@ -1,0 +1,22 @@
+{
+ "batch_id": "snapshot-20261218-new-mortgage-rate-2026q2",
+ "metric": "new_mortgage_rate",
+ "source_id": "jcic-cbc",
+ "period": "2026Q2",
+ "source_url": "https://www.cbc.gov.tw/public/data/Ebanking/%E8%BD%89%E8%BC%89%E5%BE%B5%E4%BF%A1.pdf",
+ "quality": "official",
+ "fetched_at": "2026-12-18",
+ "published_at": null,
+ "source_version": "snapshot-2026-12-18",
+ "raw_summary": "人工核對快照 2026-12-18（dist/data.js）；數值與期別依快照原樣匯入",
+ "rows": [
+  {
+   "area": "台北市",
+   "value": 2.43
+  },
+  {
+   "area": "新北市",
+   "value": 2.44
+  }
+ ]
+}

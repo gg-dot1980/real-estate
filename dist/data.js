@@ -1,5 +1,9 @@
 const snapshot = {
   date:'2026-12-18',
+  origin:'bundled',
+  periods:{ntpc:['2026-10','2026-11'],taipei:['2026-08','2026-09'],loans:'2026Q2'},
+  totals:{ntpc:[4347,3800]},
+  taipeiKpi:{transactions:[485,423],amount:[152.93,140.13],up:2,down:10},
   sources:[
     ['新北市地政局','2026/11','買賣移轉棟數','https://i.land.ntpc.gov.tw/iland/images/202611.pdf'],
     ['臺北市地政局','2026/09','房市交易與住宅價格指數','https://land.gov.taipei/News_Content.aspx?n=0ABE9F8A3E5B75C2&s=7076D7CDB4509AAC&sms=72544237BBE4C5F6'],

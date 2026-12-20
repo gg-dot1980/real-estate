@@ -10,3 +10,9 @@ assert.equal(data.taipei.length,4);
 assert.equal(((data.taipei[0][2]/data.taipei[0][1]-1)*100).toFixed(2),'-1.14');
 assert(data.loans.length===2&&data.loans.every(([,a,b])=>a>0&&a<=100&&b>0));
 console.log('Snapshot checks passed');
+// v0.2: page labels and totals come from the snapshot, not from app.js.
+assert.deepEqual(JSON.parse(JSON.stringify(data.periods)),{ntpc:['2026-10','2026-11'],taipei:['2026-08','2026-09'],loans:'2026Q2'});
+assert.deepEqual([...data.totals.ntpc],[4347,3800]);
+const app=require('node:fs').readFileSync('dist/app.js','utf8');
+for(const literal of ['4347','4,347','3,800','131.67','130.17','485','423','2026 年','8 月','11 月'])assert(!app.includes(literal),'hard-coded figure in app.js: '+literal);
+console.log('Label checks passed');

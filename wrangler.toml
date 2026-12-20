@@ -1,0 +1,21 @@
+# Reference deployment config (Cloudflare Workers-compatible runtime).
+# CG fills database_id from the dedicated housing D1 and sets the secret:
+#   wrangler secret put RE_DEV_PUBLIC_KEY   (Slime DEV Ed25519 public key, verified privately by CG)
+name = "taipei-housing"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "HOUSING_DB"
+database_name = "taipei-housing"
+database_id = "SET_BY_CG"
+migrations_dir = "migrations"
+
+[vars]
+RE_SITE_HOST = "taipei-housing.audihsu.chatgpt.site"
+RE_APP_VERSION = "0.2.0"

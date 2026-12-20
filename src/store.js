@@ -1,0 +1,251 @@
+// Housing D1 data access. All SQL is fixed and parameterised.
+import { METRICS, SOURCES, LIMITS } from './registry.js';
+import { sha256hex, b64url, b64decode } from './auth.js';
+
+export class InputError extends Error {
+  constructor(code, detail) { super(code); this.status = 422; this.code = code; this.detail = detail; }
+}
+const ISO = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
+const ID = /^[a-z0-9][a-z0-9._-]{2,80}$/;
+const nowIso = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+const KEY = 'metric,area,period,segment,unit,source_id,revision';
+
+function stable(v) {
+  if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}';
+  return JSON.stringify(v);
+}
+function need(cond, code, detail) { if (!cond) throw new InputError(code, detail); }
+
+// Validates shape and data scope. Scope violations throw (nothing is written);
+// data-quality problems are returned as checks so the run is still recorded.
+export function validateBatch(b) {
+  need(b && typeof b === 'object' && !Array.isArray(b), 'body_must_be_object');
+  need(ID.test(b.batch_id || ''), 'bad_batch_id');
+  const m = METRICS[b.metric]; need(m, 'unknown_metric', b.metric);
+  need(b.source_id === m.source, 'source_not_allowed_for_metric');
+  need(m.period.test(b.period || ''), 'bad_period');
+  need((b.unit ?? m.unit) === m.unit, 'bad_unit');
+  need(['official', 'proxy'].includes(b.quality || 'official'), 'bad_quality');
+  let src; try { src = new URL(b.source_url); } catch { src = null; }
+  need(src && src.protocol === 'https:' && src.host === SOURCES[m.source].host, 'source_url_not_allowed');
+  need(ISO.test(b.fetched_at || ''), 'bad_fetched_at');
+  need(b.published_at == null || ISO.test(b.published_at), 'bad_published_at');
+  need(Array.isArray(b.rows) && b.rows.length >= 1 && b.rows.length <= LIMITS.rows, 'bad_rows');
+  if (m.total) need(Number.isFinite(b.expect?.total), 'expect_total_required');
+  for (const r of b.rows) {
+    need(r && m.areas.includes(r.area), 'area_out_of_scope', r && r.area);
+    need(m.segments.includes(r.segment ?? 'all'), 'segment_out_of_scope', r.segment);
+  }
+  const checks = [], seen = new Set(), rows = [];
+  for (const r of b.rows) {
+    const seg = r.segment ?? 'all', k = r.area + '|' + seg;
+    const bad = seen.has(k) ? 'duplicate_row'
+      : (typeof r.value !== 'number' || !Number.isFinite(r.value)) ? 'value_not_number'
+      : (m.integer && !Number.isInteger(r.value)) ? 'value_not_integer'
+      : (m.min != null && r.value < m.min) || (m.max != null && r.value > m.max) ? 'value_out_of_range'
+      : (r.sample != null && !(Number.isInteger(r.sample) && r.sample >= 0)) ? 'bad_sample' : null;
+    if (seen.has(k)) { checks.push({ area: r.area, segment: seg, status: 'invalid', reason: bad }); continue; }
+    seen.add(k);
+    rows.push({ area: r.area, segment: seg, value: r.value, sample: r.sample ?? null });
+    checks.push({ area: r.area, segment: seg, status: bad ? 'invalid' : 'ok', reason: bad });
+  }
+  if (m.complete) for (const a of m.areas) for (const s of m.segments)
+    if (!seen.has(a + '|' + s)) checks.push({ area: a, segment: s, status: 'missing', reason: 'absent_in_batch' });
+  const actualTotal = rows.reduce((s, r) => s + (typeof r.value === 'number' ? r.value : 0), 0);
+  const summary = { expected_areas: b.expect?.areas ?? (m.complete ? m.areas.length : null), actual_areas: new Set(rows.map(r => r.area)).size,
+    expected_total: b.expect?.total ?? null, actual_total: +actualTotal.toFixed(6) };
+  if (summary.expected_areas != null && summary.expected_areas !== summary.actual_areas)
+    checks.push({ area: '_batch', segment: 'areas', status: 'invalid', reason: `areas ${summary.actual_areas}/${summary.expected_areas}` });
+  if (summary.expected_total != null)
+    checks.push({ area: '_batch', segment: 'total', status: Math.abs(summary.expected_total - summary.actual_total) < 1e-6 ? 'ok' : 'invalid',
+      reason: `sum ${summary.actual_total} expected ${summary.expected_total}` });
+  const verified = checks.every(c => c.status === 'ok');
+  return { metric: m, rows, checks, summary, verified };
+}
+
+export async function importBatch(db, b) {
+  const v = validateBatch(b);
+  const unit = v.metric.unit, quality = b.quality || 'official';
+  const content = await sha256hex(stable({ ...b, fetched_at: undefined }));
+  const prior = await db.prepare('SELECT id,status,content_sha256,seq FROM batches WHERE id=?').bind(b.batch_id).first();
+  if (prior) {
+    if (prior.content_sha256 !== content) throw Object.assign(new InputError('batch_id_reused_with_different_content'), { status: 409 });
+    return { batch_id: prior.id, status: prior.status, idempotent_replay: true, new_revisions: 0 };
+  }
+  const now = nowIso(), runId = 'run-' + b.batch_id;
+  // Latest verified value and highest revision of each key, to append revisions only on change.
+  const existing = (await db.prepare(
+    `SELECT o.area,o.segment,o.value,o.revision,b.status FROM observations o
+     JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+     WHERE o.metric=? AND o.period=? AND o.unit=? AND o.source_id=?`).bind(b.metric, b.period, unit, b.source_id).all()).results;
+  const maxRev = new Map(), current = new Map();
+  for (const e of existing) {
+    const k = e.area + '|' + e.segment;
+    maxRev.set(k, Math.max(maxRev.get(k) || 0, e.revision));
+    if (e.status === 'verified' && (!current.has(k) || current.get(k).revision < e.revision)) current.set(k, e);
+  }
+  const src = SOURCES[b.source_id];
+  const stmts = [
+    db.prepare('INSERT OR IGNORE INTO sources(id,url,cadence,description) VALUES(?,?,?,?)').bind(b.source_id, 'https://' + src.host + '/', src.cadence, src.org + '・' + src.title),
+    db.prepare('INSERT INTO runs(id,source_id,started_at,ended_at,status,detail) VALUES(?,?,?,?,?,?)')
+      .bind(runId, b.source_id, now, now, v.verified ? 'verified' : 'failed', JSON.stringify({ batch_id: b.batch_id, ...v.summary })),
+  ];
+  const s = v.summary;
+  stmts.push(db.prepare(`INSERT INTO batches(id,run_id,source_id,metric,period,status,content_sha256,raw_sha256,source_version,raw_summary,source_url,published_at,fetched_at,rows,
+    expected_areas,actual_areas,expected_total,actual_total,created_at,verified_at,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(b.batch_id, runId, b.source_id, b.metric, b.period, v.verified ? 'verified' : 'rejected', content, b.raw_sha256 ?? null, b.source_version ?? null,
+      b.raw_summary ? String(b.raw_summary).slice(0, 2000) : null, b.source_url, b.published_at ?? null, b.fetched_at, v.rows.length,
+      s.expected_areas, s.actual_areas, s.expected_total, s.actual_total, now, v.verified ? now : null, null));
+  let added = 0;
+  for (const r of v.rows) {
+    const k = r.area + '|' + r.segment, cur = current.get(k);
+    if (cur && cur.value === r.value) continue; // unchanged: rerun creates no duplicate
+    const rev = (maxRev.get(k) || 0) + 1; maxRev.set(k, rev); added++;
+    stmts.push(db.prepare(`INSERT INTO observations(${KEY},value,published_at,fetched_at,run_id,quality) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(b.metric, r.area, b.period, r.segment, unit, b.source_id, rev, r.value, b.published_at ?? null, b.fetched_at, runId, quality));
+    stmts.push(db.prepare(`INSERT INTO observation_meta(${KEY},batch_seq,sample) VALUES(?,?,?,?,?,?,?,(SELECT seq FROM batches WHERE id=?),?)`)
+      .bind(b.metric, r.area, b.period, r.segment, unit, b.source_id, rev, b.batch_id, r.sample));
+  }
+  for (const c of v.checks)
+    stmts.push(db.prepare('INSERT OR REPLACE INTO checks(run_id,metric,area,period,segment,status,reason,retry_at) VALUES(?,?,?,?,?,?,?,?)')
+      .bind(runId, b.metric, c.area, b.period, c.segment, c.status, c.reason, null));
+  stmts.push(db.prepare('UPDATE batches SET new_revisions=? WHERE id=?').bind(added, b.batch_id));
+  if (v.verified) stmts.push(db.prepare('UPDATE releases SET published_at=COALESCE(published_at,?),updated_at=? WHERE source_id=? AND metric=? AND period=?')
+    .bind(b.published_at ?? now, now, b.source_id, b.metric, b.period));
+  await db.batch(stmts);
+  return { batch_id: b.batch_id, run_id: runId, status: v.verified ? 'verified' : 'rejected', new_revisions: added, summary: s,
+    problems: v.checks.filter(c => c.status !== 'ok') };
+}
+
+// Records a run that produced no verified batch (source down, not yet published, ...),
+// with retry_at for each pending item. Values are never written here.
+export async function recordChecks(db, body) {
+  need(body && ID.test(body.run_id || ''), 'bad_run_id');
+  need(SOURCES[body.source_id], 'unknown_source');
+  need(['failed', 'partial'].includes(body.status), 'bad_status');
+  need(Array.isArray(body.checks) && body.checks.length >= 1 && body.checks.length <= LIMITS.rows, 'bad_checks');
+  for (const c of body.checks) {
+    const m = METRICS[c.metric];
+    need(m && m.source === body.source_id, 'metric_out_of_scope', c.metric);
+    need(m.period.test(c.period || '') && (m.areas.includes(c.area) || c.area === '_batch'), 'scope_out_of_range');
+    need(['pending', 'missing', 'unavailable', 'proxy'].includes(c.status), 'bad_check_status');
+    need(c.retry_at == null || ISO.test(c.retry_at), 'bad_retry_at');
+  }
+  const runId = 'run-' + body.run_id, now = nowIso();
+  if (await db.prepare('SELECT id FROM runs WHERE id=?').bind(runId).first()) return { run_id: runId, idempotent_replay: true };
+  const src = SOURCES[body.source_id];
+  await db.batch([
+    db.prepare('INSERT OR IGNORE INTO sources(id,url,cadence,description) VALUES(?,?,?,?)').bind(body.source_id, 'https://' + src.host + '/', src.cadence, src.org + '・' + src.title),
+    db.prepare('INSERT INTO runs(id,source_id,started_at,ended_at,status,detail) VALUES(?,?,?,?,?,?)').bind(runId, body.source_id, now, now, body.status, String(body.detail || '').slice(0, 500)),
+    ...body.checks.map(c => db.prepare('INSERT OR REPLACE INTO checks(run_id,metric,area,period,segment,status,reason,retry_at) VALUES(?,?,?,?,?,?,?,?)')
+      .bind(runId, c.metric, c.area, c.period, c.segment || 'all', c.status, String(c.reason || '').slice(0, 300), c.retry_at ?? null)),
+  ]);
+  return { run_id: runId, recorded: body.checks.length };
+}
+
+export async function upsertReleases(db, body) {
+  need(Array.isArray(body?.releases) && body.releases.length >= 1 && body.releases.length <= 200, 'bad_releases');
+  for (const r of body.releases) {
+    const m = METRICS[r.metric];
+    need(m && m.source === r.source_id && m.period.test(r.period || ''), 'release_out_of_scope');
+    need(ISO.test(r.expected_at || '') && (r.published_at == null || ISO.test(r.published_at)), 'bad_release_dates');
+  }
+  const now = nowIso(), src = id => SOURCES[id];
+  await db.batch(body.releases.flatMap(r => [
+    db.prepare('INSERT OR IGNORE INTO sources(id,url,cadence,description) VALUES(?,?,?,?)').bind(r.source_id, 'https://' + src(r.source_id).host + '/', src(r.source_id).cadence, src(r.source_id).org + '・' + src(r.source_id).title),
+    db.prepare(`INSERT INTO releases(source_id,metric,period,expected_at,published_at,note,updated_at) VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(source_id,metric,period) DO UPDATE SET expected_at=excluded.expected_at,published_at=COALESCE(excluded.published_at,releases.published_at),note=excluded.note,updated_at=excluded.updated_at`)
+      .bind(r.source_id, r.metric, r.period, r.expected_at, r.published_at ?? null, r.note ? String(r.note).slice(0, 300) : null, now),
+  ]));
+  return { upserted: body.releases.length };
+}
+
+// ---------- reads (verified batches only) ----------
+const CURRENT = `
+ SELECT o.metric,o.area,o.period,o.segment,o.unit,o.value,o.quality,o.source_id,o.revision,o.published_at,o.fetched_at,
+        m.sample,b.id AS batch_id,b.seq AS batch_seq,b.source_url,b.status AS batch_status,
+        (SELECT c.status FROM checks c WHERE c.run_id=b.run_id AND c.metric=o.metric AND c.area=o.area AND c.period=o.period AND c.segment=o.segment) AS check_status
+ FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq`;
+const LATEST = `b.status='verified' AND b.seq<=?1 AND o.revision=(SELECT MAX(o2.revision) FROM observations o2 JOIN observation_meta m2 USING(${KEY})
+   JOIN batches b2 ON b2.seq=m2.batch_seq AND b2.status='verified' AND b2.seq<=?1
+   WHERE o2.metric=o.metric AND o2.area=o.area AND o2.period=o.period AND o2.segment=o.segment AND o2.unit=o.unit AND o2.source_id=o.source_id)`;
+
+async function headSeq(db) { return (await db.prepare("SELECT COALESCE(MAX(seq),0) s FROM batches WHERE status='verified'").first()).s; }
+
+export async function listObservations(db, q) {
+  const metric = q.get('metric');
+  need(METRICS[metric], 'unknown_metric');
+  const limit = Math.min(Math.max(parseInt(q.get('limit') || '200', 10) || 200, 1), LIMITS.pageSize);
+  let asof, after = null;
+  if (q.get('cursor')) {
+    try { const c = JSON.parse(new TextDecoder().decode(b64decode(q.get('cursor')))); asof = c.s; after = c.a; } catch { throw new InputError('bad_cursor'); }
+    need(Number.isInteger(asof) && Array.isArray(after) && after.length === 4, 'bad_cursor');
+  } else asof = await headSeq(db);
+  const where = ['o.metric=?2'], args = [asof, metric];
+  for (const f of ['area', 'period', 'segment']) if (q.get(f)) { args.push(q.get(f)); where.push(`o.${f}=?${args.length}`); }
+  if (q.get('batch')) { args.push(q.get('batch')); where.push(`b.id=?${args.length} AND b.status='verified' AND b.seq<=?1`); }
+  else where.push(LATEST);
+  if (after) { args.push(...after); const n = args.length; where.push(`(o.period,o.area,o.segment,o.source_id)>(?${n - 3},?${n - 2},?${n - 1},?${n})`); }
+  args.push(limit + 1);
+  const rows = (await db.prepare(`${CURRENT} WHERE ${where.join(' AND ')} ORDER BY o.period,o.area,o.segment,o.source_id LIMIT ?${args.length}`).bind(...args).all()).results;
+  const more = rows.length > limit; if (more) rows.pop();
+  const last = rows[rows.length - 1];
+  const next = more ? b64url(new TextEncoder().encode(JSON.stringify({ s: asof, a: [last.period, last.area, last.segment, last.source_id] }))) : null;
+  return { metric, unit: METRICS[metric].unit, as_of_batch_seq: asof, count: rows.length, next_cursor: next, rows };
+}
+
+export async function status(db, env, now = new Date()) {
+  const iso = now.toISOString();
+  const schema = await db.prepare('SELECT MAX(version) v FROM schema_version').first();
+  const last = await db.prepare("SELECT MAX(verified_at) t, MAX(seq) s FROM batches WHERE status='verified'").first();
+  const metrics = [];
+  for (const [id, m] of Object.entries(METRICS)) {
+    const actual = await db.prepare("SELECT period,id,verified_at FROM batches WHERE metric=? AND status='verified' ORDER BY period DESC,seq DESC LIMIT 1").bind(id).first();
+    const expected = await db.prepare('SELECT period,expected_at FROM releases WHERE metric=? AND expected_at<=? ORDER BY period DESC LIMIT 1').bind(id, iso).first();
+    const overdue = (await db.prepare(`SELECT r.period,r.expected_at FROM releases r WHERE r.metric=? AND r.expected_at<=?
+      AND NOT EXISTS(SELECT 1 FROM batches b WHERE b.metric=r.metric AND b.period=r.period AND b.status='verified') ORDER BY r.period`).bind(id, iso).all()).results;
+    const revised = await db.prepare(`SELECT COUNT(*) n FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+      WHERE o.metric=? AND b.status='verified' AND o.revision>1`).bind(id).first();
+    const rejected = await db.prepare("SELECT id,period,created_at FROM batches WHERE metric=? AND status='rejected' ORDER BY seq DESC LIMIT 3").bind(id).all();
+    metrics.push({ metric: id, source_id: m.source, unit: m.unit, expected_period: expected?.period ?? null, actual_period: actual?.period ?? null,
+      latest_batch: actual?.id ?? null, verified_at: actual?.verified_at ?? null, missing_periods: overdue, revised_observations: revised.n, recent_rejected: rejected.results });
+  }
+  const retry = (await db.prepare(`SELECT c.metric,c.area,c.period,c.segment,c.status,c.reason,c.retry_at,c.run_id FROM checks c
+    WHERE c.status IN ('pending','missing','unavailable') AND NOT EXISTS(SELECT 1 FROM batches b WHERE b.metric=c.metric AND b.period=c.period AND b.status='verified')
+    ORDER BY c.retry_at IS NULL, c.retry_at LIMIT 200`).all()).results;
+  return { version: env.RE_APP_VERSION || 'dev', schema_version: schema?.v ?? null, generated_at: iso, latest_batch_seq: last?.s ?? 0,
+    last_success_at: last?.t ?? null, metrics, retry_queue: retry };
+}
+
+// Builds the page snapshot (same shape as dist/data.js) from the two latest verified periods.
+export async function snapshot(db) {
+  const seq = await headSeq(db);
+  const cur = async (metric, extra = '') => (await db.prepare(`${CURRENT} WHERE o.metric=?2 ${extra} AND ${LATEST} ORDER BY o.period,o.area,o.segment`).bind(seq, metric).all()).results;
+  const periods = rows => [...new Set(rows.map(r => r.period))].sort().slice(-2);
+  const problems = [];
+  const ntpc = await cur('building_transfers'), np = periods(ntpc);
+  const tpi = await cur('housing_price_index'), tp = periods(tpi);
+  const ltv = await cur('new_mortgage_ltv'), rate = await cur('new_mortgage_rate');
+  const lp = [...new Set(ltv.map(r => r.period))].sort().pop();
+  if (np.length < 2) problems.push('building_transfers needs 2 verified periods');
+  if (tp.length < 2) problems.push('housing_price_index needs 2 verified periods');
+  if (!lp) problems.push('new_mortgage_ltv missing');
+  if (problems.length) return { complete: false, problems, batch_seq: seq };
+  const val = (rows, p, area, seg = 'all') => rows.find(r => r.period === p && r.area === area && r.segment === seg)?.value;
+  const districts = [...new Set(ntpc.filter(r => np.includes(r.period)).map(r => r.area))].map(a => [a, val(ntpc, np[0], a), val(ntpc, np[1], a)]);
+  if (districts.some(d => d[1] == null || d[2] == null)) return { complete: false, problems: ['building_transfers districts differ between periods'], batch_seq: seq };
+  const taipei = ['全市', '大樓', '公寓', '小宅'].map(s => [s, val(tpi, tp[0], '台北市', s), val(tpi, tp[1], '台北市', s)]);
+  const tx = await cur('taipei_transactions', "AND o.area='台北市'"), amt = await cur('taipei_transaction_amount'), chg = await cur('taipei_district_change');
+  const kpi = { transactions: [val(tx, tp[0], '台北市'), val(tx, tp[1], '台北市')], amount: [val(amt, tp[0], '台北市'), val(amt, tp[1], '台北市')],
+    up: val(chg, tp[1], '台北市', 'up'), down: val(chg, tp[1], '台北市', 'down') };
+  const loans = ['台北市', '新北市'].map(c => [c, val(ltv, lp, c), val(rate, lp, c)]);
+  const urlOf = (rows, p) => rows.find(r => r.period === p)?.source_url;
+  const label = p => p.replace('-', '/').replace(/^(\d{4})Q/, '$1 Q');
+  const src = (id, rows, p) => [SOURCES[id].org, label(p), SOURCES[id].title, urlOf(rows, p)];
+  const fetched = [...ntpc, ...tpi, ...ltv].map(r => r.fetched_at).sort().pop();
+  return { complete: true, batch_seq: seq, date: fetched.slice(0, 10), origin: 'd1',
+    periods: { ntpc: np, taipei: tp, loans: lp }, sources: [src('ntpc-land', ntpc, np[1]), src('taipei-land', tpi, tp[1]), src('jcic-cbc', ltv, lp)],
+    districts, taipei, taipeiKpi: kpi, loans, totals: { ntpc: await Promise.all(np.map(async p => (await db.prepare(
+      "SELECT expected_total t FROM batches WHERE metric='building_transfers' AND period=? AND status='verified' AND seq<=? ORDER BY seq DESC LIMIT 1").bind(p, seq).first()).t)) } };
+}

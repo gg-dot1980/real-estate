@@ -1,0 +1,134 @@
+{
+ "batch_id": "snapshot-20261218-building-transfers-2026-10",
+ "metric": "building_transfers",
+ "source_id": "ntpc-land",
+ "period": "2026-10",
+ "source_url": "https://i.land.ntpc.gov.tw/iland/images/202611.pdf",
+ "quality": "official",
+ "fetched_at": "2026-12-18",
+ "published_at": null,
+ "source_version": "snapshot-2026-12-18",
+ "raw_summary": "人工核對快照 2026-12-18（dist/data.js）；數值與期別依快照原樣匯入",
+ "expect": {
+  "areas": 29,
+  "total": 4347
+ },
+ "rows": [
+  {
+   "area": "板橋區",
+   "value": 430
+  },
+  {
+   "area": "土城區",
+   "value": 236
+  },
+  {
+   "area": "中和區",
+   "value": 282
+  },
+  {
+   "area": "永和區",
+   "value": 88
+  },
+  {
+   "area": "新莊區",
+   "value": 404
+  },
+  {
+   "area": "泰山區",
+   "value": 87
+  },
+  {
+   "area": "五股區",
+   "value": 90
+  },
+  {
+   "area": "林口區",
+   "value": 353
+  },
+  {
+   "area": "三重區",
+   "value": 442
+  },
+  {
+   "area": "蘆洲區",
+   "value": 72
+  },
+  {
+   "area": "新店區",
+   "value": 400
+  },
+  {
+   "area": "深坑區",
+   "value": 13
+  },
+  {
+   "area": "石碇區",
+   "value": 1
+  },
+  {
+   "area": "坪林區",
+   "value": 1
+  },
+  {
+   "area": "烏來區",
+   "value": 0
+  },
+  {
+   "area": "樹林區",
+   "value": 66
+  },
+  {
+   "area": "三峽區",
+   "value": 94
+  },
+  {
+   "area": "鶯歌區",
+   "value": 116
+  },
+  {
+   "area": "汐止區",
+   "value": 205
+  },
+  {
+   "area": "金山區",
+   "value": 47
+  },
+  {
+   "area": "萬里區",
+   "value": 15
+  },
+  {
+   "area": "淡水區",
+   "value": 491
+  },
+  {
+   "area": "三芝區",
+   "value": 35
+  },
+  {
+   "area": "石門區",
+   "value": 3
+  },
+  {
+   "area": "八里區",
+   "value": 361
+  },
+  {
+   "area": "瑞芳區",
+   "value": 10
+  },
+  {
+   "area": "平溪區",
+   "value": 1
+  },
+  {
+   "area": "雙溪區",
+   "value": 1
+  },
+  {
+   "area": "貢寮區",
+   "value": 3
+  }
+ ]
+}

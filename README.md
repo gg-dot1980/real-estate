@@ -1,4 +1,4 @@
-# 雙北房市觀測站 v0.1
+# 雙北房市觀測站 v0.2
 
 ## CG 與 DEV 協作
 
@@ -6,13 +6,25 @@
 
 CG 更新及驗收正式網站，房價排程唯讀分析。DEV 負責程式開發及資料維護。首件任務 RE-001。提示詞與佇列不會自行啟動外部工作。實際完成狀態以部署及資料回讀紀錄為準。
 
-開啟 dist/index.html 或在專案根目錄執行 python3 -m http.server 8080 --directory dist。無須 API 金鑰或建置。以 node check.cjs 核對快照。
+開啟 dist/index.html 或執行 python3 -m http.server 8080 --directory dist 可看靜態版（顯示內建快照）。伺服器版見下方。以 node check.cjs 核對快照。
 
 ## 初版範圍
 
 - dist/data.js 保存經人工核對的公開統計與原始連結。新北為 2026/10、11 月建物移轉棟數，台北為 8、9 月住宅價格指數。分開比較。房貸為聯徵 2026 Q2，全市平均不能代替第二戶。
 - dist/app.js 提供總覽、區域排序和搜尋、篩選後 CSV、房貸與政策、資料查核。來源與缺漏見資料查核。總覽與資料期間標籤對應本版快照，更新須同步更換及核對。
-- database/001.sql 為獨立 D1 的初始結構，尚未部署。無自動抓取、定時任務或線上寫入。正式資料接入前保留現有報告流程。
+- database/001.sql 為獨立 D1 的初始結構，與 migrations/0001_init.sql 相同（測試會比對）。
+
+## 伺服器版本（v0.2，RE-001）
+
+- src/worker.js：Workers 相容後端。綁定 HOUSING_DB（獨立房市 D1）、ASSETS（dist/）、RE_DEV_PUBLIC_KEY（Slime DEV Ed25519 公鑰，secret）；選用 RE_SITE_HOST、RE_READ_TOKEN、RE_APP_VERSION。參考設定見 wrangler.toml。
+- migrations/：版本化遷移，只用 IF NOT EXISTS 與 INSERT OR IGNORE，可重跑。schema_version 記錄已套用版本。
+- 唯讀：GET /api/v1/status、/api/v1/observations（metric 必填；area、period、segment、batch、cursor、limit）、/api/v1/snapshot（頁面資料）。只讀已驗證批次的最新修訂版，分頁游標固定批次序。
+- 維護（須 Ed25519 簽章）：POST /api/v1/dev/batches（指定來源批次匯入，自動驗證區數、合計、範圍；未通過標 rejected 不覆蓋前版；值變動才追加修訂版）、POST /api/v1/dev/checks（來源故障、未公布、缺漏與 retry_at）、POST /api/v1/dev/releases（預計與實際發布）、GET /api/v1/dev/whoami、/api/v1/dev/audit。無任意 SQL、代理、刪除或授權變更路由。
+- 簽章：標頭 x-re-timestamp、x-re-nonce、x-re-content-sha256、x-re-key-id、x-re-signature；簽署內容含方案、用途、站台、方法、路徑、排序後查詢、時間、nonce、內容摘要。±300 秒、nonce 一次性、HTTPS 與站台綁定。未設定公鑰時維護介面一律 503。
+- 前端：先讀 /api/v1/snapshot；D1 無完整已驗證批次或介面失效時，顯示內建快照與原期別並標示原因。期別、合計與 KPI 皆來自資料，不寫死在 app.js。
+- data/batches/：由 tools/snapshot-to-batches.mjs 從 dist/data.js 產生的歷史快照批次（原期別）。
+- tools/dev-client.mjs：DEV 簽章客戶端，私鑰只從本機檔案讀取（OpenSSH 未加密或 PKCS8 PEM）。例：RE_BASE=https://站台 RE_DEV_KEY_FILE=金鑰路徑 node tools/dev-client.mjs import data/batches/*.json。
+- 測試：npm test（快照核對與 13 組後端測試，Node ≥ 22.5，無相依套件）。npm run dev 以 SQLite 測試庫在本機啟動並匯入快照批次。tests/ui.check.mjs 為 Playwright 瀏覽器測試。
 
 ## 接入規格
 

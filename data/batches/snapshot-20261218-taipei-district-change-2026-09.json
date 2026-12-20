@@ -1,0 +1,24 @@
+{
+ "batch_id": "snapshot-20261218-taipei-district-change-2026-09",
+ "metric": "taipei_district_change",
+ "source_id": "taipei-land",
+ "period": "2026-09",
+ "source_url": "https://land.gov.taipei/News_Content.aspx?n=0ABE9F8A3E5B75C2&s=7076D7CDB4509AAC&sms=72544237BBE4C5F6",
+ "quality": "official",
+ "fetched_at": "2026-12-18",
+ "published_at": null,
+ "source_version": "snapshot-2026-12-18",
+ "raw_summary": "人工核對快照 2026-12-18（dist/data.js）；數值與期別依快照原樣匯入",
+ "rows": [
+  {
+   "area": "台北市",
+   "segment": "up",
+   "value": 2
+  },
+  {
+   "area": "台北市",
+   "segment": "down",
+   "value": 10
+  }
+ ]
+}
