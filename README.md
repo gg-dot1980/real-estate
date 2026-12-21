@@ -1,4 +1,4 @@
-# 雙北房市觀測站 v0.2
+# 雙北房市觀測站 v0.3
 
 ## CG 與 DEV 協作
 
@@ -32,7 +32,8 @@ CG 更新及驗收正式網站，同一排程每天 08:00、20:00 發布及驗�
 - tools/fetch-sources.mjs：讀正式站已驗證期別，抓最新已公布文件及之後各期，經簽章介面匯入（站端驗區數、全市合計與範圍，不合格標 rejected 不覆蓋前版），同步預計／實際發布日；未公布、逾期或來源故障寫入 checks 並附 retry_at（下一個平日 17:30 台北時間）。--dry-run 只解析、--since YYYY-MM 回補歷史、--report 輸出非敏感執行紀錄。需 pdftotext（poppler-utils）。
 - 金鑰：RE_DEV_KEY_B64_ENV 指定存放 base64 PKCS8 DER 私鑰的環境變數名稱，私鑰不落地、不輸出；或沿用 RE_DEV_KEY_FILE。例：RE_BASE=https://站台 RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs --report run.json
 - 排程：DEV 雲端環境的排程任務於週一至五 17:12（台北時間）啟動新工作階段執行上列指令，目標 17:30 前完成首輪、17:50 前彙整缺口；有新期別、修訂或阻塞時才在 QUEUE 追加 DATA 列。發布行事曆為依歷史推估：新北次月 1–2 日、臺北資料月後第 3 個月下旬。
-- 臺北 12 區明細在附件 PDF（www-ws.gov.taipei），DEV 環境尚未開放該主機，目前只接全市值。
+- 臺北 12 區明細取自新聞稿附件「動態資訊重點整理」PDF（www-ws.gov.taipei，批次 source_url 記新聞稿頁、raw_summary 記附件網址），站端以新聞稿全市值核對 12 區合計。2026-08 起的版面可解析；更早期為無區名的長條圖，留缺不推估。行政區交易總額需站台 0.3.0（RE-004）才接受，抓取程式依 status.version 自動切換。
+- 雲端環境的 Node fetch 須加 NODE_USE_ENV_PROXY=1 才走代理（否則 www-ws.gov.taipei 解析失敗）。
 
 ## 接入規格
 

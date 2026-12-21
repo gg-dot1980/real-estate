@@ -7,11 +7,11 @@ import { openD1, migrate } from './d1-shim.mjs';
 import worker from '../src/worker.js';
 import { signHeaders } from '../src/auth.js';
 import { signer } from '../tools/dev-client.mjs';
-import { parseNtpcPdfText, parseTaipeiRelease, parseTaipeiList, NTPC_PDF, TAIPEI_LIST, TAIPEI_ITEM, addMonths } from '../tools/sources.mjs';
+import { parseNtpcPdfText, parseTaipeiRelease, parseTaipeiList, parseTaipeiKeyPdfText, findTaipeiKeyPdf, NTPC_PDF, TAIPEI_LIST, TAIPEI_ITEM, addMonths } from '../tools/sources.mjs';
 import { runFetch, nextSlot } from '../tools/fetch-sources.mjs';
 
 const fx = f => readFileSync(new URL('fixtures/' + f, import.meta.url), 'utf8');
-const NTPC_TXT = fx('ntpc-202611.txt'), TPE_09 = fx('taipei-2026-09.html'), TPE_07 = fx('taipei-2026-07.html'), LIST = fx('taipei-list.html');
+const KEY_09 = fx('taipei-key-2026-09.txt'), NTPC_TXT = fx('ntpc-202611.txt'), TPE_09 = fx('taipei-2026-09.html'), TPE_07 = fx('taipei-2026-07.html'), LIST = fx('taipei-list.html');
 const meta = { ym: '2026-11', source_url: NTPC_PDF('2026-11'), raw_sha256: 'a'.repeat(64), published_at: '2026-12-01', fetched_at: '2026-12-21T00:00:00Z' };
 
 test('ntpc PDF text: 29 districts, both columns, totals 4,347 / 3,800', () => {
@@ -156,4 +156,29 @@ test('dry run builds batches without writing', async () => {
   const r = await runFetch({ api: s.api, fetchImpl: web(docs()), pdfToText: fakePdf(NTPC_TXT), now: NOW, dryRun: true });
   assert.equal(r.sources.ntpc.built.length, 2); assert.equal(r.sources.ntpc.batches.length, 0);
   assert.equal(await s.count(), before);
+});
+
+test('taipei key PDF: 12 districts that add up to the city totals; release with attachment imports district batches', async () => {
+  const d = parseTaipeiKeyPdfText(KEY_09, '2026-09');
+  assert.equal(d.transactions.length, 12); assert.equal(d.amount.length, 12);
+  assert.equal(d.transactions.reduce((a, r) => a + r.value, 0), 423);
+  assert.equal(+d.amount.reduce((a, r) => a + r.value, 0).toFixed(2), 140.13);
+  assert.deepEqual(d.transactions.find(r => r.area === '中山區'), { area: '中山區', value: 63 });
+  assert.throws(() => parseTaipeiKeyPdfText(KEY_09, '2026-08'), /title period/);
+  assert.throws(() => parseTaipeiKeyPdfText(KEY_09.replace(/^中山 .*\n/m, ''), '2026-09'), /of 12 districts/);
+  const PDF_URL = 'https://www-ws.gov.taipei/Download.ashx?u=abc&n=def&icon=..pdf';
+  const html = TPE_09.replace('</div>', `<a href="${PDF_URL.replace(/&/g, '&amp;')}" data-ccms_hitcount_relfile='X' title="[另開新視窗]" data-title="11512動態資訊重點整理" target="_blank">重點整理</a></div>`);
+  assert.equal(findTaipeiKeyPdf(html), PDF_URL);
+  const s = await seeded(), docs2 = { [TAIPEI_LIST]: LIST, [TAIPEI_ITEM('7076D7CDB4509AAC')]: html, [PDF_URL]: PDF };
+  const r = await runFetch({ api: s.api, fetchImpl: web(docs2), pdfToText: () => KEY_09, now: NOW, sources: ['taipei'], districtAmount: true });
+  const dist = r.sources.taipei.batches.filter(b => b.new_revisions === 12);
+  assert.deepEqual(dist.map(b => [b.metric, b.status]), [['taipei_transactions', 'verified'], ['taipei_transaction_amount', 'verified']], JSON.stringify(r.sources.taipei));
+  const obs = (await s.api('GET', '/api/v1/observations?metric=taipei_transaction_amount&period=2026-09')).body.rows;
+  assert.equal(obs.length, 13); assert.equal(obs.find(o => o.area === '大安區').value, 26.37);
+  const snap = (await s.api('GET', '/api/v1/snapshot')).body;
+  assert.deepEqual(snap.taipeiKpi.transactions, [485, 423], 'city KPI unaffected by district rows');
+  // Without the 0.3.0 site only district transactions are sent.
+  const s2 = await seeded();
+  const r2 = await runFetch({ api: s2.api, fetchImpl: web(docs2), pdfToText: () => KEY_09, now: NOW, sources: ['taipei'] });
+  assert.equal(r2.sources.taipei.batches.filter(b => b.new_revisions === 12).length, 1);
 });

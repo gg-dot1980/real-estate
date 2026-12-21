@@ -16,7 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NTPC_PDF, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, expectedAt, addMonths, sha256 } from './sources.mjs';
+import { NTPC_PDF, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, findTaipeiKeyPdf, parseTaipeiKeyPdfText, finalize, expectedAt, addMonths, sha256 } from './sources.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
 const TPE_OFFSET = 8 * 3600e3;
@@ -92,7 +92,7 @@ async function ntpcPass({ fetchImpl, pdfToText, from, now }) {
   return out;
 }
 
-async function taipeiPass({ fetchImpl, from, now }) {
+async function taipeiPass({ fetchImpl, pdfToText, from, now, districtAmount }) {
   const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now);
   const list = await get(fetchImpl, TAIPEI_LIST);
   const items = list.status === 200 ? parseTaipeiList(list.buf.toString('utf8')) : [];
@@ -107,6 +107,7 @@ async function taipeiPass({ fetchImpl, from, now }) {
       const published_at = bs.find(b => b.period === it.period).published_at;
       for (const metric of TAIPEI_METRICS) out.releases.push({ source_id: 'taipei-land', metric, period: it.period, expected_at: expectedAt('taipei-land', it.period), published_at, note: 'expected_at 為估計（資料月後第 3 個月下旬）' });
       out.notes.push(`${it.period} 新聞稿（${published_at}）取得`);
+      out.batches.push(...await taipeiDistricts({ fetchImpl, pdfToText, html: r.buf.toString('utf8'), period: it.period, url, published_at, fetched_at, bs, districtAmount, notes: out.notes }));
     } catch (e) {
       for (const metric of TAIPEI_METRICS) out.checks.push({ metric, area: '_batch', period: it.period, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message });
       out.notes.push(`${it.period} 新聞稿失敗：${e.message}`);
@@ -130,7 +131,29 @@ async function taipeiPass({ fetchImpl, from, now }) {
   return out;
 }
 
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, now = new Date(), since, sources = ['ntpc', 'taipei'], dryRun = false }) {
+// 12-district transactions (and amounts when the site accepts them) from the release's "動態資訊重點整理" PDF.
+// Batches are checked by the site against the city totals from the release text. Failure here leaves the city values intact.
+async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, published_at, fetched_at, bs, districtAmount, notes }) {
+  const pdfUrl = findTaipeiKeyPdf(html);
+  if (!pdfUrl) { notes.push(`${period} 無重點整理附件，行政區明細缺`); return []; }
+  const r = await get(fetchImpl, pdfUrl);
+  if (r.status !== 200 || r.buf.subarray(0, 5).toString('latin1') !== '%PDF-') { notes.push(`${period} 重點整理附件未取得（${r.error || 'HTTP ' + r.status}）`); return []; }
+  let d;
+  try { d = parseTaipeiKeyPdfText(pdfToText(r.buf), period); } catch (e) { notes.push(`${period} 重點整理解析失敗：${e.message}`); return []; }
+  const city = metric => bs.find(b => b.metric === metric && b.period === period).rows[0].value;
+  const raw_sha256 = sha256(r.buf);
+  const mk = (metric, rows, total, what) => finalize({ metric, source_id: 'taipei-land', period, source_url: url, quality: 'official', fetched_at, published_at, raw_sha256,
+    source_version: `taipei-keypdf-${published_at}-${raw_sha256.slice(0, 12)}`, expect: { areas: 12, total },
+    raw_summary: `臺北市地政局 ${published_at} 新聞稿附件「動態資訊重點整理」${what}（${pdfUrl.slice(0, 160)}）`, rows });
+  const out = [mk('taipei_transactions', d.transactions, city('taipei_transactions'), '行政區買賣交易件數')];
+  if (districtAmount) out.push(mk('taipei_transaction_amount', d.amount, city('taipei_transaction_amount'), '行政區買賣交易總額'));
+  notes.push(`${period} 行政區明細 12 區取得${districtAmount ? '（件數、總額）' : '（件數；總額待站台 0.3.0）'}`);
+  return out;
+}
+
+const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
+
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, now = new Date(), since, sources = ['ntpc', 'taipei'], dryRun = false, districtAmount }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -139,7 +162,7 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
   const report = { run: runTag, now: isoZ(now), dry_run: dryRun, retry_at: nextSlot(now), sources: {} };
   const passes = {
     ntpc: () => ntpcPass({ fetchImpl, pdfToText, now, from: since || actual('building_transfers') || fallback }),
-    taipei: () => taipeiPass({ fetchImpl, now, from: since || actual('housing_price_index') || addMonths(fallback, -2) }),
+    taipei: () => taipeiPass({ fetchImpl, pdfToText, now, districtAmount: districtAmount ?? versionAtLeast(status?.version, '0.3.0'), from: since || actual('housing_price_index') || addMonths(fallback, -2) }),
   };
   const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land' };
   for (const name of sources) {

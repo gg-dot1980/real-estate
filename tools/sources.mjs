@@ -1,7 +1,7 @@
 // Source adapters for incremental fetching: new Taipei City / New Taipei City land administration releases.
 // Parsers are pure (text in, batches out) so they can be tested on saved fixtures; fetching lives in fetch-sources.mjs.
 import { createHash } from 'node:crypto';
-import { NTPC_DISTRICTS } from '../src/registry.js';
+import { NTPC_DISTRICTS, TAIPEI_DISTRICTS } from '../src/registry.js';
 
 export const NTPC_PDF = ym => `https://i.land.ntpc.gov.tw/iland/images/${ym.replace('-', '')}.pdf`;
 export const NTPC_HOME = 'https://i.land.ntpc.gov.tw/iland/';
@@ -130,4 +130,33 @@ export function expectedAt(source_id, period) {
   if (source_id === 'ntpc-land') return `${addMonths(period, 1)}-03T09:30:00Z`;
   if (source_id === 'taipei-land') return `${addMonths(period, 3)}-28T09:30:00Z`;
   throw new Error('no calendar for ' + source_id);
+}
+
+// ---------- Taipei: "動態資訊重點整理" PDF attached to the release (12-district transactions and amounts) ----------
+// The attachment lives on www-ws.gov.taipei; batches cite the release page on land.gov.taipei as source_url
+// and record the attachment in raw_summary.
+export function findTaipeiKeyPdf(html) {
+  const m = String(html).match(/href="(https:\/\/www-ws\.gov\.taipei\/Download\.ashx\?[^"]+)"[^>]*data-title="(\d{5})動態資訊重點整理"/);
+  return m ? m[1].replace(/&amp;/g, '&') : null;
+}
+
+export function parseTaipeiKeyPdfText(text, period) {
+  const t = String(text);
+  const title = t.match(/臺北市\s*\[(\d{2,3})\/(\d{1,2})\]\s*住宅價量動態/);
+  need(title && roc(title[1], title[2]) === period, `taipei-key: title period ${title && roc(title[1], title[2])} != ${period}`);
+  const start = t.indexOf('買賣交易件數圖'), end = t.indexOf('交易量(件數)', start);
+  need(start >= 0 && end > start, 'taipei-key: district chart not found');
+  const tx = new Map(), amt = new Map();
+  for (const line of t.slice(start, end).split('\n')) {
+    const m = line.trim().match(/^(\S{2})\s+([\d,]+)\s+(\S{2})\s+([\d.,]+)$/);
+    if (!m) continue;
+    const a = m[1] + '區', b = m[3] + '區';
+    need(TAIPEI_DISTRICTS.includes(a) && TAIPEI_DISTRICTS.includes(b), `taipei-key: unknown district ${m[1]}/${m[3]}`);
+    need(!tx.has(a) && !amt.has(b), 'taipei-key: duplicate district');
+    tx.set(a, num(m[2])); amt.set(b, num(m[4]));
+  }
+  need(tx.size === 12 && amt.size === 12, `taipei-key: ${tx.size}/${amt.size} of 12 districts`);
+  const order = d => TAIPEI_DISTRICTS.indexOf(d);
+  const rows = map => [...map].sort((x, y) => order(x[0]) - order(y[0])).map(([area, value]) => ({ area, value }));
+  return { transactions: rows(tx), amount: rows(amt) };
 }
