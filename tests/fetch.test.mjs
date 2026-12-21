@@ -1,0 +1,159 @@
+// Incremental source fetch: parsers on saved public fixtures, then end-to-end through the signed API on a test D1.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { generateKeyPairSync, createPublicKey } from 'node:crypto';
+import { openD1, migrate } from './d1-shim.mjs';
+import worker from '../src/worker.js';
+import { signHeaders } from '../src/auth.js';
+import { signer } from '../tools/dev-client.mjs';
+import { parseNtpcPdfText, parseTaipeiRelease, parseTaipeiList, NTPC_PDF, TAIPEI_LIST, TAIPEI_ITEM, addMonths } from '../tools/sources.mjs';
+import { runFetch, nextSlot } from '../tools/fetch-sources.mjs';
+
+const fx = f => readFileSync(new URL('fixtures/' + f, import.meta.url), 'utf8');
+const NTPC_TXT = fx('ntpc-202611.txt'), TPE_09 = fx('taipei-2026-09.html'), TPE_07 = fx('taipei-2026-07.html'), LIST = fx('taipei-list.html');
+const meta = { ym: '2026-11', source_url: NTPC_PDF('2026-11'), raw_sha256: 'a'.repeat(64), published_at: '2026-12-01', fetched_at: '2026-12-21T00:00:00Z' };
+
+test('ntpc PDF text: 29 districts, both columns, totals 4,347 / 3,800', () => {
+  const [oct, nov] = parseNtpcPdfText(NTPC_TXT, meta);
+  assert.deepEqual([oct.period, nov.period], ['2026-10', '2026-11']);
+  assert.equal(oct.rows.length, 29); assert.equal(nov.rows.length, 29);
+  assert.deepEqual([oct.expect.total, nov.expect.total], [4347, 3800]);
+  assert.equal(nov.rows.reduce((s, r) => s + r.value, 0), 3800);
+  assert.deepEqual(nov.rows.find(r => r.area === '板橋區'), { area: '板橋區', value: 636 });
+  assert.equal(parseNtpcPdfText(NTPC_TXT, meta)[1].batch_id, nov.batch_id, 'same content -> same batch id');
+  assert.equal(parseNtpcPdfText(NTPC_TXT, { ...meta, fetched_at: '2027-01-01T00:00:00Z' })[1].batch_id, nov.batch_id, 'fetched_at does not change id');
+  assert.throws(() => parseNtpcPdfText(NTPC_TXT, { ...meta, ym: '2026-12' }), /title period/);
+  assert.throws(() => parseNtpcPdfText('nothing here', meta), /not found/);
+});
+
+test('taipei release: city KPIs, index segments, district change, previous month', () => {
+  const bs = parseTaipeiRelease(TPE_09, { period: '2026-09', source_url: TAIPEI_ITEM('7076D7CDB4509AAC'), fetched_at: 'x' });
+  const get = (m, p) => bs.find(b => b.metric === m && b.period === p);
+  assert.equal(get('taipei_transactions', '2026-09').rows[0].value, 423);
+  assert.equal(get('taipei_transactions', '2026-08').rows[0].value, 485);
+  assert.equal(get('taipei_transaction_amount', '2026-09').rows[0].value, 140.13);
+  assert.deepEqual(get('housing_price_index', '2026-09').rows.map(r => r.value), [130.17, 143.36, 112.59, 129.63]);
+  assert.deepEqual(get('housing_price_index', '2026-08').rows.map(r => r.value), [131.67, 144.67, 114.14, 130.98]);
+  assert.deepEqual(get('taipei_district_change', '2026-09').rows.map(r => [r.segment, r.value]), [['up', 2], ['down', 10]]);
+  assert.equal(get('taipei_transactions', '2026-09').published_at, '2026-12-17');
+  const jul = parseTaipeiRelease(TPE_07, { period: '2026-07', source_url: 'https://land.gov.taipei/x', fetched_at: 'x' });
+  assert.deepEqual(jul.find(b => b.metric === 'taipei_district_change').rows.map(r => [r.segment, r.value]), [['up', 3], ['down', 8], ['flat', 1]]);
+  assert.throws(() => parseTaipeiRelease(TPE_09, { period: '2026-10', source_url: 'u', fetched_at: 'x' }), /title period/);
+  assert.throws(() => parseTaipeiRelease(TPE_09.replace('2區增加', '3區增加'), { period: '2026-09', source_url: 'u', fetched_at: 'x' }), /12 districts/);
+  assert.deepEqual(parseTaipeiList(LIST).map(i => i.period), ['2026-09', '2026-08', '2026-07']);
+});
+
+test('nextSlot: next weekday 17:30 Taipei', () => {
+  assert.equal(nextSlot(new Date('2026-12-21T00:00:00Z')), '2026-12-21T09:30:00Z'); // Mon 08:00 -> Mon 17:30
+  assert.equal(nextSlot(new Date('2026-12-21T09:30:00Z')), '2026-12-22T09:30:00Z');
+  assert.equal(nextSlot(new Date('2026-12-25T10:00:00Z')), '2026-12-28T09:30:00Z'); // Fri evening -> Mon
+});
+
+// ---------- end to end ----------
+const HOST = 'housing.test', BASE = 'https://' + HOST;
+const k = generateKeyPairSync('ed25519');
+const DEV = await signer(k.privateKey), PUB = createPublicKey(k.privateKey).export({ format: 'pem', type: 'spki' });
+const snapshots = readdirSync(new URL('../data/batches/', import.meta.url)).sort().map(f => JSON.parse(readFileSync(new URL('../data/batches/' + f, import.meta.url), 'utf8')));
+
+function site() {
+  const db = openD1(); migrate(db);
+  const env = { HOUSING_DB: db, RE_DEV_PUBLIC_KEY: PUB, RE_SITE_HOST: HOST, RE_APP_VERSION: 'test', ASSETS: { fetch: () => new Response('asset') } };
+  const api = async (method, path, body) => {
+    const url = BASE + path, text = body ? JSON.stringify(body) : '', headers = { 'content-type': 'application/json' };
+    if (path.startsWith('/api/v1/dev/')) Object.assign(headers, await signHeaders({ url, method, body: text, ...DEV }));
+    const res = await worker.fetch(new Request(url, { method, headers, body: body ? text : undefined }), env);
+    return { status: res.status, body: await res.json() };
+  };
+  const count = async () => (await db.prepare('SELECT COUNT(*) n FROM observations').first()).n;
+  return { db, api, count };
+}
+
+// Fake source web: documents keyed by URL; NTPC answers 500 for files that do not exist, like the real site.
+function web(docs, { down = false } = {}) {
+  return async url => {
+    if (down) throw new Error('ECONNRESET');
+    if (url in docs) return new Response(docs[url], { status: 200, headers: { 'last-modified': 'Tue, 01 Dec 2026 06:00:00 GMT' } });
+    if (url.includes('i.land.ntpc.gov.tw/iland/images/')) return new Response('error', { status: 500 });
+    if (url === 'https://i.land.ntpc.gov.tw/iland/') return new Response('<html>home</html>', { status: 200 });
+    return new Response('not found', { status: 404 });
+  };
+}
+const PDF = '%PDF-1.7 fixture';
+const fakePdf = text => buf => { assert.ok(buf.toString().startsWith('%PDF-')); return text; };
+const docs = () => ({ [NTPC_PDF('2026-11')]: PDF, [TAIPEI_LIST]: LIST, [TAIPEI_ITEM('7076D7CDB4509AAC')]: TPE_09 });
+const NOW = new Date('2026-12-21T09:30:00Z');
+
+async function seeded() {
+  const s = site();
+  for (const b of snapshots) assert.equal((await s.api('POST', '/api/v1/dev/batches', b)).body.status, 'verified');
+  return s;
+}
+
+test('first run imports live batches without new revisions when values match the snapshot; rerun writes nothing', async () => {
+  const s = await seeded(), before = await s.count();
+  const r1 = await runFetch({ api: s.api, fetchImpl: web(docs()), pdfToText: fakePdf(NTPC_TXT), now: NOW });
+  const all = [...r1.sources.ntpc.batches, ...r1.sources.taipei.batches];
+  assert.equal(all.length, 9);
+  assert.ok(all.every(b => b.http === 201 && b.status === 'verified' && b.new_revisions === 0), JSON.stringify(all));
+  assert.equal(await s.count(), before, 'identical values append no revisions');
+  const r2 = await runFetch({ api: s.api, fetchImpl: web(docs()), pdfToText: fakePdf(NTPC_TXT), now: new Date(NOW.getTime() + 86400e3) });
+  assert.ok([...r2.sources.ntpc.batches, ...r2.sources.taipei.batches].every(b => b.replay), 'rerun is idempotent');
+  assert.equal(await s.count(), before);
+  const snap = (await s.api('GET', '/api/v1/snapshot')).body;
+  assert.equal(snap.complete, true); assert.deepEqual(snap.totals.ntpc, [4347, 3800]);
+  assert.deepEqual(snap.periods, { ntpc: ['2026-10', '2026-11'], taipei: ['2026-08', '2026-09'], loans: '2026Q2' });
+});
+
+test('new period becomes current; revised value appends a revision; incomplete document is rejected and does not replace', async () => {
+  const s = await seeded();
+  // December published in January with a revised November figure for 板橋區 (636 -> 640, total 3804).
+  const [, nov] = parseNtpcPdfText(NTPC_TXT, meta);
+  const novRev = nov.rows.map(r => r.area === '板橋區' ? { ...r, value: 640 } : r);
+  const decRows = nov.rows.map(r => r.area === '板橋區' ? { ...r, value: 700 } : r);
+  const ntpcDoc = (prev, cur) => `   115年12月買賣移轉棟數統計表\n  115年11月     115年12月\n   棟數  棟數  棟數排序\n` +
+    prev.map((r, i) => `${r.area}   ${r.value}   ${cur[i].value}   1   0.00%   0`).join('\n') +
+    `\n全市   ${prev.reduce((a, r) => a + r.value, 0)}   ${cur.reduce((a, r) => a + r.value, 0)}   -0.1%   0\n   115年12月買賣移轉件數統計表\n`;
+  const dec = ntpcDoc(novRev, decRows);
+  const d = { ...docs(), [NTPC_PDF('2026-12')]: PDF };
+  const byUrl = { [NTPC_PDF('2026-11')]: NTPC_TXT, [NTPC_PDF('2026-12')]: dec };
+  let lastUrl; const fetchImpl = async (url, o) => { lastUrl = url; return web(d)(url, o); };
+  const r = await runFetch({ api: s.api, fetchImpl, pdfToText: () => byUrl[lastUrl], now: new Date('2027-01-05T09:30:00Z'), sources: ['ntpc'] });
+  const b = r.sources.ntpc.batches;
+  assert.deepEqual(b.map(x => [x.period, x.status, x.new_revisions]), [['2026-10', 'verified', 0], ['2026-11', 'verified', 0], ['2026-11', 'verified', 1], ['2026-12', 'verified', 29]]);
+  const snap = (await s.api('GET', '/api/v1/snapshot')).body;
+  assert.deepEqual(snap.periods.ntpc, ['2026-11', '2026-12']);
+  assert.deepEqual(snap.districts.find(x => x[0] === '板橋區'), ['板橋區', 640, 700]);
+  assert.deepEqual(snap.totals.ntpc, [3804, 3864]);
+  // A later document missing one district is rejected; the verified December values stay.
+  const broken = dec.replace(/^貢寮區.*\n/m, '').replace(/^(板橋區\s+)640(\s+)700/m, '$1640   999');
+  byUrl[NTPC_PDF('2026-12')] = broken;
+  const r2 = await runFetch({ api: s.api, fetchImpl, pdfToText: () => byUrl[lastUrl], now: new Date('2027-01-06T09:30:00Z'), sources: ['ntpc'], since: '2026-12' });
+  assert.equal(r2.sources.ntpc.batches.find(x => x.period === '2026-12').status, 'rejected');
+  assert.deepEqual((await s.api('GET', '/api/v1/snapshot')).body.districts.find(x => x[0] === '板橋區'), ['板橋區', 640, 700]);
+});
+
+test('unpublished and unreachable sources become checks with retry_at; nothing is written as data', async () => {
+  const s = await seeded(), before = await s.count();
+  // 2027-01-05: December PDF overdue (expected 01-03) -> missing; Taipei 2026-10 release due 2027-01-28 -> pending.
+  const r = await runFetch({ api: s.api, fetchImpl: web({ [TAIPEI_LIST]: LIST, [TAIPEI_ITEM('7076D7CDB4509AAC')]: TPE_09 }), pdfToText: () => NTPC_TXT, now: new Date('2027-01-05T09:30:00Z') });
+  assert.equal(r.retry_at, '2027-01-06T09:30:00Z');
+  const st = (await s.api('GET', '/api/v1/status')).body;
+  const q = st.retry_queue.map(c => [c.metric, c.period, c.status]);
+  assert.ok(q.some(c => c[0] === 'building_transfers' && c[1] === '2026-12' && c[2] === 'missing'), JSON.stringify(q));
+  assert.ok(q.some(c => c[0] === 'housing_price_index' && c[1] === '2026-10' && c[2] === 'pending'), JSON.stringify(q));
+  // Source down.
+  const r2 = await runFetch({ api: s.api, fetchImpl: web({}, { down: true }), pdfToText: () => '', now: new Date('2027-01-06T09:30:00Z') });
+  assert.match(JSON.stringify(r2.sources), /source_unreachable|來源無法連線/);
+  const q2 = (await s.api('GET', '/api/v1/status')).body.retry_queue;
+  assert.ok(q2.some(c => c.status === 'unavailable' && c.metric === 'building_transfers'));
+  assert.equal(await s.count(), before, 'no data rows from failed runs');
+  assert.equal(addMonths('2026-12', 1), '2027-01');
+});
+
+test('dry run builds batches without writing', async () => {
+  const s = await seeded(), before = await s.count();
+  const r = await runFetch({ api: s.api, fetchImpl: web(docs()), pdfToText: fakePdf(NTPC_TXT), now: NOW, dryRun: true });
+  assert.equal(r.sources.ntpc.built.length, 2); assert.equal(r.sources.ntpc.batches.length, 0);
+  assert.equal(await s.count(), before);
+});

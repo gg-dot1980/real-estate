@@ -26,6 +26,14 @@ CG 更新及驗收正式網站，同一排程每天 08:00、20:00 發布及驗�
 - tools/dev-client.mjs：DEV 簽章客戶端，私鑰只從本機檔案讀取（OpenSSH 未加密或 PKCS8 PEM）。例：RE_BASE=https://站台 RE_DEV_KEY_FILE=金鑰路徑 node tools/dev-client.mjs import data/batches/*.json。
 - 測試：npm test（快照核對與 13 組後端測試，Node ≥ 22.5，無相依套件）。npm run dev 以 SQLite 測試庫在本機啟動並匯入快照批次。tests/ui.check.mjs 為 Playwright 瀏覽器測試。
 
+## 來源增量擷取與排程（RE-003）
+
+- tools/sources.mjs：新北市地政局月報 PDF（i.land.ntpc.gov.tw/iland/images/YYYYMM.pdf，買賣移轉棟數統計表，每份含前月與當月兩欄）與臺北市地政局新聞稿（land.gov.taipei 新聞發布「N月臺北市房市交易量…」，全市交易件數、總額、住宅價格指數四類、行政區增減區數及前月比較值）的解析器。批號 live-<指標>-<期別>-<內容雜湊>，內容不變即冪等重放，數值變動才追加修訂版。
+- tools/fetch-sources.mjs：讀正式站已驗證期別，抓最新已公布文件及之後各期，經簽章介面匯入（站端驗區數、全市合計與範圍，不合格標 rejected 不覆蓋前版），同步預計／實際發布日；未公布、逾期或來源故障寫入 checks 並附 retry_at（下一個平日 17:30 台北時間）。--dry-run 只解析、--since YYYY-MM 回補歷史、--report 輸出非敏感執行紀錄。需 pdftotext（poppler-utils）。
+- 金鑰：RE_DEV_KEY_B64_ENV 指定存放 base64 PKCS8 DER 私鑰的環境變數名稱，私鑰不落地、不輸出；或沿用 RE_DEV_KEY_FILE。例：RE_BASE=https://站台 RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs --report run.json
+- 排程：DEV 雲端環境的排程任務於週一至五 17:12（台北時間）啟動新工作階段執行上列指令，目標 17:30 前完成首輪、17:50 前彙整缺口；有新期別、修訂或阻塞時才在 QUEUE 追加 DATA 列。發布行事曆為依歷史推估：新北次月 1–2 日、臺北資料月後第 3 個月下旬。
+- 臺北 12 區明細在附件 PDF（www-ws.gov.taipei），DEV 環境尚未開放該主機，目前只接全市值。
+
 ## 接入規格
 
 依來源與發布日建立預期清單，區分未到期、缺漏、暫不可得、驗證不合及近似資料。每輪留存 runs 及逐區 checks。先核對期間、單位、去重、區數及全市合計，再新增 observations 版本，修訂保留舊值。缺值不補零。按 retry_at 重試並記錄新一輪。僅同來源同區同期間同類型比較，季值不內插。

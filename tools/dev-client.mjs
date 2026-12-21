@@ -3,6 +3,7 @@
 // on the DEV machine. The key is read from a file and never printed or sent.
 //
 //   RE_BASE=https://<site> RE_DEV_KEY_FILE=~/.ssh/slime_dev_ed25519 node tools/dev-client.mjs <command> [files...]
+//   (or RE_DEV_KEY_B64_ENV=<name of env var holding base64 PKCS8 DER> instead of RE_DEV_KEY_FILE)
 //   commands: pubkey | whoami | status | snapshot | audit | import <batch.json...> | checks <run.json> | releases <releases.json>
 import { readFileSync } from 'node:fs';
 import { createPrivateKey, createPublicKey, webcrypto } from 'node:crypto';
@@ -36,21 +37,43 @@ export async function signer(keyObject) {
   return { privateKey, publicRaw };
 }
 
-async function main() {
-  const [cmd, ...files] = process.argv.slice(2);
-  const base = process.env.RE_BASE, keyFile = process.env.RE_DEV_KEY_FILE;
-  if (!cmd) { console.error('usage: see header of tools/dev-client.mjs'); process.exit(2); }
-  const key = keyFile ? await signer(loadPrivateKey(readFileSync(keyFile.replace(/^~/, process.env.HOME), 'utf8'))) : null;
-  if (cmd === 'pubkey') { if (!key) throw new Error('RE_DEV_KEY_FILE not set'); console.log(Buffer.from(key.publicRaw).toString('base64')); return; }
+// Key from RE_DEV_KEY_FILE (file path), or RE_DEV_KEY_B64_ENV naming an environment variable that holds the
+// base64 PKCS8 DER key (so a scheduled environment never writes the key to disk). Returns null when neither is set.
+export async function keyFromEnv(env = process.env) {
+  if (env.RE_DEV_KEY_FILE) return signer(loadPrivateKey(readFileSync(env.RE_DEV_KEY_FILE.replace(/^~/, env.HOME), 'utf8')));
+  if (env.RE_DEV_KEY_B64_ENV) {
+    const b64 = (env[env.RE_DEV_KEY_B64_ENV] || '').replace(/\s+/g, '');
+    if (!b64) throw new Error(`environment variable ${env.RE_DEV_KEY_B64_ENV} is empty`);
+    return signer(createPrivateKey({ key: Buffer.from(b64, 'base64'), format: 'der', type: 'pkcs8' }));
+  }
+  return null;
+}
+
+// Signed JSON caller for the maintenance API. Returns { status, body }.
+export function makeCaller(base, key) {
   if (!base || !base.startsWith('https://')) throw new Error('RE_BASE must be an https URL');
-  const call = async (method, path, body) => {
+  return async (method, path, body) => {
     const url = new URL(path, base).toString(), text = body ? JSON.stringify(body) : '';
     const headers = { 'content-type': 'application/json' };
-    if (path.startsWith('/api/v1/dev/')) { if (!key) throw new Error('RE_DEV_KEY_FILE not set'); Object.assign(headers, await signHeaders({ url, method, body: text, ...key })); }
+    if (path.startsWith('/api/v1/dev/')) { if (!key) throw new Error('DEV key not configured'); Object.assign(headers, await signHeaders({ url, method, body: text, ...key })); }
     const res = await fetch(url, { method, headers, body: body ? text : undefined });
     const out = await res.text();
-    console.log(res.status, out.length > 4000 ? out.slice(0, 4000) + '…' : out);
-    if (!res.ok) process.exitCode = 1;
+    let json = null; try { json = JSON.parse(out); } catch { /* not json */ }
+    return { status: res.status, body: json ?? out };
+  };
+}
+
+async function main() {
+  const [cmd, ...files] = process.argv.slice(2);
+  const base = process.env.RE_BASE;
+  if (!cmd) { console.error('usage: see header of tools/dev-client.mjs'); process.exit(2); }
+  const key = await keyFromEnv();
+  if (cmd === 'pubkey') { if (!key) throw new Error('RE_DEV_KEY_FILE not set'); console.log(Buffer.from(key.publicRaw).toString('base64')); return; }
+  const signed = makeCaller(base, key);
+  const call = async (method, path, body) => {
+    const r = await signed(method, path, body), out = typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
+    console.log(r.status, out.length > 4000 ? out.slice(0, 4000) + '…' : out);
+    if (r.status >= 400) process.exitCode = 1;
   };
   const read = f => JSON.parse(readFileSync(f, 'utf8'));
   if (cmd === 'whoami') return call('GET', '/api/v1/dev/whoami');

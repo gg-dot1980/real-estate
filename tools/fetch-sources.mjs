@@ -1,0 +1,193 @@
+#!/usr/bin/env node
+// Incremental fetch of the New Taipei (ntpc-land) and Taipei (taipei-land) land administration sources.
+// Each run: read the site's verified periods, fetch the latest published document(s) plus anything newer,
+// parse and build content-addressed batches, import them through the signed maintenance API (the site validates
+// district count, totals and ranges; rejected batches never replace the previous verified version), and record
+// not-yet-published / unavailable periods as checks with retry_at. Re-running with unchanged sources writes nothing new.
+//
+//   RE_BASE=https://<site> RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs [options]
+//   options: --dry-run          parse and print, no writes (no key needed; RE_BASE optional)
+//            --since YYYY-MM    backfill from this period (default: latest verified period on the site)
+//            --source ntpc|taipei   only one source
+//            --out DIR          also write built batches to DIR
+//            --report FILE      write the run report (JSON, no secrets) to FILE
+// Needs pdftotext (poppler-utils) for the New Taipei PDF.
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { NTPC_PDF, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, expectedAt, addMonths, sha256 } from './sources.mjs';
+import { keyFromEnv, makeCaller } from './dev-client.mjs';
+
+const TPE_OFFSET = 8 * 3600e3;
+const isoZ = d => new Date(d).toISOString().replace(/\.\d+Z$/, 'Z');
+const tpe = d => new Date(new Date(d).getTime() + TPE_OFFSET); // read with getUTC*
+const tpeMonth = d => tpe(d).toISOString().slice(0, 7);
+// Next weekday 17:30 Taipei strictly after `now` (the DEV maintenance slot).
+export function nextSlot(now) {
+  const t = tpe(now);
+  let d = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), 17, 30));
+  if (d <= t) d = new Date(d.getTime() + 86400e3);
+  while ([0, 6].includes(d.getUTCDay())) d = new Date(d.getTime() + 86400e3);
+  return isoZ(d.getTime() - TPE_OFFSET);
+}
+
+async function get(fetchImpl, url, tries = 3) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetchImpl(url, { headers: { 'user-agent': 'housing-observatory-fetch/1.0' }, signal: AbortSignal.timeout(45e3) });
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (res.status >= 500 && res.status !== 500) throw new Error('HTTP ' + res.status); // 502-504: transient
+      return { status: res.status, buf, type: res.headers.get('content-type') || '', lastModified: res.headers.get('last-modified') };
+    } catch (e) { last = e; await new Promise(r => setTimeout(r, 1000 * 2 ** i)); }
+  }
+  return { status: 0, error: String(last?.message || last) };
+}
+
+export function pdftotext(buf) {
+  const dir = mkdtempSync(join(tmpdir(), 'ntpc-'));
+  try {
+    writeFileSync(join(dir, 'in.pdf'), buf);
+    const r = spawnSync('pdftotext', ['-layout', join(dir, 'in.pdf'), '-'], { encoding: 'utf8' });
+    if (r.error || r.status !== 0) throw new Error('pdftotext failed: ' + (r.error?.message || r.stderr));
+    return r.stdout;
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+const TAIPEI_METRICS = ['taipei_transactions', 'taipei_transaction_amount', 'housing_price_index', 'taipei_district_change'];
+
+// One source pass. Returns { batches, releases, checks, notes }.
+async function ntpcPass({ fetchImpl, pdfToText, from, now }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] };
+  const last = addMonths(tpeMonth(now), -1), fetched_at = isoZ(now);
+  for (let ym = from; ym <= last; ym = addMonths(ym, 1)) {
+    const url = NTPC_PDF(ym), r = await get(fetchImpl, url);
+    const exp = expectedAt('ntpc-land', ym), due = new Date(exp) <= now;
+    if (r.status === 200 && r.buf.subarray(0, 5).toString('latin1') === '%PDF-') {
+      const published_at = r.lastModified ? tpe(r.lastModified).toISOString().slice(0, 10) : null;
+      try {
+        const bs = parseNtpcPdfText(pdfToText(r.buf), { ym, source_url: url, raw_sha256: sha256(r.buf), published_at, fetched_at });
+        out.batches.push(...bs);
+        out.releases.push({ source_id: 'ntpc-land', metric: 'building_transfers', period: ym, expected_at: exp, published_at, note: 'expected_at 為估計（次月 1–2 日上架）' });
+        out.notes.push(`${ym}.pdf 取得，${bs.map(b => `${b.period} 全市 ${b.expect.total}`).join('、')}`);
+      } catch (e) {
+        out.checks.push({ metric: 'building_transfers', area: '_batch', period: ym, status: 'unavailable', reason: 'parse_failed: ' + e.message });
+        out.notes.push(`${ym}.pdf 解析失敗：${e.message}`);
+      }
+      continue;
+    }
+    // Not found (the site answers 500 for a missing file) vs. source down.
+    const home = r.status === 0 ? r : await get(fetchImpl, NTPC_HOME, 1);
+    const sourceUp = r.status !== 0 && home.status === 200;
+    out.releases.push({ source_id: 'ntpc-land', metric: 'building_transfers', period: ym, expected_at: exp, note: 'expected_at 為估計（次月 1–2 日上架）' });
+    out.checks.push({ metric: 'building_transfers', area: '_batch', period: ym,
+      status: !sourceUp ? 'unavailable' : due ? 'missing' : 'pending',
+      reason: !sourceUp ? `source_unreachable: ${r.error || 'HTTP ' + r.status}` : `not_published: HTTP ${r.status}` });
+    out.notes.push(`${ym}.pdf 未取得（${sourceUp ? (due ? '逾預計日' : '未到預計日') : '來源無法連線'}）`);
+  }
+  // The running month is not checked yet; only its expected release is announced.
+  const cur = addMonths(last, 1);
+  out.releases.push({ source_id: 'ntpc-land', metric: 'building_transfers', period: cur, expected_at: expectedAt('ntpc-land', cur), note: 'expected_at 為估計（次月 1–2 日上架）' });
+  return out;
+}
+
+async function taipeiPass({ fetchImpl, from, now }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now);
+  const list = await get(fetchImpl, TAIPEI_LIST);
+  const items = list.status === 200 ? parseTaipeiList(list.buf.toString('utf8')) : [];
+  const down = list.status !== 200;
+  if (!down && !items.length) out.notes.push('新聞列表無月報項目（版面可能變更）');
+  for (const it of items.filter(i => i.period >= from).sort((a, b) => a.period < b.period ? -1 : 1)) {
+    const url = TAIPEI_ITEM(it.s), r = await get(fetchImpl, url);
+    try {
+      if (r.status !== 200) throw new Error(r.error || 'HTTP ' + r.status);
+      const bs = parseTaipeiRelease(r.buf.toString('utf8'), { period: it.period, source_url: url, fetched_at });
+      out.batches.push(...bs);
+      const published_at = bs.find(b => b.period === it.period).published_at;
+      for (const metric of TAIPEI_METRICS) out.releases.push({ source_id: 'taipei-land', metric, period: it.period, expected_at: expectedAt('taipei-land', it.period), published_at, note: 'expected_at 為估計（資料月後第 3 個月下旬）' });
+      out.notes.push(`${it.period} 新聞稿（${published_at}）取得`);
+    } catch (e) {
+      for (const metric of TAIPEI_METRICS) out.checks.push({ metric, area: '_batch', period: it.period, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message });
+      out.notes.push(`${it.period} 新聞稿失敗：${e.message}`);
+    }
+  }
+  // Next period after the newest listed (or after `from` when the list is unavailable) is pending until published.
+  const newest = items.map(i => i.period).sort().pop();
+  let next = newest ? addMonths(newest, 1) : from;
+  while (true) {
+    const exp = expectedAt('taipei-land', next), due = new Date(exp) <= now;
+    const window = tpeMonth(now) >= addMonths(next, 3); // checks start in the month the release is expected
+    for (const metric of TAIPEI_METRICS) {
+      out.releases.push({ source_id: 'taipei-land', metric, period: next, expected_at: exp, note: 'expected_at 為估計（資料月後第 3 個月下旬）' });
+      if (window || down) out.checks.push({ metric, area: '_batch', period: next, status: down ? 'unavailable' : due ? 'missing' : 'pending',
+        reason: down ? `source_unreachable: ${list.error || 'HTTP ' + list.status}` : 'not_published' });
+    }
+    out.notes.push(`${next} 新聞稿未取得（${down ? '來源無法連線' : due ? '逾預計日' : '未到預計日，預計 ' + exp.slice(0, 10)}）`);
+    if (!due || down) break;
+    next = addMonths(next, 1); // overdue: also track the following month once it is due
+  }
+  return out;
+}
+
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, now = new Date(), since, sources = ['ntpc', 'taipei'], dryRun = false }) {
+  const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
+  let status = null;
+  if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
+  const actual = m => status?.metrics?.find(x => x.metric === m)?.actual_period ?? null;
+  const fallback = addMonths(tpeMonth(now), -2);
+  const report = { run: runTag, now: isoZ(now), dry_run: dryRun, retry_at: nextSlot(now), sources: {} };
+  const passes = {
+    ntpc: () => ntpcPass({ fetchImpl, pdfToText, now, from: since || actual('building_transfers') || fallback }),
+    taipei: () => taipeiPass({ fetchImpl, now, from: since || actual('housing_price_index') || addMonths(fallback, -2) }),
+  };
+  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land' };
+  for (const name of sources) {
+    const p = await passes[name](), rep = { notes: p.notes, batches: [], checks: p.checks.length };
+    report.sources[name] = rep;
+    rep.built = p.batches;
+    if (dryRun || !api) continue;
+    if (p.releases.length) {
+      const r = await api('POST', '/api/v1/dev/releases', { releases: p.releases });
+      rep.releases = r.status === 200 || r.status === 201 ? r.body.upserted : `HTTP ${r.status} ${JSON.stringify(r.body)}`;
+    }
+    for (const b of p.batches) {
+      const r = await api('POST', '/api/v1/dev/batches', b);
+      rep.batches.push({ batch_id: b.batch_id, metric: b.metric, period: b.period, http: r.status, status: r.body?.status ?? r.body?.error ?? null,
+        replay: !!r.body?.idempotent_replay, new_revisions: r.body?.new_revisions ?? null, problems: r.body?.problems?.length ? r.body.problems : undefined });
+    }
+    if (p.checks.length) {
+      const hasUnavailable = p.checks.some(c => c.status === 'unavailable');
+      const r = await api('POST', '/api/v1/dev/checks', { run_id: `fetch-${name}-${runTag}`, source_id: sourceId[name],
+        status: hasUnavailable && !p.batches.length ? 'failed' : 'partial', detail: p.notes.join('；').slice(0, 480),
+        checks: p.checks.map(c => ({ ...c, retry_at: report.retry_at })) });
+      rep.checks_recorded = r.status < 300 ? r.body : `HTTP ${r.status} ${JSON.stringify(r.body)}`;
+    }
+  }
+  return report;
+}
+
+async function main() {
+  const argv = process.argv.slice(2), arg = n => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
+  const dryRun = argv.includes('--dry-run'), since = arg('--since'), out = arg('--out'), reportFile = arg('--report');
+  if (since && !/^\d{4}-(0[1-9]|1[0-2])$/.test(since)) throw new Error('--since must be YYYY-MM');
+  const sources = arg('--source') ? [arg('--source')] : ['ntpc', 'taipei'];
+  if (sources.some(s => !['ntpc', 'taipei'].includes(s))) throw new Error('--source must be ntpc or taipei');
+  const base = process.env.RE_BASE;
+  const key = dryRun ? null : await keyFromEnv();
+  if (!dryRun && !key) throw new Error('set RE_DEV_KEY_B64_ENV or RE_DEV_KEY_FILE (or use --dry-run)');
+  const api = base ? makeCaller(base, key) : null;
+  if (!dryRun && !api) throw new Error('RE_BASE is required');
+  const report = await runFetch({ api, since, sources, dryRun });
+  if (out) {
+    mkdirSync(out, { recursive: true });
+    for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');
+  }
+  for (const s of Object.values(report.sources)) { s.built = s.built.map(b => `${b.batch_id} (${b.rows.length} rows)`); }
+  const text = JSON.stringify(report, null, 1);
+  if (reportFile) writeFileSync(reportFile, text + '\n');
+  console.log(text);
+  const bad = Object.values(report.sources).some(s => s.batches.some(b => b.http >= 400 || b.status === 'rejected'));
+  if (bad) process.exitCode = 1;
+}
+if (import.meta.url === `file://${process.argv[1]}`) main().catch(e => { console.error(e.message); process.exit(1); });
