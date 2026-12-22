@@ -50,6 +50,21 @@ const long = async route => {
   body.series.taipei_building_transfers = { unit: '棟', periods: ['2023', '2024'], values: Object.fromEntries(['中正區', '大同區', '中山區', '松山區', '大安區', '萬華區', '信義區', '士林區', '北投區', '內湖區', '南港區', '文山區'].map(a => [a, [2000, 2500]])) };
   await route.fulfill({ json: body });
 };
+// Home prices (synthetic API response): both cities, one district below the 10-deal floor in the last month.
+const homeCell = (v, n = 20) => ({ n: months.map(() => n), u: months.map((_, i) => i === 59 ? v * 1.1 : v), un: months.map(() => n), m: months.map(() => v), t: months.map(() => v * 30), tn: months.map(() => n) });
+const priceRoute = r => r.fulfill({ json: { complete: true, periods: months, areas: Object.fromEntries(['新北市', '台北市', '板橋區', '大安區', '平溪區'].map(a => [a, { existing: homeCell(50, a === '平溪區' ? 3 : 20), new: homeCell(60), presale: homeCell(70) }])) } });
+assert.equal(await p.$eval('#pick', e => e.hidden), true); // no prices imported: no switch
+for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 }]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/prices', priceRoute); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
+  await p.click('#topic [data-k="price"]');
+  assert.match(await text(p, '#h1'), /新北市 2026 年 11 月中古屋單價中位數 55 萬元\/坪，比去年同月高 10\.0%/); await fits(p);
+  await p.click('#map [data-a="平溪區"]'); assert.match(await text(p, '#h1'), /成交太少/); assert.match(await text(p, '#why'), /只有 3 件/); assert.match(await text(p, '#side'), /樣本不足/);
+  await p.click('#city [data-k="1"]'); await p.click('#kind [data-k="presale"]'); await p.click('#what [data-k="ht"]');
+  assert.match(await text(p, '#h1'), /台北市 2026 年 11 月預售屋總價中位數 2,100 萬元/); await fits(p);
+  await p.click('#what [data-k="hn"]'); assert.match(await text(p, '#h1'), /成交件數 20 件/);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /實價登錄房價/); await fits(p);
+}
 for (const [name, viewport] of [['wide', { width: 1280, height: 900 }], ['phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/series', long); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
