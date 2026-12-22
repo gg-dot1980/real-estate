@@ -147,7 +147,7 @@ for (const [name, viewport] of [['renewal-wide', { width: 1280, height: 900 }], 
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/renewal', r => r.fulfill({ json: renewData })); await p.goto(S + '#renewal'); await p.waitForFunction(() => document.querySelector('svg.sup rect'));
   assert.match(await text(p, '#why'), /2021 到 2025 年核定的都市更新案：台北市 15 件，新北市 30 件/); // the partial 2026 is not counted
-  assert.match(await text(p, '#page'), /台北市的清冊到 2026 年 11 月 30 日，新北市的清冊到 2026 年 7 月 8 日/); assert.match(await text(p, '#page'), /板橋區3050/);
+  assert.match(await text(p, '#page'), /台北市的清冊到 2026 年 11 月 30 日，新北市的清冊到 2026 年 7 月 8 日/); assert.match(await text(p, '#page'), /板橋區30100/);
   assert.match(await text(p, '#page'), /板橋區4301107[\s\S]*不分區400507/);
   assert.equal(await p.$$eval('svg.sup rect[opacity]', l => l.length), 2); await fits(p); await shot(p, name);
   await p.click('#scity [data-k="1"]'); await p.click('#rspan [data-k="0"]'); await p.click('#rkind [data-k="unsafe"]');

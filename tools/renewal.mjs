@@ -9,9 +9,9 @@ const roc = (y, m, d) => `${+y + 1911}-${pad(m)}-${pad(d)}`;
 const page = 'https://uro.gov.taipei/News_Content.aspx?n=9CAC69257CFAC70E&sms=1635F69C7777535B&s=E0180CDDF2A7DAD9';
 // page: 固定網址，批次的 source_url 用它；清冊本身的網址每次更新都會變，只記在最後一年的批次。find: 在頁面上找清冊連結。
 export const RENEWAL_SOURCES = {
-  taipei_renewal_cases: { source_id: 'taipei-uro', page, find: h => link(h, /href="(https:\/\/www-ws\.gov\.taipei\/[^"]+\.pdf)"/g), parse: parseTaipeiRenewal, first: '2002', name: '核定之都市更新案實施者及規劃單位資料清冊' },
+  taipei_renewal_cases: { source_id: 'taipei-uro', page, find: h => link(h, /href="(https:\/\/www-ws\.gov\.taipei\/[^"]+\.pdf)"/g), parse: parseTaipeiRenewal, first: '2001', name: '核定之都市更新案實施者及規劃單位資料清冊' },
   taipei_unsafe_cases: { source_id: 'taipei-cmo', page: 'https://cmo.gov.taipei/cp.aspx?n=BD86021F233DC407', find: h => link(h, /href="(https:\/\/www-ws\.gov\.taipei\/[^"]+\.pdf)"[^>]*>(?:(?!<\/a>)[\s\S])*?核准案件一覽表|href="(https:\/\/www-ws\.gov\.taipei\/[^"]+\.pdf)"[^>]*title="[^"]*核准案件/g), parse: parseTaipeiUnsafe, first: '2017', name: '危老重建計畫核准案件統計' },
-  ntpc_renewal_cases: { source_id: 'ntpc-uro', page: 'https://data.ntpc.gov.tw/api/datasets/60ecc055-2252-4370-bba4-ec64e37c05d5/csv/file', parse: parseNtpcRenewal, first: '2002', name: '新北市都市更新一般都更核定成果' },
+  ntpc_renewal_cases: { source_id: 'ntpc-uro', page: 'https://data.ntpc.gov.tw/api/datasets/60ecc055-2252-4370-bba4-ec64e37c05d5/csv/file', parse: parseNtpcRenewal, first: '2001', name: '新北市都市更新一般都更核定成果' },
   ntpc_unsafe_cases: { source_id: 'ntpc-uro', page: 'https://www.uro.ntpc.gov.tw/PageService/Dangerous-old', find: h => link(h.slice(h.indexOf('id="新北市危老重建計畫核准案件清冊"')), /href="(\/Uploads\/[^"]+\.pdf)"/g, 'https://www.uro.ntpc.gov.tw'), parse: parseNtpcUnsafe, first: '2017', name: '新北市危老重建計畫核准案件清冊' },
 };
 function link(html, re, base = '') {

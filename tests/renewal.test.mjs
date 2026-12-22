@@ -79,12 +79,12 @@ test('import and read back: zeros are real, a newer list replaces states, social
   const db = openD1(); migrate(db); assert.equal((await renewal(db)).complete, false);
   const put = async bs => { for (const b of bs) { const r = await importBatch(db, b); assert.ok(['verified', 'replayed'].includes(r.status) || r.replayed, JSON.stringify(r)); } };
   const build = (m, t) => buildRenewalBatches(m, RENEWAL_SOURCES[m].parse(t), opt), first = build('taipei_renewal_cases', tpR);
-  assert.equal(first.length, 25); assert.equal(first.at(-1).source_version, 'through-2026-11-30');
+  assert.equal(first.length, 26); assert.equal(first.at(-1).source_version, 'through-2026-11-30');
   await put([...first, ...build('taipei_unsafe_cases', tpU), ...build('ntpc_unsafe_cases', ntU)]);
   const read = async () => (await worker.fetch(new Request('https://h/api/v1/renewal'), { HOUSING_DB: db })).json();
   let r = await read(), p = r.plans.renewal['台北市'];
-  assert.equal(r.complete, true); assert.equal(p.through, '2026-11-30'); assert.deepEqual([p.years[0], p.years.at(-1)], ['2002', '2026']);
-  assert.equal(p.values['大安區'].done[0], 1); assert.equal(p.values['松山區'].done[0], 0); assert.equal(r.plans.renewal['新北市'], undefined); assert.equal(r.plans.unsafe['新北市'].values['板橋區'].all[0], 1);
+  assert.equal(r.complete, true); assert.equal(p.through, '2026-11-30'); assert.deepEqual([p.years[0], p.years.at(-1)], ['2001', '2026']);
+  assert.equal(p.values['大安區'].done[1], 1); assert.equal(p.values['松山區'].done[0], 0); assert.equal(r.plans.renewal['新北市'], undefined); assert.equal(r.plans.unsafe['新北市'].values['板橋區'].all[0], 1);
   const later = build('taipei_renewal_cases', tpR.replace('115.11.30', '115.12.31').replace('2029/1/1', '已完工'));
   assert.deepEqual(later.filter(b => !first.some(f => f.batch_id === b.batch_id)).map(b => b.period), ['2025', '2026']); // other years are replays
   await put(later); r = await read(); p = r.plans.renewal['台北市'];
@@ -102,11 +102,11 @@ test('fetch: waits for the site, skips what it already has, files a failure per 
   const web = async u => u in pdf ? new Response(pdf[u]) : new Response('', { status: 404 });
   const go = o => runFetch({ now: new Date('2026-12-22T09:30:00Z'), sources: ['renewal', 'social'], dryRun: true, fetchImpl: web, pdfToText: b => b.toString('utf8'), ...o });
   let r = await go({}); assert.match(r.sources.renewal.notes[0], /略過/); assert.match(r.sources.social.notes[0], /略過/);
-  r = await go({ renewal: true, social: true }); assert.equal(r.sources.renewal.built.length, 25 + 10 + 25 + 10); assert.equal(r.sources.social.built.length, 3); assert.equal(r.sources.social.checks + r.sources.renewal.checks, 0, JSON.stringify(r.sources));
+  r = await go({ renewal: true, social: true }); assert.equal(r.sources.renewal.built.length, 26 + 10 + 26 + 10); assert.equal(r.sources.social.built.length, 3); assert.equal(r.sources.social.checks + r.sources.renewal.checks, 0, JSON.stringify(r.sources));
   const have = r.sources.renewal.built.filter(b => b.metric === 'taipei_unsafe_cases').at(-1).batch_id;
   const posted = [], api = async (method, path, body) => { if (method === 'POST') { posted.push([path, body]); return { status: 200, body: {} }; } return { status: 200, body: { version: '0.9.0', metrics: [{ metric: 'taipei_renewal_cases', latest_batch: null }, { metric: 'taipei_unsafe_cases', latest_batch: have }, { metric: 'taipei_social_homes', actual_period: '2026-12' }, { metric: 'ntpc_social_homes', actual_period: '2026-12' }, { metric: 'central_social_homes', actual_period: '2026-12' }] } }; };
   r = await go({ api }); assert.equal(r.sources.social.built.length, 0); assert.match(r.sources.social.notes.join(), /已匯入/);
-  assert.equal(r.sources.renewal.built.length, 25 + 25 + 10); assert.match(r.sources.renewal.notes[1], /與站上相同/);
+  assert.equal(r.sources.renewal.built.length, 26 + 26 + 10); assert.match(r.sources.renewal.notes[1], /與站上相同/);
   assert.equal((await go({ api, sources: ['social'] })).sources.social.built.length, 3); // asked for by name: stored again
   delete pdf['https://www-ws.gov.taipei/u.pdf']; delete pdf['https://www.uro.ntpc.gov.tw/Uploads/n.pdf'];
   r = await go({ api, dryRun: false, sources: ['renewal'] }); const checks = posted.filter(([p]) => p === '/api/v1/dev/checks').map(([, b]) => b);
