@@ -158,6 +158,32 @@ for (const [name, viewport] of [['land-wide', { width: 1280, height: 900 }], ['l
   const [d7] = await Promise.all([p.waitForEvent('download'), p.click('#landcsv')]); assert.match(readFileSync(await d7.path(), 'utf8'), /2026,-0\.31,3\.9,4\.76,10\.05/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /公告土地現值與公告地價/); await fits(p);
 }
+// Price index (synthetic API response): hidden without data, two base years, New Taipei published later, quarterly districts.
+const im = Array.from({ length: 170 }, (_, i) => `${2012 + Math.floor((i + 7) / 12)}-${String((i + 7) % 12 + 1).padStart(2, '0')}`), iq = Array.from({ length: 56 }, (_, i) => `${2012 + Math.floor((i + 2) / 4)}Q${(i + 2) % 4 + 1}`), nm = im.slice(0, 167);
+const level = (P, k) => P.map(p => k * (p < '2018' ? 90 : p < '2019' ? 100 : p < '2026' ? 120 : 126));
+const indexRoute = r => r.fulfill({ json: { complete: true, series: {
+  taipei: { base: 2018, periods: im, values: Object.fromEntries(['全市', '大樓', '公寓', '小宅'].map(k => [k, level(im, 1)])), source_url: 'https://land.gov.taipei/' },
+  taipei_districts: { base: 2018, periods: iq, values: { 台北市: level(iq, 1), 大安區: level(iq, 1), 中山區: iq.map((_, i) => i === 55 ? 90 : 100) }, source_url: 'https://land.gov.taipei/' },
+  ntpc: { base: 2025, periods: nm, values: Object.fromEntries(['全市', '大樓', '公寓', '板橋土城', '中和永和', '三重蘆洲', '新莊', '新店', '樹林三峽鶯歌', '汐止', '淡水'].map(k => [k, level(nm, .5)])), source_url: 'https://i.land.ntpc.gov.tw/' },
+  ntpc_quarter: { base: 2025, periods: iq, values: Object.fromEntries(['新成屋', '北大特區', '淡海新市鎮', '林口新市鎮', '副都心及頭前重劃區', '板南線(板橋段)', '新店線'].map(k => [k, level(iq, .5)])), source_url: 'https://i.land.ntpc.gov.tw/' } } } });
+assert.equal(await p.evaluate(() => /價格指數/.test(document.querySelector('nav').textContent)), false);
+for (const [name, viewport] of [['index-wide', { width: 1280, height: 900 }], ['index-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/index', indexRoute); await p.goto(S + '#index'); await p.waitForFunction(() => document.querySelector('svg.sup path'));
+  assert.match(await text(p, '#why'), /台北市 2026 年 9 月比去年同月漲 5\.0%，新北市 2026 年 6 月比去年同月漲 5\.0%/);
+  assert.match(await text(p, '#page'), /63\.00點2025 年＝100/); // the official value, not the converted one
+  const ends = await p.$$eval('svg[data-i="both"] path', l => l.map(e => e.getAttribute('d').split(/[ML]/).filter(Boolean).pop().split(' ').map(Number)));
+  assert.equal(ends[0][1], ends[1][1]); assert.ok(ends[1][0] < ends[0][0]); // same change on a common base; the later months of New Taipei stay empty
+  assert.match(await text(p, '#page'), /大安區126\.00.*中山區90\.00−10\.0%/);
+  const [d6] = await Promise.all([p.waitForEvent('download'), p.click('#idxcsv')]), sheet = readFileSync(await d6.path(), 'utf8'); assert.match(sheet, /2026-06,126,126,126,126,63,63,63,126\.00/); assert.match(sheet, /2026-09,126,126,126,126,,,,(\r|$)/);
+  await fits(p); await shot(p, name);
+  for (const [k, re] of [['nz', /樹林三峽鶯歌63\.00/], ['np', /副都心及頭前重劃區63\.00/], ['nm', /板南線\(板橋段\)63\.00/]]) {
+    await p.click(`#iview [data-k="${k}"]`); assert.match(await text(p, '#page'), re); await fits(p);
+    assert.equal(await p.$$eval('.names td', l => l.every(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width <= e.clientWidth - 3; })), true); // names do not run into the numbers
+  }
+  await p.click('#irange [data-k="0"]'); assert.match(await p.$eval('svg[data-i="both"]', e => e.textContent), /2013/); await fits(p);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /台北市 12 區每季/); await fits(p);
+}
 // Mortgages (synthetic API response): two areas by quarter, a national monthly rate and one gap.
 const line = (n, f) => ({ all: Array.from({ length: n }, (_, i) => f(i)) });
 const loanRoute = r => r.fulfill({ json: { complete: true, series: {

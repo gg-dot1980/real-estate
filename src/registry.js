@@ -17,6 +17,9 @@ export const AGES = ['young','work','old']; // 0–14、15–64、65 歲以上
 export const MOVES = ['in','out'];
 const DISTRICTS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS];
 export const LAND_SEGMENTS = ['value', 'price']; // 公告土地現值、公告地價
+// 住宅價格指數的分類。新北八個次分區各含一到三個行政區，不是 29 區；北大特區是臺北大學特定區。
+export const NTPC_INDEX_SEGMENTS = ['全市','大樓','公寓','板橋土城','中和永和','三重蘆洲','新莊','新店','樹林三峽鶯歌','汐止','淡水'];
+export const NTPC_INDEX_QUARTER_SEGMENTS = ['新成屋','北大特區','淡海新市鎮','林口新市鎮','副都心及頭前重劃區','板南線(板橋段)','板南線(土城段)','中和永和線','三重新莊線','三重蘆洲線','新店線','淡水線','環狀線'];
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
@@ -63,6 +66,10 @@ export const METRICS = {
   taipei_land_avg: { source: 'taipei-land', unit: '元/平方公尺', period: YEAR, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['urban'], integer: true, complete: true, min: 1 },
   ntpc_land_avg: { source: 'ntpc-land', unit: '元/平方公尺', period: YEAR, areas: [...NTPC_DISTRICTS, '新北市'], segments: ['all', 'urban'], integer: true, min: 1 },
   housing_price_index: { source: 'taipei-land', unit: '點', period: MONTH, areas: ['台北市'], segments: ['全市','大樓','公寓','小宅'], complete: true, min: 1, max: 1000 },
+  // 官方住宅價格指數，兩市各自編製、基期不同，數值不能直接相比：台北 107 年＝100，新北 114 年＝100。台北各區只有季資料。
+  taipei_district_price_index: { source: 'taipei-land', unit: '點', period: QUARTER, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['all'], complete: true, min: 1, max: 1000 },
+  ntpc_price_index: { source: 'ntpc-land', unit: '點', period: MONTH, areas: ['新北市'], segments: NTPC_INDEX_SEGMENTS, complete: true, min: 1, max: 1000 },
+  ntpc_price_index_quarter: { source: 'ntpc-land', unit: '點', period: QUARTER, areas: ['新北市'], segments: NTPC_INDEX_QUARTER_SEGMENTS, complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
   // 全國數字，沒有縣市別。五大銀行：台銀、合庫、土銀、華銀、一銀。

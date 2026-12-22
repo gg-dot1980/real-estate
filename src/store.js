@@ -233,7 +233,7 @@ export async function snapshot(db, env = {}) {
   const periods = rows => [...new Set(rows.map(r => r.period))].sort().slice(-2);
   const problems = [];
   const ntpc = await cur('building_transfers', "AND o.period IN (SELECT DISTINCT period FROM batches WHERE metric=?2 AND status='verified' AND seq<=?1 ORDER BY period DESC LIMIT 2)"), np = periods(ntpc);
-  const tpi = await cur('housing_price_index'), tp = periods(tpi);
+  const tpi = await cur('housing_price_index', "AND o.period IN (SELECT DISTINCT period FROM batches WHERE metric=?2 AND status='verified' AND seq<=?1 ORDER BY period DESC LIMIT 2)"), tp = periods(tpi);
   const ltv = await cur('new_mortgage_ltv'), rate = await cur('new_mortgage_rate');
   const lp = [...new Set(ltv.map(r => r.period))].sort().pop();
   if (np.length < 2) problems.push('building_transfers needs 2 verified periods');
@@ -357,6 +357,17 @@ export async function mortgage(db, env = {}) {
 export async function land(db, env = {}) {
   const seq = await headSeq(db), out = await history(db, ['city_land_change', 'taipei_land_change', 'ntpc_land_change', 'taipei_land_avg', 'ntpc_land_avg'], seq);
   return { complete: !!out.city_land_change, batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+}
+
+// Official home price indices, whole history. Each city keeps its own base year (base); the page converts, the site does not.
+export async function priceIndex(db, env = {}) {
+  const seq = await headSeq(db), d = await history(db, ['housing_price_index', 'taipei_district_price_index', 'ntpc_price_index', 'ntpc_price_index_quarter'], seq), series = {};
+  const put = (k, m, base, pick) => { if (d[m]) series[k] = { base, periods: d[m].periods, values: pick(d[m].values), source_url: d[m].source_url, published_at: d[m].published_at }; };
+  put('taipei', 'housing_price_index', 2018, v => v['台北市']);
+  put('taipei_districts', 'taipei_district_price_index', 2018, v => Object.fromEntries(Object.entries(v).map(([a, s]) => [a, s.all])));
+  put('ntpc', 'ntpc_price_index', 2025, v => v['新北市']);
+  put('ntpc_quarter', 'ntpc_price_index_quarter', 2025, v => v['新北市']);
+  return { complete: !!(series.taipei && series.ntpc), batch_seq: seq, version: env.RE_APP_VERSION || null, series };
 }
 
 // Building ownership transfers by cause (sale, auction, inherit, gift, spouse). cities: every month for both cities. districts: calendar years

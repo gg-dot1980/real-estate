@@ -8,9 +8,9 @@
 //   RE_BASE=https://<site> RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs [options]
 //   options: --dry-run          parse and print, no writes (no key needed; RE_BASE optional)
 //            --since YYYY-MM    backfill from this period (yearbook: from that year; default: latest verified period on the site)
-//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|funds|jcic|afford|landreg|causes|people|survey|tax|jobless|presale|landcity|landtaipei|landntpc|landavgtaipei|landavgntpc   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋與低度使用住宅,
+//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|funds|jcic|afford|landreg|causes|people|survey|tax|jobless|presale|landcity|landtaipei|landntpc|landavgtaipei|landavgntpc|index-taipei|index-ntpc   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋與低度使用住宅,
 //                                landcity / landtaipei / landntpc = 公告土地現值與公告地價調幅：兩市、台北各區、新北各區；landavgtaipei / landavgntpc = 各區平均公告土地現值,
-//                                loan = 五大銀行購屋貸款利率, funds = 新承做房貸金額與房貸、建築貸款餘額, jcic = 聯徵中心新承做房貸, afford = 房價負擔能力, only with --since, landreg = 內政部 全市移轉原因, causes = 新北各區移轉原因, people = 41 區人口、家戶與遷入遷出, survey = 家庭可支配所得, tax = 各區申報所得, jobless = 失業率, presale = 台北預售屋解約)
+//                                loan = 五大銀行購屋貸款利率, funds = 新承做房貸金額與房貸、建築貸款餘額, jcic = 聯徵中心新承做房貸, afford = 房價負擔能力, only with --since, landreg = 內政部 全市移轉原因, causes = 新北各區移轉原因, people = 41 區人口、家戶與遷入遷出, survey = 家庭可支配所得, tax = 各區申報所得, jobless = 失業率, presale = 台北預售屋解約, index-taipei、index-ntpc = 住宅價格指數)
 //            --out DIR          also write built batches to DIR
 //            --report FILE      write the run report (JSON, no secrets) to FILE
 // Needs pdftotext (poppler-utils) for the PDFs and unzip for 實價登錄.
@@ -29,6 +29,7 @@ import { PEOPLE_FIRST, MOVES_FIRST, PEOPLE_SETS, MOVES_SETS, DATASET_API, parseD
 import { SURVEY_FIRST, SURVEY_LIST, SURVEY_PAGE, parseSurveyList, findSurveyTable, parseSurvey, buildSurveyBatch, TAX_SET, TAX_FIRST, parseTaxList, parseTax, buildTaxBatch, JOBLESS_SET, parseJoblessList, parseJobless, buildJoblessBatch } from './income.mjs';
 import { PRESALE_ARCHIVE, parsePresaleList, findPresaleFile, presaleDate, odtText, parsePresaleText, buildPresaleBatches } from './presale.mjs';
 import { CITY_LAND_URL, parseCityLandCsv, TAIPEI_LAND_URL, TAIPEI_LAND_FIRST, parseTaipeiLandHtml, buildLandChange, NTPC_LAND_URL, NTPC_LAND_FIRST, parseNtpcLand, assertNoLandJump, buildNtpcLandAvg, NTPC_LAND_CHANGE_URL, parseNtpcLandChange, TAIPEI_LAND_DATASET, parseTaipeiLandList, parseTaipeiLand, buildTaipeiLandAvg } from './land.mjs';
+import { indexPass } from './price-index.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
 const TPE_OFFSET = 8 * 3600e3;
@@ -653,8 +654,8 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
-const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale', 'landcity', 'landtaipei', 'landntpc', 'landavgtaipei', 'landavgntpc'];
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes, people, survey, tax, jobless, presale, land }) {
+const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale', 'landcity', 'landtaipei', 'landntpc', 'landavgtaipei', 'landavgntpc', 'index-taipei', 'index-ntpc'];
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes, people, survey, tax, jobless, presale, land, index }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -686,7 +687,13 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
   passes.people = () => peoplePass({ fetchImpl, now, since, enabled: people ?? lists('households'), actual });
   for (const [kind, on] of Object.entries({ survey, tax, jobless })) passes[kind] = () => incomePass(kind, { fetchImpl, now, since, enabled: on ?? lists(INCOME[kind].metric), actual: actual(INCOME[kind].metric) });
   for (const [k, { load, ...p }] of Object.entries(LAND_PASSES)) passes[k] = () => landPass({ ...p, load: load(fetchImpl, since), since, now, enabled: land ?? lists(p.metric), actual: actual(p.metric) });
-  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', funds: 'cbc-loan', jcic: 'jcic-cbc', afford: 'moi-afford', landreg: 'moi-landreg', causes: 'ntpc-land', presale: 'taipei-land', people: 'moi-ris', ...Object.fromEntries(Object.entries(INCOME).map(([k, s]) => [k, s.source])), landcity: 'moi-land', landtaipei: 'taipei-land', landntpc: 'ntpc-land', landavgtaipei: 'taipei-land', landavgntpc: 'ntpc-land' };
+  const indexOf = city => async () => {
+    const enabled = index ?? lists('ntpc_price_index'), site = enabled && api && !since ? await api('GET', '/api/v1/index') : null;
+    if (site && site.status !== 200) throw new Error('index read failed: HTTP ' + site.status);
+    return indexPass({ city, get: (url, tries = 3, timeout = 90e3) => get(fetchImpl, url, tries, timeout), pdfToText, now, since, enabled, current: site?.body });
+  };
+  passes['index-taipei'] = indexOf('taipei'); passes['index-ntpc'] = indexOf('ntpc');
+  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', funds: 'cbc-loan', jcic: 'jcic-cbc', afford: 'moi-afford', landreg: 'moi-landreg', causes: 'ntpc-land', presale: 'taipei-land', people: 'moi-ris', ...Object.fromEntries(Object.entries(INCOME).map(([k, s]) => [k, s.source])), landcity: 'moi-land', landtaipei: 'taipei-land', landntpc: 'ntpc-land', landavgtaipei: 'taipei-land', landavgntpc: 'ntpc-land', 'index-taipei': 'taipei-land', 'index-ntpc': 'ntpc-land' };
   for (const name of sources) {
     const p = await passes[name](), rep = { notes: p.notes, batches: [], checks: p.checks.length };
     report.sources[name] = rep;
@@ -724,7 +731,7 @@ async function main() {
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
   const only = dryRun && arg('--source');
-  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : only?.startsWith?.('land') && only !== 'landreg' ? { land: true } : ['loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale'].includes(only) ? { [only]: true } : {}) });
+  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : only?.startsWith?.('land') && only !== 'landreg' ? { land: true } : ['loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale'].includes(only) ? { [only]: true } : only?.startsWith?.('index-') ? { index: true } : {}) });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');

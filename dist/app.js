@@ -1,7 +1,7 @@
 'use strict';
 // 市場總覽：地圖、時間軸與各區熱度共用同一組狀態 S。數列取自 /api/v1/series，頁面快照取自 /api/v1/snapshot。
 const $ = id => document.getElementById(id);
-const PAGES = [['overview', '市場總覽'], ['supply', '供給量'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['land', '公告地價'], ['credit', '房貸與資金'], ['quality', '資料查核']];
+const PAGES = [['overview', '市場總覽'], ['index', '價格指數'], ['supply', '供給量'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['land', '公告地價'], ['credit', '房貸與資金'], ['quality', '資料查核']];
 const CITY = ['新北市', '台北市'];
 let data = snapshot, origin = '內建快照', L = fromSnapshot(snapshot), H = null; // H：實價登錄房價，取自 /api/v1/prices
 const S = { city: 0, topic: 'deal', kind: 'existing', what: 'hu', rent: 'ru', level: 'qty', met: 'tx', at: {}, wide: false, area: null, mode: 'yoy', sort: 'v', find: '', zoom: 0 };
@@ -321,12 +321,12 @@ function heat() {
 }
 function index() {
   const s = $('tpx'), d = L.housing_price_index; s.hidden = !S.city || !d || X.home; if (s.hidden) return;
-  const P = d.periods, n = P.length - 1;
+  const from = Math.max(0, d.periods.length - SHORT), P = d.periods.slice(from), n = P.length - 1; // 完整歷史在價格指數頁
   s.innerHTML = `<h2>住宅價格指數</h2><p class="mute">台北市，${ym(P[0])}到 ${ym(P[n])}。單位是點，各類別的線各自縮放，只看走勢。</p><div class="scroll"><table><thead><tr><th>類別</th><th>走勢</th><th>${mo(P[n])} 月</th><th>比上月</th></tr></thead><tbody>${['全市', '大樓', '公寓', '小宅'].filter(k => d.values[k]).map(k => {
-    const v = d.values[k], lo = Math.min(...nums(v)), hi = Math.max(...nums(v)), c = rate(v[n - 1], v[n], 0); let pen = 'M', path = '';
+    const v = d.values[k].slice(from), lo = Math.min(...nums(v)), hi = Math.max(...nums(v)), c = rate(v[n - 1], v[n], 0); let pen = 'M', path = '';
     v.forEach((x, i) => { if (x == null) { pen = 'M'; return; } path += `${pen}${4 + i / (n || 1) * 102} ${26 - (x - lo) / (hi - lo || 1) * 22}`; pen = 'L'; });
     return `<tr><td>${k}</td><td><svg class="sp" style="margin-left:auto" viewBox="0 0 110 30" role="img" aria-label="${v.map(f).join('、')}"><path d="${path}" fill="none" stroke="var(--on)" stroke-width="2"/></svg></td><td>${v[n] == null ? '—' : v[n].toFixed(2)}</td><td class="${cl(c)}">${pc(c)}</td></tr>`;
-  }).join('')}</tbody></table></div><p class="mute">${source(1)}</p>`;
+  }).join('')}</tbody></table></div><p class="mute">${source(1)}${N ? '　<a href="#index">兩市與各區的完整歷史</a>' : ''}</p>`;
 }
 
 // ---------- 房貸與資金、資料查核 ----------
@@ -353,7 +353,7 @@ function quality() {
     + group('公開資料來源', data.sources.map((_, i) => '<div class="line">' + source(i) + '</div>').join(''))
     + (td ? group('已接入分區統計', `<div class="line"><b>台北市 12 區交易件數與總額</b>　<span class="tag">已接入</span><p>${td.periods.map(ym).join('、')}，取自臺北市地政局新聞稿附件，12 區加總與全市一致。</p></div>` + table(['行政區', ym(td.period) + ' 件數', '總額（億元）'], td.rows.map(([n, a, b]) => [n, f(a), b == null ? '—' : b.toFixed(2)]))) : '')
     + (L.presale_cancellations ? group('預售屋解約', `<div class="line"><b>台北市解約申報件數</b>　<span class="tag">已接入</span><p>${ym(L.presale_cancellations.periods[0])}到 ${ym(L.presale_cancellations.periods.at(-1))}，每季一次。行政區從 2025 年第 1 季開始，更早只有全市。</p><small><a target="_blank" rel="noopener" href="https://land.gov.taipei/News.aspx?n=0ABE9F8A3E5B75C2">臺北市政府地政局 預售建案資訊動態季報 ↗</a></small></div><div class="line"><b>新北市解約件數</b>　<span class="tag wait">未接入</span><p>新北市的季報沒有解約件數。內政部的實價登錄下載檔雖有解約欄，但檔案產生後才解約的多半沒有補上，數字會少很多，所以不採用。</p></div>`) : '')
-    + has + rentQuality() + sup + (T ? moveQuality() : '') + (FOLKS ? folkQuality() : '') + (EARN ? earnQuality() : '') + (G ? landQuality() : '') + (M ? loanQuality() : '') + group('資料缺口', data.gaps.map((_, i) => i || !H ? gap(i) : '').join(''));
+    + has + rentQuality() + (N ? idxQuality() : '') + sup + (T ? moveQuality() : '') + (FOLKS ? folkQuality() : '') + (EARN ? earnQuality() : '') + (G ? landQuality() : '') + (M ? loanQuality() : '') + group('資料缺口', data.gaps.map((_, i) => i || !H ? gap(i) : '').join(''));
 }
 
 // ---------- 組頁 ----------
@@ -370,15 +370,15 @@ function draw() {
   head(); timeline(); map(); side(); heat(); index();
 }
 function render() {
-  const h = location.hash.slice(1), pages = PAGES.filter(p => (p[0] !== 'supply' || U) && (p[0] !== 'causes' || T) && (p[0] !== 'people' || FOLKS) && (p[0] !== 'land' || G)), page = pages.some(p => p[0] === h) ? h : 'overview', over = page === 'overview';
+  const h = location.hash.slice(1), pages = PAGES.filter(p => (p[0] !== 'index' || N) && (p[0] !== 'supply' || U) && (p[0] !== 'causes' || T) && (p[0] !== 'people' || FOLKS) && (p[0] !== 'land' || G)), page = pages.some(p => p[0] === h) ? h : 'overview', over = page === 'overview';
   document.querySelector('nav').innerHTML = pages.map(([k, t]) => `<button ${k === page ? 'aria-current="page"' : ''} onclick="location.hash='${k}'">${t}</button>`).join('');
   if (data.version) $('ver').textContent = 'v' + data.version.replace(/\.0$/, '');
   document.querySelector('.stamp').textContent = (data.origin === 'd1' ? 'D1 已驗證　' : '資料快照　') + data.date + (data.origin === 'd1' ? '' : '　·　' + origin);
   $('overview').hidden = $('ctl').hidden = !over; $('page').hidden = over;
   if (over) return draw();
-  tip(); title(PAGES.find(p => p[0] === page)[1]); $('why').textContent = page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'people' ? folkWhy() : page === 'land' ? landWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
-  $('page').innerHTML = page === 'supply' ? supplyPage() : page === 'causes' ? movePage() : page === 'people' ? folkPage() : page === 'land' ? landPage() : page === 'credit' ? credit() : quality();
-  if (page === 'supply') supplyDraw(); else if (page === 'causes') moveDraw(); else if (page === 'people') folkDraw(); else if (page === 'land') landDraw(); else if (page === 'credit' && M) loanDraw();
+  tip(); title(PAGES.find(p => p[0] === page)[1]); $('why').textContent = page === 'index' ? idxWhy() : page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'people' ? folkWhy() : page === 'land' ? landWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
+  $('page').innerHTML = page === 'index' ? idxPage() : page === 'supply' ? supplyPage() : page === 'causes' ? movePage() : page === 'people' ? folkPage() : page === 'land' ? landPage() : page === 'credit' ? credit() : quality();
+  if (page === 'index') idxDraw(); else if (page === 'supply') supplyDraw(); else if (page === 'causes') moveDraw(); else if (page === 'people') folkDraw(); else if (page === 'land') landDraw(); else if (page === 'credit' && M) loanDraw();
 }
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
 $('sort').onchange = e => { S.sort = e.target.value; heat(); };
@@ -391,9 +391,9 @@ render();
 // 伺服器版：D1 有完整已驗證批次才換掉內建快照，失敗時保留內建快照與原期別並標示原因。
 if (location.protocol !== 'file:') {
   const get = p => fetch(p, { cache: 'no-store', credentials: 'same-origin' }).then(r => r.ok ? r.json() : Promise.reject(r.status));
-  Promise.all([get('api/v1/snapshot'), get('api/v1/series').catch(() => null), get('api/v1/prices').catch(() => null), get('api/v1/supply').catch(() => null), get('api/v1/rents').catch(() => null), get('api/v1/mortgage').catch(() => null), get('api/v1/transfers').catch(() => null), get('api/v1/people').catch(() => null), get('api/v1/income').catch(() => null), get('api/v1/land').catch(() => null)]).then(([d, s, h, u, r, m, t, n, e, g]) => {
+  Promise.all([get('api/v1/snapshot'), get('api/v1/series').catch(() => null), get('api/v1/prices').catch(() => null), get('api/v1/supply').catch(() => null), get('api/v1/rents').catch(() => null), get('api/v1/mortgage').catch(() => null), get('api/v1/transfers').catch(() => null), get('api/v1/people').catch(() => null), get('api/v1/income').catch(() => null), get('api/v1/land').catch(() => null), get('api/v1/index').catch(() => null)]).then(([d, s, h, u, r, m, t, n, e, g, x]) => {
     if (!d.complete) { origin = 'D1 尚無完整已驗證批次'; return render(); }
     data = { ...snapshot, ...d, sources: [...d.sources, ...snapshot.sources.slice(3)] }; origin = 'D1';
-    L = s?.complete ? s.series : fromSnapshot(data); H = h?.complete ? h : null; U = u?.complete ? u.series : null; R = r?.complete ? r : null; M = m?.complete ? m.series : null; T = t?.complete ? t : null; FOLKS = n?.complete ? n : null; EARN = e?.complete ? e : null; G = g?.complete ? g.series : null; S.at = {}; render();
+    L = s?.complete ? s.series : fromSnapshot(data); H = h?.complete ? h : null; U = u?.complete ? u.series : null; R = r?.complete ? r : null; M = m?.complete ? m.series : null; T = t?.complete ? t : null; FOLKS = n?.complete ? n : null; EARN = e?.complete ? e : null; G = g?.complete ? g.series : null; N = x?.complete ? x.series : null; S.at = {}; render();
   }).catch(() => { origin = '資料介面受阻'; render(); });
 }

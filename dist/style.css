@@ -66,3 +66,4 @@ nav{display:flex;gap:4px;overflow-x:auto}nav button{border:0;background:none;col
 .sec a{color:var(--on);font-weight:600}
 .fit table{table-layout:fixed;white-space:normal}.fit td:first-child{white-space:nowrap}.fit th{vertical-align:bottom}@media(max-width:560px){.fit table{font-size:14px}.fit td,.fit th{padding:8px 3px}}
 @media(min-width:861px){.stick{position:sticky;top:16px;align-self:start}}@media(max-width:560px){.slim4 td:nth-child(4),.slim4 th:nth-child(4),.slim td:nth-child(2),.slim th:nth-child(2),.slim td:nth-child(3),.slim th:nth-child(3){display:none}}
+.names td:first-child{white-space:normal}.names th:first-child{width:23%}@media(max-width:560px){.names table{font-size:13px}.names th{font-size:12px}.names td,.names th{padding-inline:2px}}
