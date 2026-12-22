@@ -158,6 +158,27 @@ for (const [name, viewport] of [['loan-wide', { width: 1280, height: 900 }], ['l
   const [d3] = await Promise.all([p.waitForEvent('download'), p.click('#loancsv')]); assert.match(readFileSync(await d3.path(), 'utf8'), /2025Q3,台北市,房價所得比,15\.41,倍/); assert.match(readFileSync(await d3.path(), 'utf8'), /2026-10,全國,建築貸款餘額,3374780,百萬元/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /2021 年第 1 季/); await fits(p);
 }
+// Population and income (synthetic API responses): 41 districts, one without a rate, income years overlapping the price years.
+const NT = '板橋區 土城區 中和區 永和區 新莊區 泰山區 五股區 林口區 三重區 蘆洲區 新店區 深坑區 石碇區 坪林區 烏來區 樹林區 三峽區 鶯歌區 汐止區 金山區 萬里區 淡水區 三芝區 石門區 八里區 瑞芳區 平溪區 雙溪區 貢寮區'.split(' '), TP = '中正區 大同區 中山區 松山區 大安區 萬華區 信義區 士林區 北投區 內湖區 南港區 文山區'.split(' ');
+const both = [...TP, ...NT], byArea = fn => Object.fromEntries(both.map((a, i) => [a, fn(a, i)])), rates = k => ({ ...byArea((a, i) => a === '平溪區' ? null : [100 * k + i, 5000, +(20 * k + i / 5).toFixed(2)]), 台北市: [3000, 100000, 21.4 * k], 新北市: [6000, 200000, 26.9 * k] });
+const folkCity = k => ({ households: months.map((_, i) => 1000 * k + i * 2), young: months.map(() => 300 * k), work: months.map((_, i) => 1500 * k - i), old: months.map((_, i) => 400 * k + i), in: months.map(() => 50), out: months.map(() => 60) });
+const folkRoute = r => r.fulfill({ json: { complete: true, source_url: 'https://data.gov.tw/dataset/77132', moves_url: 'https://data.gov.tw/dataset/77144', periods: months, cities: { 台北市: folkCity(1), 新北市: folkCity(2) }, points: ['2025-12', '2026-11'], years: ['2025'], recent: { from: '2025-12', to: '2026-11' },
+  districts: byArea((a, i) => ({ households: [1000, 1010], young: [300, 290], work: [1500, 1490], old: [400, 420], net: [5], recent: { in: 100 + i, out: 120 } })), sales: { transfers: { 2024: rates(1.25), 2025: rates(1) }, deals: { from: '2025-09', to: '2026-08', now: rates(.4), before: rates(.5) } } } });
+const pay = k => ({ median: [100, 110, 120].map(x => x * 1e4 * k), mean: [120, 130, 140].map(x => x * 1e4 * k) });
+const earnRoute = r => r.fulfill({ json: { complete: true, survey: { periods: ['2023', '2024', '2025'], values: { 台北市: pay(1.2), 新北市: pay(1), 全國: pay(.9) }, source_url: 'https://www.stat.gov.tw/a' }, tax: { periods: ['2023', '2024'], values: byArea((a, i) => ({ median: [500, 550], mean: [900, 950] })), source_url: 'https://data.gov.tw/dataset/103066' }, jobless: { periods: ['2025H1', '2025H2', '2026H1'], values: Object.fromEntries(['台北市', '新北市', '全國'].map(a => [a, { all: [3.4, 3.4, 3.3] }])), source_url: 'https://data.gov.tw/dataset/6640' },
+  price: { years: ['2023', '2024', '2025'], values: { ...byArea(() => [50, 60, 65]), 台北市: [80, 90, 100], 新北市: [40, 50, 60] }, deals: { ...byArea(a => a === '平溪區' ? [3, 3, 3] : [500, 500, 500]), 台北市: [9000, 9000, 9000], 新北市: [9000, 9000, 9000] } } } });
+for (const [name, viewport] of [['people-wide', { width: 1280, height: 900 }], ['people-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/people', folkRoute); await p.route('**/api/v1/income', earnRoute); await p.goto(S + '#people'); await p.waitForSelector('#fmap path');
+  assert.match(await text(p, '#why'), /2025 年，每千戶買賣移轉：台北市 21\.4 棟，新北市 26\.9 棟/); assert.equal(await p.$$eval('#fmap path[data-a]', l => l.length), 41); assert.match(await p.$eval('#fmap [data-a="平溪區"]', e => e.getAttribute('fill')), /hatch/);
+  assert.match(await text(p, '#page'), /和 2023 年相比/); assert.match(await text(p, '#page'), /貢寮區55\.0\+10\.0%\+20\.0%\+10\.0/); assert.match(await text(p, '#page'), /平溪區55\.0\+10\.0%——/); assert.equal(await p.$$eval('#page svg.sup path', l => l.length), 10);
+  await fits(p); await shot(p, name);
+  await p.selectOption('#fyear', '2024'); assert.match(await text(p, '#why'), /2024 年/);
+  await p.click('#fwhat [data-k="deals"]'); assert.match(await text(p, '#why'), /2025 年 9 月到 2026 年 8 月，每千戶中古屋成交/); assert.equal(await p.$('#fyear'), null);
+  await p.click('#fcity [data-k="台北市"]'); assert.equal(await p.$$eval('#fmap path[data-a]', l => l.length), 12); await p.selectOption('#fsort', 'old'); assert.equal(await p.$eval('#fsort', e => e.value), 'old'); await fits(p);
+  for (const [id, re] of [['fcsv', /新北市,板橋區/], ['earncsv', /2025,1440000,1680000,100/], ['earntab', /台北市,大安區,550,10\.0,20\.0,10\.0/], ['ftrend', /2026-11,/], ['ftab', /台北市,/]]) { const [d] = await Promise.all([p.waitForEvent('download'), p.click('#' + id)]); assert.match(readFileSync(await d.path(), 'utf8'), re); }
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /雙北 41 區戶數與年齡別人口/); assert.match(await text(p, '#page'), /41 區每個申報戶所得/); await fits(p);
+}
 // Rents (synthetic API response): quarters; the yield lags the rent by one quarter; one district below the floor.
 const quarters = ['2025Q2', '2025Q3', '2025Q4', '2026Q1', '2026Q2', '2026Q3'];
 const rentCell = (r, n = 20) => ({ r: quarters.map((_, i) => i > 3 ? r * 1.1 : r), rn: quarters.map(() => n), t: quarters.map(() => 25000), tn: quarters.map(() => n), y: quarters.map((_, i) => i > 4 || n < 10 ? null : i === 4 ? 2.4 : 2.3), yn: quarters.map((_, i) => i > 4 || n < 10 ? null : n), p: quarters.map((_, i) => i > 4 ? null : 50), market: quarters.map(() => n), social: quarters.map(() => 60), sublet: quarters.map(() => 5) });

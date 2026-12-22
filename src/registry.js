@@ -13,6 +13,9 @@ export const RENT_SEGMENTS = ['market','social','sublet']; // 一般（房東直
 export const CAUSES = ['sale','auction','inherit','gift','spouse'];
 const causeStart = (first, gift = first) => ({ sale: first, auction: first, inherit: first, gift, spouse: gift });
 export const causesFrom = { city: causeStart('2003-01'), ntpc: causeStart('2015-01', '2022-01'), taipei: causeStart('2003') };
+export const AGES = ['young','work','old']; // 0–14、15–64、65 歲以上
+export const MOVES = ['in','out'];
+const DISTRICTS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS];
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
@@ -23,6 +26,10 @@ export const SOURCES = {
   'moi-afford': { org: '內政部地政司', title: '房價負擔能力指標', cadence: 'quarterly', host: 'www.moi.gov.tw', also: ['www.land.moi.gov.tw', 'pip.moi.gov.tw'] },
   'moi-lvr': { org: '內政部', title: '不動產成交案件實際資訊', cadence: 'every 10 days', host: 'plvr.land.moi.gov.tw' },
   'moi-landreg': { org: '內政部統計處', title: '建物所有權登記', cadence: 'monthly', host: 'statis.moi.gov.tw' },
+  'moi-ris': { org: '內政部戶政司', title: '村里戶數、單一年齡人口與遷入遷出', cadence: 'monthly', host: 'data.gov.tw' },
+  'dgbas-fies': { org: '行政院主計總處', title: '家庭收支調查', cadence: 'yearly', host: 'www.stat.gov.tw' },
+  'dgbas-labour': { org: '行政院主計總處', title: '人力資源調查縣市別失業率', cadence: 'every 6 months', host: 'data.gov.tw' },
+  'fia-tax': { org: '財政部財政資訊中心', title: '綜合所得稅各區所得統計', cadence: 'yearly', host: 'data.gov.tw' },
   'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：低度使用住宅與待售新成屋', cadence: 'every 6 months', host: 'ws.moi.gov.tw' },
 };
@@ -60,6 +67,14 @@ export const METRICS = {
   home_unit_price: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 5, max: 500 },
   home_unit_price_mean: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 5, max: 500 },
   home_total_price: { source: 'moi-lvr', unit: '萬元', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 1 },
+  // 戶籍統計，月底數，41 區。遷入遷出是當月人數，含同市其他區，不含同一區內搬家。
+  households: { source: 'moi-ris', unit: '戶', period: MONTH, areas: DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 1 },
+  population: { source: 'moi-ris', unit: '人', period: MONTH, areas: DISTRICTS, segments: AGES, integer: true, complete: true, total: true, min: 0 },
+  population_moves: { source: 'moi-ris', unit: '人', period: MONTH, areas: DISTRICTS, segments: MOVES, integer: true, complete: true, total: true, min: 0 },
+  // 所得與就業。household_income 是每戶可支配所得；district_income 是每個申報戶的綜合所得總額，兩者定義不同，不可相接。
+  household_income: { source: 'dgbas-fies', unit: '元', period: YEAR, areas: [...CITIES, '全國'], segments: ['median', 'mean'], integer: true, complete: true, min: 100000 },
+  district_income: { source: 'fia-tax', unit: '千元', period: YEAR, areas: DISTRICTS, segments: ['median', 'mean'], integer: true, complete: true, min: 1 },
+  unemployment_rate: { source: 'dgbas-labour', unit: '%', period: HALF, areas: [...CITIES, '全國'], segments: ['all'], complete: true, min: 0.1, max: 30 },
   // 供給量：來源只到縣市層級，不拆行政區。build 建照（核准興建）、use 使照（完工），只取住宿類（H類）住宅。
   home_permit_floor: { source: 'moi-permit', unit: '平方公尺', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },
   home_permit_cases: { source: 'moi-permit', unit: '件', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },
