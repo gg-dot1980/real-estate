@@ -366,6 +366,12 @@ export async function transfers(db, env = {}) {
   return { complete: !!c, batch_seq: seq, version: env.RE_APP_VERSION || null, ...(c ? { periods: c.periods, cities: c.values, ...src(c) } : {}), districts };
 }
 
+// Registered buildings by age band, per district, one snapshot a month. Taipei has no undated band: its source files those under 50 years and over.
+export async function ages(db, env = {}) {
+  const seq = await headSeq(db), { ntpc_building_age: n, taipei_building_age: t } = await history(db, ['ntpc_building_age', 'taipei_building_age'], seq);
+  return { complete: !!(n || t), batch_seq: seq, version: env.RE_APP_VERSION || null, cities: { ...(n ? { '新北市': n } : {}), ...(t ? { '台北市': t } : {}) } };
+}
+
 // Rents and gross yield (實價登錄租賃), by quarter of contract. r/rn rent per ping and its sample, t/tn monthly rent and its sample,
 // y/yn gross yield and the smaller of its two samples, p the existing-home price used for it; market/social/sublet contract counts.
 const RENT = { home_rent_unit: ['r', 'rn'], home_rent_total: ['t', 'tn'], home_rent_yield: ['y', 'yn'], home_rent_yield_price: ['p'] };

@@ -13,11 +13,13 @@ export const RENT_SEGMENTS = ['market','social','sublet']; // 一般（房東直
 export const CAUSES = ['sale','auction','inherit','gift','spouse'];
 const causeStart = (first, gift = first) => ({ sale: first, auction: first, inherit: first, gift, spouse: gift });
 export const causesFrom = { city: causeStart('2003-01'), ntpc: causeStart('2015-01', '2022-01'), taipei: causeStart('2003') };
+// 屋齡（年）：不到 10、10～19、20～29、30～39、40～49、50 以上。
+export const AGE_BANDS = ['lt10','y10','y20','y30','y40','y50'];
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
   'ntpc-land': { org: '新北市地政局', title: '買賣移轉棟數', cadence: 'monthly', host: 'i.land.ntpc.gov.tw' },
-  'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei' },
+  'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei', also: ['maps.land.gov.taipei'] },
   'jcic-cbc': { org: '聯徵中心', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.jcic.org.tw', also: ['www.cbc.gov.tw'] },
   'cbc-loan': { org: '中央銀行', title: '五大銀行新承做購屋貸款、房貸與建築貸款餘額', cadence: 'monthly', host: 'www.cbc.gov.tw' },
   'moi-afford': { org: '內政部地政司', title: '房價負擔能力指標', cadence: 'quarterly', host: 'www.moi.gov.tw', also: ['www.land.moi.gov.tw', 'pip.moi.gov.tw'] },
@@ -43,6 +45,9 @@ export const METRICS = {
   city_transfer_causes: { source: 'moi-landreg', unit: '棟', period: MONTH, areas: CITIES, segments: CAUSES, from: causesFrom.city, integer: true, complete: true, min: 0 },
   ntpc_transfer_causes: { source: 'ntpc-land', unit: '棟', period: MONTH, areas: NTPC_DISTRICTS, segments: CAUSES, from: causesFrom.ntpc, integer: true, complete: true, total: true, min: 0 },
   taipei_transfer_causes: { source: 'taipei-land', unit: '棟', period: YEAR, areas: TAIPEI_DISTRICTS, segments: CAUSES, from: causesFrom.taipei, integer: true, complete: true, total: true, min: 0 },
+  // 已登記建物（含店面、辦公等非住宅）依屋齡分組，每月一期快照。新北 undated 為沒有完工日期；台北的來源把這類建物併入 50 年以上，分不出來。
+  ntpc_building_age: { source: 'ntpc-land', unit: '棟', period: MONTH, areas: NTPC_DISTRICTS, segments: [...AGE_BANDS, 'undated'], integer: true, complete: true, total: true, min: 0 },
+  taipei_building_age: { source: 'taipei-land', unit: '棟', period: MONTH, areas: TAIPEI_DISTRICTS, segments: AGE_BANDS, integer: true, complete: true, total: true, min: 0 },
   housing_price_index: { source: 'taipei-land', unit: '點', period: MONTH, areas: ['台北市'], segments: ['全市','大樓','公寓','小宅'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },

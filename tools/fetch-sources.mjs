@@ -8,8 +8,8 @@
 //   RE_BASE=https://<site> RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs [options]
 //   options: --dry-run          parse and print, no writes (no key needed; RE_BASE optional)
 //            --since YYYY-MM    backfill from this period (yearbook: from that year; default: latest verified period on the site)
-//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|funds|jcic|afford|landreg|causes   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋與低度使用住宅,
-//                                loan = 五大銀行購屋貸款利率, funds = 新承做房貸金額與房貸、建築貸款餘額, jcic = 聯徵中心新承做房貸, afford = 房價負擔能力, only with --since, landreg = 內政部 全市移轉原因, causes = 新北各區移轉原因)
+//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|funds|jcic|afford|landreg|causes|ntpc-age|taipei-age   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋與低度使用住宅,
+//                                loan = 五大銀行購屋貸款利率, funds = 新承做房貸金額與房貸、建築貸款餘額, jcic = 聯徵中心新承做房貸, afford = 房價負擔能力, only with --since, landreg = 內政部 全市移轉原因, causes = 新北各區移轉原因, ntpc-age、taipei-age = 各區屋齡，只有當月快照)
 //            --out DIR          also write built batches to DIR
 //            --report FILE      write the run report (JSON, no secrets) to FILE
 // Needs pdftotext (poppler-utils) for the PDFs and unzip for 實價登錄.
@@ -24,6 +24,7 @@ import { PERMIT_KINDS, PERMIT_URL, parsePermitCsv, buildPermitBatches, BULLETIN_
 import { TAIPEI_DISTRICTS } from '../src/registry.js';
 import { LOAN_RATE_URL, LOAN_RATE_FIRST, parseLoanRateCsv, buildLoanRateBatches, LOAN_BALANCE_URL, FUND_METRICS, parseLoanAmountCsv, parseLoanBalanceCsv, buildFundBatches, buildAffordBatches, JCIC_PAGE, JCIC_FIRST, findJcicTable, parseJcicOds, buildJcicBatches } from './mortgage.mjs';
 import { CITY_FIRST, CITY_URL, parseCityCsv, buildCityBatches, NTPC_REPORT, NTPC_REPORT_OLD, NTPC_REPORT_FIRST, NTPC_REPORT_XLS, parseNtpcReport, parseNtpcOldReport, buildNtpcBatches, taipeiReadRows, parseTaipeiYearbookCauses, buildTaipeiBatch } from './transfers.mjs';
+import { NTPC_AGE_URL, NTPC_AGE_CHECK, NTPC_CODES, parseNtpcAges, buildNtpcAgeBatch, TAIPEI_AGE_TOTALS, TAIPEI_AGE_ROWS, TAIPEI_AGE_PAGE, arcgisRows, parseTaipeiAges, buildTaipeiAgeBatch } from './ages.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
 const TPE_OFFSET = 8 * 3600e3;
@@ -450,6 +451,30 @@ function affordPass({ since, now, enabled }) {
   return out;
 }
 
+// 屋齡: both sources show today's register only, so each month is read once and a month that was not read cannot be filled in later.
+async function agePass({ fetchImpl, now, metric, enabled, again, actual }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, period = tpeMonth(now), fetched_at = isoZ(now), year = +period.slice(0, 4) - 1911;
+  if (!enabled) { out.notes.push(`站台尚未提供 ${metric} 指標，屋齡略過`); return out; }
+  if (!again && actual(metric) >= period) { out.notes.push(`${metric} ${period} 已有，略過`); return out; }
+  const read = async url => { const r = await get(fetchImpl, url); if (r.status !== 200) throw new Error(r.error || 'HTTP ' + r.status); return r.buf.toString('utf8'); };
+  // A few requests at a time; the first failure stops the rest.
+  const each = async (list, fn) => { const res = [], todo = [...list.entries()]; await Promise.all(Array.from({ length: 4 }, async () => { for (let t; (t = todo.shift());) { try { res[t[0]] = await fn(t[1]); } catch (e) { todo.length = 0; throw e; } } })); return res; };
+  const build = {
+    ntpc_building_age: async () => {
+      const names = Object.keys(NTPC_CODES), files = await each(names, async a => JSON.parse(await read(NTPC_AGE_URL(NTPC_CODES[a]))));
+      return buildNtpcAgeBatch(parseNtpcAges(Object.fromEntries(names.map((a, i) => [a, files[i]])), JSON.parse(await read(NTPC_AGE_CHECK)), year), { period, fetched_at });
+    },
+    taipei_building_age: async () => {
+      const totals = arcgisRows(await read(TAIPEI_AGE_TOTALS)), first = Math.min(...totals.map(t => t.first)), last = Math.max(...totals.map(t => t.last));
+      const from = Array.from({ length: Math.ceil((last - first + 1) / TAIPEI_AGE_PAGE) }, (_, i) => first + i * TAIPEI_AGE_PAGE);
+      return buildTaipeiAgeBatch(parseTaipeiAges((await each(from, async n => arcgisRows(await read(TAIPEI_AGE_ROWS(n))))).flat(), totals), { period, fetched_at });
+    },
+  };
+  try { const b = await build[metric](); out.batches.push(b); out.notes.push(`${metric} ${period}，共 ${b.expect.total} 棟`); }
+  catch (e) { out.checks.push({ metric, area: '_batch', period, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message.slice(0, 200) }); out.notes.push(`${metric} 失敗：${e.message}`); }
+  return out;
+}
+
 // 租賃 from the same packages, by quarter of contract. A problem here is recorded for the rent metrics and leaves the prices intact.
 function rentPass({ out, leases, deals, rentRanges, from, to, fetched_at }) {
   let last = quarterOf(to);
@@ -492,8 +517,8 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
-const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'funds', 'jcic', 'afford', 'landreg', 'causes'];
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes }) {
+const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'ntpc-age', 'taipei-age'];
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes, ages }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -521,7 +546,8 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
   passes.afford = () => affordPass({ now, since, enabled: afford ?? !!status?.metrics?.some(m => m.metric === 'housing_loan_burden') });
   passes.landreg = () => landregPass({ fetchImpl, now, since, enabled: landreg ?? lists('city_transfer_causes'), actual: actual('city_transfer_causes') });
   passes.causes = () => causesPass({ fetchImpl, unzip, now, since, enabled: causes ?? lists('ntpc_transfer_causes'), actual: actual('ntpc_transfer_causes') });
-  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', funds: 'cbc-loan', jcic: 'jcic-cbc', afford: 'moi-afford', landreg: 'moi-landreg', causes: 'ntpc-land' };
+  for (const city of ['ntpc', 'taipei']) passes[city + '-age'] = () => agePass({ fetchImpl, now, metric: city + '_building_age', enabled: ages ?? lists(city + '_building_age'), again: !!since, actual });
+  const sourceId = { 'ntpc-age': 'ntpc-land', 'taipei-age': 'taipei-land', ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', funds: 'cbc-loan', jcic: 'jcic-cbc', afford: 'moi-afford', landreg: 'moi-landreg', causes: 'ntpc-land' };
   for (const name of sources) {
     const p = await passes[name](), rep = { notes: p.notes, batches: [], checks: p.checks.length };
     report.sources[name] = rep;
@@ -559,7 +585,7 @@ async function main() {
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
   const only = dryRun && arg('--source');
-  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : ['loan', 'funds', 'jcic', 'afford', 'landreg', 'causes'].includes(only) ? { [only]: true } : {}) });
+  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : ['loan', 'funds', 'jcic', 'afford', 'landreg', 'causes'].includes(only) ? { [only]: true } : ['ntpc-age', 'taipei-age'].includes(only) ? { ages: true } : {}) });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');
