@@ -34,7 +34,7 @@ const costMonths = list => { const m = [...new Set(list.map(([k]) => BUILD[k].pe
 function costBlock() {
   if (!BUILD || !costList().length) return '';
   const list = costList();
-  return group('營造成本', `<p>蓋房子的材料和工錢漲了多少，2021 年平均為 100。官方統計涵蓋所有營造工程，道路和橋梁也算在內，不是只有住宅。</p><div class="cols"><div><div class="fit">${table(['地區', '指數', '比上月', '比去年同月', '比五年前'], list.map(costRow))}</div><p class="mute">${costMonths(list)}</p>
+  return '<hr class="part">' + group('營造成本', `<p>這一區看的不是房價，是蓋房子的材料和工錢漲了多少，2021 年平均為 100。官方統計涵蓋所有營造工程，道路和橋梁也算在內，不是只有住宅。</p><div class="cols"><div><div class="fit">${table(['地區', '指數', '比上月', '比去年同月', '比五年前'], list.map(costRow))}</div><p class="mute">${costMonths(list)}</p>
 <div class="key">${list.map(([, n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div><svg class="cost" role="img" aria-label="營造工程物價總指數，2021 年平均為 100" style="height:210px;margin-top:10px;touch-action:pan-y"></svg>${costVersus()}</div><div>${costParts()}</div></div>
 <small>${list.map(([k, , , org]) => `<a target="_blank" rel="noopener" href="${BUILD[k].source_url}">${org} ↗</a>`).join('　')}</small><br><button id="costcsv" style="margin-top:12px">下載營造成本 CSV</button>`);
 }
