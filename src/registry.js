@@ -16,10 +16,10 @@ export const SOURCES = {
   'moi-afford': { org: '內政部地政司', title: '房價負擔能力指標', cadence: 'quarterly', host: 'www.moi.gov.tw', also: ['www.land.moi.gov.tw', 'pip.moi.gov.tw'] },
   'moi-lvr': { org: '內政部', title: '不動產成交案件實際資訊', cadence: 'every 10 days', host: 'plvr.land.moi.gov.tw' },
   'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
-  'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：待售新成屋', cadence: 'every 6 months, 2 quarters', host: 'ws.moi.gov.tw' },
+  'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：低度使用住宅與待售新成屋', cadence: 'every 6 months', host: 'ws.moi.gov.tw' },
 };
 
-const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, QUARTER = /^\d{4}Q[1-4]$/, YEAR = /^\d{4}$/;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, QUARTER = /^\d{4}Q[1-4]$/, HALF = /^\d{4}H[12]$/, YEAR = /^\d{4}$/;
 
 // complete: every listed area×segment must be present (no zero filling).
 // total: batch must carry expect.total and the sum of rows must equal it.
@@ -47,6 +47,8 @@ export const METRICS = {
   home_permit_floor: { source: 'moi-permit', unit: '平方公尺', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },
   home_permit_cases: { source: 'moi-permit', unit: '件', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },
   unsold_new_homes: { source: 'moi-bulletin', unit: '宅', period: QUARTER, areas: CITIES, segments: ['all'], integer: true, complete: true, min: 1 },
+  // 低度使用（用電）住宅，每半年。low 是平均每月用電 60 度以下的宅數，all 是同一張表的房屋稅籍住宅總數；比率由兩者相除。
+  low_use_homes: { source: 'moi-bulletin', unit: '宅', period: HALF, areas: CITIES, segments: ['low', 'all'], integer: true, complete: true, min: 1 },
   // 整戶住宅租賃，依訂約季。租金只取一般市場案件；件數另列社會住宅與包租轉租，看得出排除了多少。
   home_rentals: { source: 'moi-lvr', unit: '件', period: QUARTER, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: RENT_SEGMENTS, integer: true, complete: true, total: true, min: 0 },
   home_rent_unit: { source: 'moi-lvr', unit: '元/坪', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 200, max: 6000 },

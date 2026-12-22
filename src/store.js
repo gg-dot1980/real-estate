@@ -311,13 +311,14 @@ export async function prices(db, env = {}) {
 // Whole history of the listed metrics, by area and segment; a period without a value is null. Metrics never imported are left out.
 async function history(db, metrics, seq) {
   const out = {};
-  const quarters = (a, b) => { const n = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1; return Array.from({ length: n(b) - n(a) + 1 }, (_, i) => `${Math.floor((n(a) + i) / 4)}Q${(n(a) + i) % 4 + 1}`); };
+  const parts = (k, per) => (a, b) => { const n = p => +p.slice(0, 4) * per + +p.slice(5) - 1; return Array.from({ length: n(b) - n(a) + 1 }, (_, i) => `${Math.floor((n(a) + i) / per)}${k}${(n(a) + i) % per + 1}`); };
+  const ranges = { Q: parts('Q', 4), H: parts('H', 2) };
   for (const metric of metrics) {
     // Ordered by revision, so the latest verified revision of each key wins.
     const rows = (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,b.source_url,b.published_at FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
       WHERE o.metric=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, seq).all()).results;
     if (!rows.length) continue;
-    const all = rows.map(r => r.period).sort(), first = all[0], last = all[all.length - 1], periods = (last.includes('Q') ? quarters : periodRange)(first, last);
+    const all = rows.map(r => r.period).sort(), first = all[0], last = all[all.length - 1], periods = (ranges[last[4]] || periodRange)(first, last);
     const at = new Map(periods.map((p, i) => [p, i])), values = {};
     for (const r of rows) ((values[r.area] ||= {})[r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
     const newest = rows.filter(r => r.period === last).pop();
@@ -326,11 +327,11 @@ async function history(db, metrics, seq) {
   return out;
 }
 
-// Housing supply, both cities, whole history: monthly permits (建照 build, 使照 use; ㎡ and cases) and quarterly unsold new homes.
+// Housing supply, both cities, whole history: monthly permits (建照 build, 使照 use; ㎡ and cases) quarterly unsold new homes and half-yearly low-use homes.
 // Missing periods stay null.
 export async function supply(db, env = {}) {
-  const seq = await headSeq(db), out = await history(db, ['home_permit_floor', 'home_permit_cases', 'unsold_new_homes'], seq);
-  return { complete: !!(out.home_permit_floor || out.unsold_new_homes), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+  const seq = await headSeq(db), out = await history(db, ['home_permit_floor', 'home_permit_cases', 'unsold_new_homes', 'low_use_homes'], seq);
+  return { complete: !!(out.home_permit_floor || out.unsold_new_homes || out.low_use_homes), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
 }
 
 // Mortgages and affordability: new-loan ratio and rate per city (聯徵中心), the national house-loan rate (央行), burden and price-to-income (內政部).

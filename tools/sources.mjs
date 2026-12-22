@@ -144,7 +144,7 @@ export function expectedAt(source_id, period) {
   if (source_id === 'jcic-cbc') return `${addMonths(`${period.slice(0, 4)}-${String(+period.slice(5) * 3).padStart(2, '0')}`, 3)}-10T09:30:00Z`;
   if (source_id === 'cbc-loan') return `${addMonths(period, 1)}-28T09:30:00Z`;
   if (source_id === 'moi-permit') return `${addMonths(period, 2)}-28T09:30:00Z`;
-  if (source_id === 'moi-bulletin') return /Q[12]$/.test(period) ? `${+period.slice(0, 4) + 1}-02-28T09:30:00Z` : `${+period.slice(0, 4) + 1}-07-31T09:30:00Z`;
+  if (source_id === 'moi-bulletin') return /(Q[12]|H1)$/.test(period) ? `${+period.slice(0, 4) + 1}-02-28T09:30:00Z` : `${+period.slice(0, 4) + 1}-07-31T09:30:00Z`;
   throw new Error('no calendar for ' + source_id);
 }
 

@@ -5,13 +5,13 @@ import { openD1, migrate } from './d1-shim.mjs';
 import worker from '../src/worker.js';
 import { importBatch, supply } from '../src/store.js';
 import { runFetch } from '../tools/fetch-sources.mjs';
-import { parsePermitCsv, buildPermitBatches, parseUnsoldText, buildUnsoldBatches, parseBulletinList, findBulletinPdf, PERMIT_URL } from '../tools/supply.mjs';
+import { parsePermitCsv, buildPermitBatches, parseUnsoldText, buildUnsoldBatches, parseLowUseText, buildLowUseBatches, parseBulletinList, findBulletinPdf, PERMIT_URL } from '../tools/supply.mjs';
 
 const fx = n => readFileSync(new URL('fixtures/' + n, import.meta.url), 'utf8');
 const build = fx('moi-permit-109.csv'), use = fx('moi-use-109.csv'), unsold = fx('moi-unsold-113w26.txt');
 const at = '2026-12-22T00:00:00Z';
 const PDF = 'https://ws.moi.gov.tw/Download.ashx?u=abc&n=def';
-const old = fx('moi-unsold-110w38.txt');
+const old = fx('moi-unsold-110w38.txt'), lowUse = fx('moi-lowuse-114.txt');
 
 test('permits: only 住宅, a dash is a real zero, classes and months must add up', () => {
   const p = parsePermitCsv(build, 'build');
@@ -68,4 +68,36 @@ test('fetch: both files are needed; an error page writes a check, not data', asy
   assert.equal(r.sources.permit.built.length, 0); assert.equal(r.sources.permit.checks, 2);
   r = await runFetch({ fetchImpl: ok, now, sources: ['permit'], dryRun: true });
   assert.match(r.sources.permit.notes[0], /略過/);
+});
+
+test('low-use homes: three half-years, checked against 全國 and the published ratio', async () => {
+  const { items } = parseLowUseText(lowUse);
+  assert.deepEqual(items.map(x => x.period), ['2024H2', '2025H1', '2025H2']);
+  assert.deepEqual(items.at(-1).values, { 台北市: { low: 58648, all: 917280 }, 新北市: { low: 119168, all: 1742248 } });
+  assert.throws(() => parseLowUseText(lowUse.replace('58,648', '58,649')), /!= 全國/);
+  assert.throws(() => parseLowUseText(lowUse.replace('58,648', '85,648')), /!= 6\.4%/);
+  assert.throws(() => parseLowUseText(lowUse.replace(/^連江縣.*$/m, '')), /21\/22/);
+  // Periods before the 2022 revision are dropped; a later bulletin replaces an earlier one.
+  const v = (low, all) => ({ 台北市: { low, all }, 新北市: { low, all } });
+  const doc = { source_url: PDF, published_at: '2022-07-04' };
+  const bs = buildLowUseBatches([{ ...doc, items: [{ period: '2020H1', values: v(9, 90) }, { period: '2020H2', values: v(8, 90) }] }, { ...doc, items: [{ period: '2020H2', values: v(7, 90) }, { period: '2021H2', values: v(6, 90) }] }], { fetched_at: at });
+  assert.deepEqual(bs.map(b => [b.period, b.rows[0].value]), [['2020H2', 7], ['2021H2', 6]]);
+  const db = openD1(); migrate(db);
+  for (const b of bs) { const r = await importBatch(db, b); assert.equal(r.status, 'verified', JSON.stringify(r)); }
+  const s = (await supply(db)); assert.equal(s.complete, true);
+  assert.deepEqual(s.series.low_use_homes.periods, ['2020H2', '2021H1', '2021H2']);
+  assert.deepEqual(s.series.low_use_homes.values['新北市'], { low: [7, null, 6], all: [90, null, 90] });
+});
+
+test('fetch: one bulletin feeds both tables, and a broken table does not stop the other', async () => {
+  const now = new Date('2026-07-25T00:00:00Z'), page = '<a href="News_Content.aspx?n=9&s=9" title="115年第29週內政統計通報(114年下半年待售新成屋)">';
+  const pdf = `<a href="${PDF}" title="115年第29週內政統計通報.pdf">`;
+  const fetchImpl = async u => new Response(u === PDF ? '%PDF-1.4' : u.includes('News_Content') ? pdf : page);
+  const run = (text, on) => runFetch({ fetchImpl, pdfToText: () => text, now, sources: ['unsold'], dryRun: true, ...on });
+  let r = (await run(lowUse + '\n' + unsold, { unsold: true, lowUse: true })).sources.unsold;
+  assert.equal(r.built.length, 9); assert.equal(r.checks, 0);
+  assert.equal(r.built.at(-1).published_at, '2026-07-20');
+  r = (await run(lowUse, { unsold: true, lowUse: true })).sources.unsold;
+  assert.deepEqual(r.built.map(b => b.metric), Array(3).fill('low_use_homes')); assert.equal(r.checks, 1);
+  r = (await run(lowUse, { lowUse: true })).sources.unsold; assert.equal(r.checks, 0); assert.match(r.notes[0], /unsold_new_homes.*略過/);
 });
