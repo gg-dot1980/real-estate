@@ -20,6 +20,8 @@ export const LAND_SEGMENTS = ['value', 'price']; // 公告土地現值、公告�
 // 住宅價格指數的分類。新北八個次分區各含一到三個行政區，不是 29 區；北大特區是臺北大學特定區。
 export const NTPC_INDEX_SEGMENTS = ['全市','大樓','公寓','板橋土城','中和永和','三重蘆洲','新莊','新店','樹林三峽鶯歌','汐止','淡水'];
 export const NTPC_INDEX_QUARTER_SEGMENTS = ['新成屋','北大特區','淡海新市鎮','林口新市鎮','副都心及頭前重劃區','板南線(板橋段)','板南線(土城段)','中和永和線','三重新莊線','三重蘆洲線','新店線','淡水線','環狀線'];
+// 營造工程物價指數的基本分類，兩市與全國的分類相同。
+export const COST_SEGMENTS = ['總指數','材料類','水泥及其製品類','砂石及級配類','磚瓦瓷類','金屬製品類','木材及其製品類','塑膠製品類','油漆塗裝類','機電設備類','瀝青及其製品類','雜項類','勞務類','工資類','機具設備租金類'];
 // 屋齡（年）：不到 10、10～19、20～29、30～39、40～49、50 以上。
 export const AGE_BANDS = ['lt10','y10','y20','y30','y40','y50'];
 export const SOCIAL_STAGES = ['done', 'building', 'planned']; // 已完工、興建中（含已決標待開工）、規劃中
@@ -34,6 +36,9 @@ export const SOURCES = {
   'moi-lvr': { org: '內政部', title: '不動產成交案件實際資訊', cadence: 'every 10 days', host: 'plvr.land.moi.gov.tw' },
   'moi-landreg': { org: '內政部統計處', title: '建物所有權登記', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-ris': { org: '內政部戶政司', title: '村里戶數、單一年齡人口與遷入遷出', cadence: 'monthly', host: 'data.gov.tw' },
+  'dgbas-cost': { org: '行政院主計總處', title: '營造工程物價指數', cadence: 'monthly', host: 'data.gov.tw', also: ['ws.dgbas.gov.tw'] },
+  'taipei-dbas': { org: '臺北市政府主計處', title: '臺北市營造工程物價指數', cadence: 'monthly', host: 'data.gov.tw', also: ['tsis.dbas.gov.taipei'] },
+  'ntpc-dbas': { org: '新北市政府主計處', title: '新北市營造工程物價指數', cadence: 'monthly', host: 'data.gov.tw', also: ['data.ntpc.gov.tw'] },
   'dgbas-fies': { org: '行政院主計總處', title: '家庭收支調查', cadence: 'yearly', host: 'www.stat.gov.tw' },
   'dgbas-labour': { org: '行政院主計總處', title: '人力資源調查縣市別失業率', cadence: 'every 6 months', host: 'data.gov.tw' },
   'fia-tax': { org: '財政部財政資訊中心', title: '綜合所得稅各區所得統計', cadence: 'yearly', host: 'data.gov.tw' },
@@ -82,6 +87,11 @@ export const METRICS = {
   taipei_district_price_index: { source: 'taipei-land', unit: '點', period: QUARTER, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['all'], complete: true, min: 1, max: 1000 },
   ntpc_price_index: { source: 'ntpc-land', unit: '點', period: MONTH, areas: ['新北市'], segments: NTPC_INDEX_SEGMENTS, complete: true, min: 1, max: 1000 },
   ntpc_price_index_quarter: { source: 'ntpc-land', unit: '點', period: QUARTER, areas: ['新北市'], segments: NTPC_INDEX_QUARTER_SEGMENTS, complete: true, min: 1, max: 1000 },
+  // 營造工程物價指數，110 年＝100，涵蓋所有營造工程（含道路、橋梁），不只住宅。新北只公布總指數；建築工程（不含土木）只有全國有。
+  // 台北總指數從 1981 年起，分項從 2003 年起。
+  taipei_construction_cost: { source: 'taipei-dbas', unit: '點', period: MONTH, areas: ['台北市'], segments: COST_SEGMENTS, from: Object.fromEntries(COST_SEGMENTS.map(s => [s, s === '總指數' ? '1981-01' : '2003-01'])), complete: true, min: 1, max: 1000 },
+  ntpc_construction_cost: { source: 'ntpc-dbas', unit: '點', period: MONTH, areas: ['新北市'], segments: ['總指數'], complete: true, min: 1, max: 1000 },
+  national_construction_cost: { source: 'dgbas-cost', unit: '點', period: MONTH, areas: ['全國'], segments: [...COST_SEGMENTS, '建築工程'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
   // 全國數字，沒有縣市別。五大銀行：台銀、合庫、土銀、華銀、一銀。

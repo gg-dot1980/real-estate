@@ -367,7 +367,10 @@ export async function priceIndex(db, env = {}) {
   put('taipei_districts', 'taipei_district_price_index', 2018, v => Object.fromEntries(Object.entries(v).map(([a, s]) => [a, s.all])));
   put('ntpc', 'ntpc_price_index', 2025, v => v['新北市']);
   put('ntpc_quarter', 'ntpc_price_index_quarter', 2025, v => v['新北市']);
-  return { complete: !!(series.taipei && series.ntpc), batch_seq: seq, version: env.RE_APP_VERSION || null, series };
+  // Construction cost indices (營造工程物價指數), all with 2021=100.
+  const c = await history(db, ['taipei_construction_cost', 'ntpc_construction_cost', 'national_construction_cost'], seq), costs = {};
+  for (const [k, area] of [['taipei', '台北市'], ['ntpc', '新北市'], ['national', '全國']]) { const m = c[k + '_construction_cost']; if (m) costs[k] = { base: 2021, periods: m.periods, values: m.values[area], source_url: m.source_url }; }
+  return { complete: !!(series.taipei && series.ntpc), batch_seq: seq, version: env.RE_APP_VERSION || null, series, costs };
 }
 
 // Building ownership transfers by cause (sale, auction, inherit, gift, spouse). cities: every month for both cities. districts: calendar years

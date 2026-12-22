@@ -34,6 +34,7 @@ function idxPage() {
   const kinds = ([k, c]) => { const s = N[k]; return `<div><h3 style="margin-top:16px">${c}（${s.base} 年＝100）</h3>${key(IDX.kinds[k])}<svg class="sup" data-i="${k}" role="img" aria-label="${c}各類型住宅價格指數"></svg><div class="fit">${table(['類型', '指數', '比上月', '比去年同月', '比五年前'], IDX.kinds[k].map(([n]) => { const r = idxRow(s, n); return [n, pt(r.v), idxPct(r.prev), idxPct(r.year), idxPct(r.five)]; }))}</div></div>`; };
   return `<div class="bar" style="padding-top:24px"><p class="mute">指數把房子的條件固定，看同樣的房子貴了多少。中位數會受當月賣了哪些房子影響，指數比較不會。</p><div class="seg" id="irange" role="group" aria-label="期間"></div></div>`
     + group('兩市走勢', `<div class="cols">${IDX.cities.map(facts).join('')}</div><p style="margin-top:16px">兩市各自編製，基準年不同，上面兩個點數不能直接比高低。下圖把新北換算成和台北一樣，都以 2018 年平均為 100，只比漲跌幅度。</p>${key(IDX.cities.map(([, c, x]) => [c, x]))}<svg class="sup" data-i="both" role="img" aria-label="兩市全市住宅價格指數，2018 年平均為 100"></svg><p>新北單月起伏較大，看方向請以幾個月為準。</p><small><a target="_blank" rel="noopener" href="${idxSource('taipei')}">${IDX.org.taipei} ↗</a>　<a target="_blank" rel="noopener" href="${IDX.page}">${IDX.org.ntpc} ↗</a></small><br><button id="idxcsv" style="margin-top:12px">下載每月 CSV</button>`)
+    + costBlock()
     + group('各類型', `<div class="cols">${IDX.cities.map(kinds).join('')}</div>`)
     + idxAreas();
 }
@@ -76,6 +77,7 @@ function idxDraw() {
     const k = svg.dataset.i, s = k === 'both' ? idxBoth() : N[k], from = idxFrom(s), lines = k === 'both' ? s.lines : IDX.kinds[k].map(([n, c]) => [n, c, s.values[n]]);
     idxChart(svg, s.periods.slice(from), lines.map(([n, c, v]) => [n, c, v.slice(from)]), k === 'both' ? '2018 年平均＝100' : '');
   });
+  costDraw();
   const save = (name, P, cols) => moveSave(`${name}-${P[0].replace('-', '')}-${P.at(-1).replace('-', '')}.csv`, [['期別', ...cols.map(c => c[0])], ...P.map((p, i) => [p, ...cols.map(c => c[1][i])])]);
   $('idxcsv').onclick = () => { const { periods: P, lines } = idxBoth(); save('price-index', P, [...IDX.cities.flatMap(([k, c]) => ['全市', ...IDX.kinds[k].map(x => x[0])].map(n => [`${c}${n}（${N[k].base}=100）`, P.map(p => N[k].values[n][N[k].periods.indexOf(p)])])), ...lines.filter(l => l[0] === '新北市').map(l => ['新北市全市（換算2018=100）', l[2].map(v => v?.toFixed(2))])]); };
   $('idxtab').onclick = () => { const { k, s, rows } = idxPick(); save({ td: 'price-index-taipei-districts', nz: 'price-index-newtaipei-zones', np: 'price-index-newtaipei-projects', nm: 'price-index-newtaipei-mrt' }[k], s.periods, rows.map(r => [`${r.name}（${s.base}=100）`, s.values[r.name]])); };

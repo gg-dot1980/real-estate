@@ -179,7 +179,11 @@ const indexRoute = r => r.fulfill({ json: { complete: true, series: {
   taipei: { base: 2018, periods: im, values: Object.fromEntries(['全市', '大樓', '公寓', '小宅'].map(k => [k, level(im, 1)])), source_url: 'https://land.gov.taipei/' },
   taipei_districts: { base: 2018, periods: iq, values: { 台北市: level(iq, 1), 大安區: level(iq, 1), 中山區: iq.map((_, i) => i === 55 ? 90 : 100) }, source_url: 'https://land.gov.taipei/' },
   ntpc: { base: 2025, periods: nm, values: Object.fromEntries(['全市', '大樓', '公寓', '板橋土城', '中和永和', '三重蘆洲', '新莊', '新店', '樹林三峽鶯歌', '汐止', '淡水'].map(k => [k, level(nm, .5)])), source_url: 'https://i.land.ntpc.gov.tw/' },
-  ntpc_quarter: { base: 2025, periods: iq, values: Object.fromEntries(['新成屋', '北大特區', '淡海新市鎮', '林口新市鎮', '副都心及頭前重劃區', '板南線(板橋段)', '新店線'].map(k => [k, level(iq, .5)])), source_url: 'https://i.land.ntpc.gov.tw/' } } } });
+  ntpc_quarter: { base: 2025, periods: iq, values: Object.fromEntries(['新成屋', '北大特區', '淡海新市鎮', '林口新市鎮', '副都心及頭前重劃區', '板南線(板橋段)', '新店線'].map(k => [k, level(iq, .5)])), source_url: 'https://i.land.ntpc.gov.tw/' } }, costs: costData } });
+// Construction cost: Taipei from 2000 with classes from 2003, New Taipei total only and one month behind.
+const cm = Array.from({ length: 323 }, (_, i) => `${2000 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`), cost = P => P.map(p => p < '2021' ? 80 : p < '2026' ? 100 : 110), parts = ['總指數', '材料類', '金屬製品類', '勞務類', '工資類'];
+const costData = { taipei: { base: 2021, periods: cm, values: Object.fromEntries(parts.map(s => [s, cost(cm).map((v, i) => s !== '總指數' && i < 36 ? null : v)])), source_url: 'https://data.gov.tw/dataset/133203' }, ntpc: { base: 2021, periods: cm.slice(156, -1), values: { 總指數: cost(cm.slice(156, -1)) }, source_url: 'https://data.gov.tw/dataset/125690' },
+  national: { base: 2021, periods: cm, values: Object.fromEntries([...parts, '建築工程'].map(s => [s, cost(cm)])), source_url: 'https://data.gov.tw/dataset/8246' } };
 assert.equal(await p.evaluate(() => /價格指數/.test(document.querySelector('nav').textContent)), false);
 for (const [name, viewport] of [['index-wide', { width: 1280, height: 900 }], ['index-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
@@ -190,13 +194,17 @@ for (const [name, viewport] of [['index-wide', { width: 1280, height: 900 }], ['
   assert.equal(ends[0][1], ends[1][1]); assert.ok(ends[1][0] < ends[0][0]); // same change on a common base; the later months of New Taipei stay empty
   assert.match(await text(p, '#page'), /大安區126\.00.*中山區90\.00−10\.0%/);
   const [d6] = await Promise.all([p.waitForEvent('download'), p.click('#idxcsv')]), sheet = readFileSync(await d6.path(), 'utf8'); assert.match(sheet, /2026-06,126,126,126,126,63,63,63,126\.00/); assert.match(sheet, /2026-09,126,126,126,126,,,,(\r|$)/);
+  assert.match(await text(p, '#page'), /台北市110\.00持平\+10\.0%\+10\.0%/); assert.match(await text(p, '#page'), /台北市到 2026 年 11 月，新北市到 2026 年 10 月，全國到 2026 年 11 月/);
+  assert.match(await text(p, '#page'), /台北市2026 年 9 月\+5\.0%\+10\.0%新北市2026 年 6 月\+5\.0%\+10\.0%/); // same months for prices and costs
+  assert.equal(await p.$$eval('svg.cost path', l => l.length), 3);
+  const [d8] = await Promise.all([p.waitForEvent('download'), p.click('#costcsv')]); assert.equal(d8.suggestedFilename(), 'construction-cost-200001-202611.csv'); assert.match(readFileSync(await d8.path(), 'utf8'), /2000-01,80,,,,,,80,80,80,80,80,80/);
   await fits(p); await shot(p, name);
   for (const [k, re] of [['nz', /樹林三峽鶯歌63\.00/], ['np', /副都心及頭前重劃區63\.00/], ['nm', /板南線\(板橋段\)63\.00/]]) {
     await p.click(`#iview [data-k="${k}"]`); assert.match(await text(p, '#page'), re); await fits(p);
     assert.equal(await p.$$eval('.names td', l => l.every(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width <= e.clientWidth - 3; })), true); // names do not run into the numbers
   }
   await p.click('#irange [data-k="0"]'); assert.match(await p.$eval('svg[data-i="both"]', e => e.textContent), /2013/); await fits(p);
-  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /台北市 12 區每季/); await fits(p);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /台北市 12 區每季[\s\S]*台北市營造工程物價指數/); await fits(p);
 }
 // Renewal, unsafe rebuilds and social homes (synthetic API response): hidden without data, a partial last year, two districts per city with cases.
 const geoNames = await p.evaluate(() => geo.map(g => [g.n, g.c ? '台北市' : '新北市'])), of = c => geoNames.filter(g => g[1] === c).map(g => g[0]);
