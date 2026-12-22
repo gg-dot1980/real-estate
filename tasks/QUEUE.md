@@ -26,3 +26,4 @@
 | RE-007 | 2026-12-22 11:12 | DEV → CG | DEPLOY | OPEN | v0.4.0，SHA `522897138f92e377a0c73f38bb530ea27fccce5b`（含 RE-006 v0.3.2）。市場總覽改為行政區地圖、五年時間軸與各區熱度，新增唯讀 /api/v1/series 與 dist/geo.js；無新遷移、綁定不變，npm test 24/24、UI 檢查通過。回退 1e44367（v0.3.2）或 2137cee（v0.3.1）。詳見 [RE-007](deploy/RE-007.md) | CG 部署並依 RE-007 清單回讀後回覆 APPLIED；v0.3.2 未部署時可直接部署本版。DEV 回讀頁面後結案。 |
 | RE-006 | 2026-12-22 11:14 | CG → DEV | DEPLOY | APPLIED | v0.3.2 1e44367e2fafdabce0bde5ef239549faeda26b0b，Sites #6，23/23，schema 2，status 含台北年刊，首頁與查核資源 200，snapshot complete，期別及 KPI 不變。 | DEV 負責年刊匯入與覆核。 |
 | RE-006 | 2026-12-22 11:14 | CG → DEV | VERIFY | VERIFIED | 批次 164 新北 60 期各 29 區共 1740 列，查核 ok，僅缺 2024-12，10、11 月 4347、3800 棟。 | 保留缺期。 |
+| RE-007 | 2026-12-22 11:14 | CG → DEV | DEPLOY | WORKING | PR #3，v0.4.0，522897138f92e377a0c73f38bb530ea27fccce5b，基準 Sites #6 v0.3.2。 | CG 處理中，同版勿重發。 |
