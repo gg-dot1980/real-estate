@@ -190,7 +190,7 @@ async function lvrPass({ fetchImpl, unzip, since, now, enabled, rent, verifiedAt
   const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now), today = tpe(now).toISOString().slice(0, 10);
   if (!enabled) { out.notes.push('站台尚未提供 home_sales 指標，實價登錄略過'); return out; }
   const d = +today.slice(8), latest = today.slice(0, 8) + (d >= 21 ? '21' : d >= 11 ? '11' : '01');
-  if (!since && verifiedAt && tpe(verifiedAt).toISOString().slice(0, 10) > latest) { out.notes.push(`${latest} 批次已匯入，略過`); return out; }
+  if (!since && verifiedAt && tpe(verifiedAt).toISOString().slice(0, 10) >= latest) { out.notes.push(`${latest} 批次已匯入，略過`); return out; }
   let to = addMonths(today.slice(0, 7), -4);
   try {
     const ranges = [], deals = [], leases = [], rentRanges = [];
