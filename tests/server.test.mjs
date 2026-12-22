@@ -239,7 +239,7 @@ test('client loads an unencrypted OpenSSH Ed25519 private key', async () => {
   assert.equal((await call('GET', '/api/v1/dev/whoami', { key })).status, 200);
 });
 
-test('series lists every month in the window, keeps gaps null and uses the latest verified revision', async () => {
+test('series lists every month since the first, keeps gaps null and uses the latest verified revision', async () => {
   const { call } = await seeded();
   const add = async (id, period, value) => {
     const b = nov(); Object.assign(b, { batch_id: id, period, fetched_at: '2026-12-22' }); b.rows.find(r => r.area === '板橋區').value = value;
@@ -251,9 +251,9 @@ test('series lists every month in the window, keeps gaps null and uses the lates
   assert.equal((await call('POST', '/api/v1/dev/batches', { body: bad })).body.status, 'rejected');
   const r = await call('GET', '/api/v1/series', { key: null }), nt = r.body.series.building_transfers;
   assert.equal(r.status, 200); assert.equal(r.body.complete, true);
-  assert.deepEqual(nt.periods, ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11']); // 2021-11 is outside the 60-month window
+  assert.equal(nt.periods.length, 61); assert.equal(nt.periods[0], '2021-11');
   assert.equal(Object.keys(nt.values).length, 29);
-  assert.deepEqual(nt.values['板橋區'], [510, null, null, 430, 636]);
+  assert.deepEqual(nt.values['板橋區'].slice(-6), [null, 510, null, null, 430, 636]);
   assert.deepEqual(r.body.series.housing_price_index.values['全市'], [131.67, 130.17]);
   assert.equal(r.body.series.taipei_building_transfers, undefined);
   for (const [period, value] of [['2021', 100], ['2023', 120]]) {
@@ -265,7 +265,7 @@ test('series lists every month in the window, keeps gaps null and uses the lates
   assert.deepEqual([year.periods, year.values['大安區']], [['2021', '2022', '2023'], [100, null, 120]]);
   await add('ntpc-2021-12', '2021-12', 705);
   const full = (await call('GET', '/api/v1/series', { key: null })).body.series.building_transfers;
-  assert.equal(full.periods.length, 60); assert.equal(full.values['板橋區'][0], 705);
+  assert.equal(full.periods.length, 61); assert.deepEqual(full.values['板橋區'].slice(0, 3), [700, 705, null]);
   assert.equal((await call('POST', '/api/v1/series', { key: null, body: {} })).status, 405);
   assert.equal((await setup().call('GET', '/api/v1/series', { key: null })).body.complete, false);
 });

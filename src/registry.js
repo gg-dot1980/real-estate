@@ -4,6 +4,9 @@ export const NTPC_DISTRICTS = ['板橋區','土城區','中和區','永和區','
 export const TAIPEI_DISTRICTS = ['中正區','大同區','中山區','松山區','大安區','萬華區','信義區','士林區','北投區','內湖區','南港區','文山區'];
 export const CITIES = ['台北市','新北市'];
 export const HOME_SEGMENTS = ['presale','new','existing']; // 預售屋、新成屋（完工不滿 2 年）、中古屋
+// 各類房屋可前後比較的起始交易月。新成屋：2020 年 7 月起才註記預售屋交屋的登記，更早的分不出來；預售屋：2021 年 7 月起才全面限期申報，9 月起件數穩定。
+export const HOME_FROM = { existing: '2012-08', new: '2020-07', presale: '2021-09' };
+export const homeSegments = period => HOME_SEGMENTS.filter(s => HOME_FROM[s] <= period);
 const PERMIT_KINDS = ['build','use'];
 export const RENT_SEGMENTS = ['market','social','sublet']; // 一般（房東直租與一般代管）、社會住宅包租代管、一般包租與轉租
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
@@ -23,6 +26,7 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, QUARTER = /^\d{4}Q[1-4]$/, YEAR = /^\d{
 
 // complete: every listed area×segment must be present (no zero filling).
 // total: batch must carry expect.total and the sum of rows must equal it.
+// from: first period in which a segment is comparable; earlier rows are refused and not expected.
 export const METRICS = {
   building_transfers: { source: 'ntpc-land', unit: '棟', period: MONTH, areas: NTPC_DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 0 },
   taipei_transactions: { source: 'taipei-land', unit: '件', period: MONTH, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['all'], integer: true, min: 0 },
@@ -39,10 +43,10 @@ export const METRICS = {
   housing_loan_burden: { source: 'moi-afford', unit: '%', period: QUARTER, areas: [...CITIES, '全國'], segments: ['all'], complete: true, min: 1, max: 200 },
   housing_price_income: { source: 'moi-afford', unit: '倍', period: QUARTER, areas: [...CITIES, '全國'], segments: ['all'], complete: true, min: 1, max: 50 },
   // 實價登錄逐筆彙總，依交易月。價格列附樣本數，沒有可用成交的區不送列；全市中位數由逐筆計算，不是各區平均。
-  home_sales: { source: 'moi-lvr', unit: '件', period: MONTH, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: HOME_SEGMENTS, integer: true, complete: true, total: true, min: 0 },
-  home_unit_price: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 5, max: 500 },
-  home_unit_price_mean: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 5, max: 500 },
-  home_total_price: { source: 'moi-lvr', unit: '萬元', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 1 },
+  home_sales: { source: 'moi-lvr', unit: '件', period: MONTH, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: HOME_SEGMENTS, from: HOME_FROM, integer: true, complete: true, total: true, min: 0 },
+  home_unit_price: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 5, max: 500 },
+  home_unit_price_mean: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 5, max: 500 },
+  home_total_price: { source: 'moi-lvr', unit: '萬元', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 1 },
   // 供給量：來源只到縣市層級，不拆行政區。build 建照（核准興建）、use 使照（完工），只取住宿類（H類）住宅。
   home_permit_floor: { source: 'moi-permit', unit: '平方公尺', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },
   home_permit_cases: { source: 'moi-permit', unit: '件', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },
