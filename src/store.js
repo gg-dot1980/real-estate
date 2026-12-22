@@ -366,12 +366,24 @@ export async function transfers(db, env = {}) {
   return { complete: !!c, batch_seq: seq, version: env.RE_APP_VERSION || null, ...(c ? { periods: c.periods, cities: c.values, ...src(c) } : {}), districts };
 }
 
-// Approved urban renewal plans per district and year. through: the last approval date the list covers, so the last year may be partial.
+// Urban renewal (都市更新) and unsafe-building rebuilds (危老) approved per district and year, plus social homes by stage, latest month of each source.
+// through: the date each list was counted to, so its last year may be partial. A source never imported is left out.
+const RENEWAL = { taipei_renewal_cases: ['台北市', 'renewal'], ntpc_renewal_cases: ['新北市', 'renewal'], taipei_unsafe_cases: ['台北市', 'unsafe'], ntpc_unsafe_cases: ['新北市', 'unsafe'] };
+const SOCIAL = { taipei_social_homes: 'taipei', ntpc_social_homes: 'ntpc', central_social_homes: 'central' };
 export async function renewal(db, env = {}) {
-  const seq = await headSeq(db), { renewal_cases: n, renewal_area: a } = await history(db, ['renewal_cases', 'renewal_area'], seq);
-  if (!n || !a) return { complete: false, batch_seq: seq };
-  const v = (await db.prepare("SELECT source_version v FROM batches WHERE metric='renewal_cases' AND status='verified' AND seq<=? AND source_version IS NOT NULL ORDER BY period DESC,seq DESC LIMIT 1").bind(seq).first())?.v;
-  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, years: n.periods, through: v?.match(/^through-(\d{4}-\d{2}-\d{2})$/)?.[1] ?? null, cases: n.values, area: a.values };
+  const seq = await headSeq(db), got = await history(db, Object.keys(RENEWAL), seq), plans = {}, social = {};
+  for (const [metric, d] of Object.entries(got)) {
+    const [city, kind] = RENEWAL[metric], v = (await db.prepare("SELECT source_version v FROM batches WHERE metric=? AND status='verified' AND seq<=? AND source_version IS NOT NULL ORDER BY period DESC,seq DESC LIMIT 1").bind(metric, seq).first())?.v;
+    (plans[kind] ||= {})[city] = { years: d.periods, values: d.values, source_url: d.source_url, through: v?.match(/^through-(\d{4}-\d{2}-\d{2})$/)?.[1] ?? null };
+  }
+  for (const [metric, key] of Object.entries(SOCIAL)) {
+    const last = (await db.prepare("SELECT MAX(period) p FROM batches WHERE metric=? AND status='verified' AND seq<=?").bind(metric, seq).first()).p; if (!last) continue;
+    const rows = (await db.prepare(`SELECT o.area,o.segment,o.value,m.sample,b.source_url FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+      WHERE o.metric=? AND o.period=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, last, seq).all()).results, areas = {};
+    for (const r of rows) (areas[r.area] ||= {})[r.segment] = [r.value, r.sample];
+    social[key] = { period: last, areas, source_url: rows[0].source_url };
+  }
+  return { complete: !!(Object.keys(plans).length || Object.keys(social).length), batch_seq: seq, version: env.RE_APP_VERSION || null, plans, social };
 }
 
 // Rents and gross yield (實價登錄租賃), by quarter of contract. r/rn rent per ping and its sample, t/tn monthly rent and its sample,
