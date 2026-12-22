@@ -76,7 +76,7 @@ CG 更新及驗收正式網站，同一排程每天 08:00、20:00 發布及驗�
 - 五大銀行購屋貸款利率（來源 cbc-loan，指標 house_loan_rate，月，全國，1997-01 起）：央行開放資料 EH45M01.csv，預設重算最近 12 個月。
 - 全國資金面（來源 cbc-loan，月，百萬元，v0.8，RE-016）：house_loan_balance 購置住宅貸款餘額與 construction_loan_balance 建築貸款餘額取自央行開放資料 EF99M01.csv，1988-07 起，以來源的年增率欄核對。house_loan_amount 五大銀行新承做購屋貸款金額取自 EH45M01.csv，1997-01 起。
 - 五大銀行自 2008-11 起由台銀、合庫、一銀、華銀、彰銀改為台銀、合庫、土銀、華銀、一銀，前後金額不可直接比，頁面上跨過該月的 12 個月平均留空。餘額年增率與 12 個月平均由頁面計算，不入庫。
-- 資金面擷取：--source funds，首次回補用 --since 1988-07。開放資料的 CSV 比央行網頁附檔晚幾天更新。站台 status 列出 house_loan_balance 後才會送。
+- 資金面擷取：--source funds，首次回補用 --since 1988-07。開放資料的 CSV 可能比央行網頁附檔晚更新（2026-12-22 網頁已有 11 月新承做金額，CSV 只到 10 月）。站台 status 列出 house_loan_balance 後才會送。
 - 房價負擔能力（來源 moi-afford，季，2021Q2～2026Q2）：housing_loan_burden 房貸負擔率、housing_price_income 房價所得比。2022Q3 以前取自內政部新聞稿（附表多為圖片，人工轉錄），2022Q4 起取自地政司的統計成果 PDF，全部是官方值。數字在 tools/mortgage.mjs 的 AFFORD，checkAfford 以表列季變動、年變動逐格核對。只在 --since 時匯入。
 - 不動產資訊平台（pip.moi.gov.tw）與地政司網站拒絕自動程式，不繞過。新的一季須由人下載 PDF 後交給 DEV，加進 AFFORD。
 - 擷取：--source jcic、--source loan、--source afford。首次回補：jcic 用 --since 2009-01，loan 用 --since 1997-01，afford 用 --since 2021-04。需連線 www.jcic.org.tw、www.cbc.gov.tw。站台 status 列出 house_loan_rate 後抓取程式才會送。
