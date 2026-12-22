@@ -29,10 +29,10 @@ function rentWhy(a) {
 // 右側說明：[事實列, 下方圖表]
 function rentSide(a) {
   const P = X.periods, c = R.areas[a], hi = P.map((p, i) => [val(a, i), p]).filter(r => r[0] != null).sort((x, y) => y[0] - x[0])[0], show = (k, u) => { const v = rent(k).get(a, I); return v == null ? '樣本不足' : f(v) + ' ' + u; };
-  const facts = [[X.vs, pc(chg(a)), cl(chg(a))]], loan = data.loans.find(l => l[0] === X.all);
+  const facts = [[X.vs, pc(chg(a)), cl(chg(a))]], loan = cityLoanRate(X.all, P[I]);
   if (X.pts) {
     facts.push(['租金單價', show('ru', '元/坪')], ['同季中古屋單價', c?.p[I] == null ? '樣本不足' : f(c.p[I]) + ' 萬元/坪']);
-    if (P[I] === data.periods.loans && val(a) != null && loan) { const d = val(a) - loan[2]; facts.push([`同季${X.all}新承做房貸利率`, loan[2] + '%'], ['毛投報率減房貸利率', pc(d), cl(d)]); }
+    if (val(a) != null && loan != null) { const d = val(a) - loan; facts.push([`同季${X.all}新承做房貸利率`, loan + '%'], ['毛投報率減房貸利率', pc(d), cl(d)]); }
   } else facts.push(X.k === 'ru' ? ['整戶月租中位數', show('rt', '元')] : ['租金單價中位數', show('ru', '元/坪')], ['毛投報率', R.areas[X.all].y[I] == null ? '等買賣登記到齊' : show('ry', '%')]);
   facts.push(['這段期間最高', hi ? `${f(hi[0])}，${ym(hi[1])}` : '—']);
   const same = P.map((p, i) => [p, val(a, i), i]).filter(([p]) => mo(p) === mo(P[I]));
