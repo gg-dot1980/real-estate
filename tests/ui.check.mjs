@@ -157,7 +157,7 @@ for (const [name, viewport] of [['index-wide', { width: 1280, height: 900 }], ['
   await fits(p); await shot(p, name);
   for (const [k, re] of [['nz', /樹林三峽鶯歌63\.00/], ['np', /副都心及頭前重劃區63\.00/], ['nm', /板南線\(板橋段\)63\.00/]]) {
     await p.click(`#iview [data-k="${k}"]`); assert.match(await text(p, '#page'), re); await fits(p);
-    assert.equal(await p.$$eval('.names td:first-child', l => l.every(e => e.scrollWidth <= e.clientWidth)), true); // names do not run into the numbers
+    assert.equal(await p.$$eval('.names td', l => l.every(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width <= e.clientWidth - 3; })), true); // names do not run into the numbers
   }
   await p.click('#irange [data-k="0"]'); assert.match(await p.$eval('svg[data-i="both"]', e => e.textContent), /2013/); await fits(p);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /台北市 12 區每季/); await fits(p);
