@@ -115,7 +115,7 @@ const rentCell = (r, n = 20) => ({ r: quarters.map((_, i) => i > 3 ? r * 1.1 : r
 const rentRoute = r => r.fulfill({ json: { complete: true, periods: quarters, areas: Object.fromEntries(['新北市', '台北市', '板橋區', '大安區', '平溪區'].map(a => [a, rentCell(1000, a === '平溪區' ? 3 : 20)])) } });
 for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 }]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
-  await p.route('**/api/v1/rents', rentRoute); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
+  await p.route('**/api/v1/rents', rentRoute); await p.route('**/api/v1/supply', supplyRoute); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
   await p.click('#topic [data-k="rent"]');
   assert.match(await text(p, '#h1'), /新北市 2026 年第 3 季租金單價中位數 1,100 元\/坪，比去年同季高 10\.0%/); await fits(p);
   await p.click('#map [data-a="平溪區"]'); assert.match(await text(p, '#h1'), /樣本不足/); assert.match(await text(p, '#why'), /租約 3 件/);
@@ -123,6 +123,8 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 
   assert.match(await text(p, '#h1'), /台北市 2026 年第 2 季毛投報率 2\.4%，比去年同季高 0\.10 個百分點/); assert.match(await text(p, '#side'), /社會住宅60/); await fits(p);
   await p.click('#mode [data-k="yoy"]'); assert.match(await text(p, '#key'), /個百分點/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /實價登錄租金與毛投報率/); await fits(p);
+  // The yield on the overview is in percentage points; the supply page must keep its own unit.
+  await p.evaluate(() => { location.hash = 'supply'; }); await p.waitForSelector('svg.sup'); assert.match(await text(p, '#page'), /比去年同季 \+2\.6%/);
 }
 for (const [name, viewport] of [['wide', { width: 1280, height: 900 }], ['phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
