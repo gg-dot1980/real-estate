@@ -43,13 +43,18 @@ test('derived price-to-income stays within 0.05 of every published value and is 
   for (const [city, want] of [['台北市', 16.3675], ['新北市', 13.795]]) { const v = d.filter(b => b.period.startsWith('2024')).map(b => b.rows.find(r => r.area === city).value); assert.equal(v.length, 4); assert.ok(Math.abs(v.reduce((a, b) => a + b) / 4 - want) < 0.03); }
 });
 
+test('2025Q3 official changes confirm the derived 2024Q3 and 2025Q2 ratios', () => {
+  const v = AFFORD.find(([p]) => p === '2025Q3')[2], d = Object.fromEntries(buildDerivedRatioBatches({ fetched_at: at }).map(b => [b.period, Object.fromEntries(b.rows.map(r => [r.area, r.value]))]));
+  for (const [a, r] of Object.entries(v)) { assert.ok(Math.abs(r[3] - r[4] - d['2025Q2'][a]) < 0.02, a); assert.ok(Math.abs(r[3] - r[5] - d['2024Q3'][a]) < 0.02, a); }
+});
+
 test('import and read back: proxy periods are listed, a rerun adds nothing, districts are refused', async () => {
   const db = openD1(); migrate(db);
   const bs = [...buildAffordBatches({ fetched_at: at }), ...buildDerivedRatioBatches({ fetched_at: at }), ...buildLoanRateBatches(parseLoanRateCsv(csv), { from: '2026-09', fetched_at: at }), ...buildJcicBatches(parseJcicOds(ods()), { from: '2026Q2', fetched_at: at })];
   for (const b of bs) assert.equal((await importBatch(db, b)).status, 'verified', b.batch_id);
   for (const b of bs) assert.equal((await importBatch(db, { ...b, fetched_at: '2026-12-23T00:00:00Z' })).idempotent_replay, true);
   const s = (await mortgage(db)).series;
-  assert.equal(s.housing_price_income.proxy[0], '2022Q4'); assert.equal(s.housing_loan_burden.proxy, undefined);
+  assert.deepEqual([s.housing_price_income.proxy[0], s.housing_price_income.proxy.at(-1), s.housing_price_income.periods.at(-1)], ['2022Q4', '2025Q2', '2025Q3']); assert.equal(s.housing_loan_burden.proxy, undefined);
   assert.deepEqual(s.new_mortgage_ltv.values['新北市'].all, [70.31, 71.31]); assert.deepEqual(s.house_loan_rate.values['全國'].all, [2.315, 2.312]);
   await assert.rejects(importBatch(db, { ...bs[0], batch_id: 'x-district', rows: [{ area: '板橋區', value: 40 }] }), /area_out_of_scope/);
   await assert.rejects(importBatch(db, { ...bs.at(-1), batch_id: 'x-host', source_url: 'https://example.com/' }), /source_url_not_allowed/);

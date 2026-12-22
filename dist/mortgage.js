@@ -33,7 +33,7 @@ function loanPage() {
   const b = M.housing_loan_burden, p = M.housing_price_income, l = M.new_mortgage_ltv, r = M.new_mortgage_rate, h = M.house_loan_rate;
   let out = `<div class="bar" style="padding-top:24px"><p class="mute">這些統計只到縣市或全國，沒有行政區數字。</p><div class="seg" id="lrange" role="group" aria-label="期間"></div></div>`;
   if (b || p) out += group('房價負擔能力', `<p>房貸負擔率是中位數所得家庭買中位數價格的房子時，每月房貸占可支配所得的比率，以貸款 7 成、20 年本息均攤計算。內政部的分級：30% 以下可合理負擔，50% 以上負擔能力過低。房價所得比是房價等於幾年的可支配所得。</p><div class="cols">${loanChart('burden')}${loanChart('pir')}</div>`
-    + `<small>${b ? loanSource(b, '內政部地政司') : ''}</small><p>內政部的新聞稿只發布到這一季，更新的數字在內政部不動產資訊平台，該平台不開放程式讀取。</p>${p?.proxy ? `<p>房價所得比從 ${ym(p.proxy[0])}起是本站推算（虛線）：內政部的新聞稿不再列出，由同季房貸負擔率反推。用同樣方法算有公布的季別，差距在 0.05 倍以內。</p>` : ''}`);
+    + `<small>${b ? loanSource(b, '內政部地政司') : ''}</small><p>更新的季別要從內政部網站人工下載，所以會比其他資料晚。</p>${p?.proxy ? `<p>房價所得比 ${ym(p.proxy[0])}到 ${ym(p.proxy.at(-1))}是本站推算（虛線）：內政部這段期間的新聞稿沒有列出，由同季房貸負擔率反推。用同樣方法算有公布的季別，差距在 0.05 倍以內。</p>` : ''}`);
   if (l || r) out += group('新承做房貸', `<p>當季新辦房貸的平均，未分第二戶。成數以鑑估值加權。</p><div class="cols">${loanChart('ltv')}${loanChart('rate')}</div><small>${loanSource(l || r, '聯徵中心')}</small>`);
   if (h) {
     const v = h.values['全國'].all.slice(loanFrom(h)), P = h.periods.slice(loanFrom(h)), hi = Math.max(...nums(v)), lo = Math.min(...nums(v));
@@ -57,8 +57,17 @@ function loanDraw() {
     let g = ''; for (let q = y0; q <= y1 + st / 1e3; q += st) g += `<line x1="${lf}" x2="${W}" y1="${y(q)}" y2="${y(q)}" stroke="var(--line)"/><text x="${lf - 6}" y="${y(q) + 4}" text-anchor="end">${f(+q.toFixed(4))}</text>`;
     const marks = P.map((p, i) => [p, i]).filter(([p]) => p.endsWith(isQ(p) ? 'Q1' : '-01')), skip = Math.ceil(marks.length * 44 / (W - lf));
     marks.forEach(([p, i], j) => { if (j % skip === 0 && x(i) < W - 30) g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${p.slice(0, 4)}</text>`; });
-    V.forEach((v, k) => { let pen = 'M', path = ''; v.forEach((a, i) => { if (a == null) { pen = 'M'; return; } path += `${pen}${x(i).toFixed(1)} ${y(a).toFixed(1)}`; pen = 'L'; if (v[i - 1] == null && v[i + 1] == null) g += `<circle cx="${x(i)}" cy="${y(a)}" r="3" fill="${LOAN.lines[as[k]]}"/>`; }); const cut = P.findIndex(p => isGuess(d, p)), line = (q, dash) => q && `<path d="${q}" fill="none" stroke="${LOAN.lines[as[k]]}" stroke-width="2" stroke-linejoin="round"${dash ? ' stroke-dasharray="5 4"' : ''}/>`;
-      if (cut < 1) g += line(path, cut === 0); else { const seg = path.split(/(?=[ML])/); g += line(seg.slice(0, cut).join('')) + line('M' + seg.slice(cut - 1).join('').slice(1), true); } });
+    V.forEach((v, k) => { let pen = 'M', path = ''; v.forEach((a, i) => { if (a == null) { pen = 'M'; return; } path += `${pen}${x(i).toFixed(1)} ${y(a).toFixed(1)}`; pen = 'L'; if (v[i - 1] == null && v[i + 1] == null) g += `<circle cx="${x(i)}" cy="${y(a)}" r="3" fill="${LOAN.lines[as[k]]}"/>`; }); const line = (q, dash) => q && `<path d="${q}" fill="none" stroke="${LOAN.lines[as[k]]}" stroke-width="2" stroke-linejoin="round"${dash ? ' stroke-dasharray="5 4"' : ''}/>`;
+      if (!d.proxy) { g += line(path); return; }
+      // 兩端任一點是推算值，這一段就畫虛線；連續同樣式的線段併成一條。
+      const pt = i => `${x(i).toFixed(1)} ${y(v[i]).toFixed(1)}`; let run = '', was = null;
+      for (let i = 1; i < n; i++) {
+        if (v[i] == null || v[i - 1] == null) { g += line(run, was); run = ''; was = null; continue; }
+        const dash = isGuess(d, P[i]) || isGuess(d, P[i - 1]);
+        if (dash !== was) { g += line(run, was); run = 'M' + pt(i - 1); was = dash; }
+        run += 'L' + pt(i);
+      }
+      g += line(run, was); });
     s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.innerHTML = g + `<line class="x" y1="${up}" y2="${H - dn}" stroke="var(--mute)" visibility="hidden"/>`;
     s.onpointermove = ev => {
       const i = Math.max(0, Math.min(n - 1, Math.round((ev.clientX - s.getBoundingClientRect().left - lf) / (W - lf - rt) * (n - 1)))), l = s.querySelector('.x');
