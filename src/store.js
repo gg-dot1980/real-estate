@@ -1,5 +1,5 @@
 // Housing D1 data access. All SQL is fixed and parameterised.
-import { METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, HOME_SEGMENTS, RENT_SEGMENTS, CAUSES, AGES } from './registry.js';
+import { METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, CITIES, HOME_SEGMENTS, HOME_TYPES, RENT_SEGMENTS, CAUSES, AGES } from './registry.js';
 import { sha256hex, b64url, b64decode } from './auth.js';
 
 export class InputError extends Error {
@@ -488,4 +488,28 @@ export async function rents(db, env = {}) {
   for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]]) for (const s of RENT_SEGMENTS)
     cell(city)[s] = periods.map((_, i) => { const v = list.map(a => areas[a]?.[s][i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); });
   return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas };
+}
+
+// Existing homes by type, size and age; every period covers the four quarters that end there. Without area: the latest period, one and five years earlier
+// for every area ([now, year ago, five years ago]), plus the whole series of both cities. With area: the whole series of that area.
+const TYPE_PRICES = ['home_type_price', 'home_size_price', 'home_age_price'];
+export async function types(db, env = {}, q = null) {
+  const area = q?.get('area') || null; need(!area || METRICS.home_type_price.areas.includes(area), 'bad_area');
+  const seq = await headSeq(db), n = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1, name = i => Math.floor(i / 4) + 'Q' + (i % 4 + 1);
+  const span = await db.prepare("SELECT MIN(period) a,MAX(period) b FROM batches WHERE metric='home_type_sales' AND status='verified' AND seq<=?").bind(seq).first();
+  if (!span?.b) return { complete: false, batch_seq: seq };
+  const first = n(span.a), periods = Array.from({ length: n(span.b) - first + 1 }, (_, i) => name(first + i)), at = [0, 4, 20].map(k => name(n(span.b) - k));
+  // Ordered by revision, so the latest verified revision of each key wins.
+  const read = async (metric, where, args) => (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,m.sample FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+    WHERE o.metric=? AND ${where} AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, ...args, seq).all()).results;
+  const put = (out, list, r) => { const c = (out[r.area] ||= {})[r.segment] ||= { v: list.map(() => null), n: list.map(() => 0) }, i = list.indexOf(r.period); if (i >= 0) { c.v[i] = r.value; c.n[i] = r.sample; } };
+  const series = {}, base = { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods };
+  for (const metric of TYPE_PRICES) for (const a of area ? [area] : CITIES) for (const r of await read(metric, 'o.area=?', [a])) put(series, periods, r);
+  if (area) return { ...base, area, series };
+  const areas = {}, sales = {};
+  for (const metric of TYPE_PRICES) for (const r of await read(metric, 'o.period IN (?,?,?)', at)) put(areas, at, r);
+  for (const r of await read('home_type_sales', 'o.period IN (?,?,?)', at)) ((sales[r.area] ||= {})[r.segment] ||= at.map(() => null))[at.indexOf(r.period)] = r.value;
+  for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]])
+    sales[city] = Object.fromEntries(HOME_TYPES.map(t => [t, at.map((_, i) => { const v = list.map(a => sales[a]?.[t]?.[i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); })]));
+  return { ...base, at, areas, sales, series };
 }

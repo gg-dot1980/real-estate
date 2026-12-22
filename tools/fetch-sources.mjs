@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NTPC_PDFS, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, findTaipeiKeyPdf, parseTaipeiKeyPdfText, finalize, TAIPEI_YEARBOOK_LIST, TAIPEI_YEARBOOK_READ, parseTaipeiYearbookList, parseTaipeiYearbookText, expectedAt, addMonths, sha256 } from './sources.mjs';
 import { LVR_FIRST, LVR_LIST, LVR_SEASON, LVR_HISTORY, LVR_CURRENT, LVR_FILES, parseLvrRange, parseLvrHistory, parseLvrCsv, assertContiguous, seasonsBetween, lastLvrPeriod, buildLvrBatches,
-  LVR_RENT_FILES, RENT_FIRST, parseRentRange, parseRentCsv, quarterOf, lastFullQuarter, nextQuarter, buildRentBatches } from './lvr.mjs';
+  LVR_RENT_FILES, RENT_FIRST, parseRentRange, parseRentCsv, quarterOf, lastFullQuarter, nextQuarter, buildRentBatches, TYPE_FIRST, windowStart, buildTypeBatches } from './lvr.mjs';
 import { PERMIT_KINDS, PERMIT_URL, parsePermitCsv, buildPermitBatches, BULLETIN_LIST, BULLETIN_ARCHIVE, parseBulletinList, findBulletinPdf, bulletinDate, parseUnsoldText, buildUnsoldBatches, parseLowUseText, buildLowUseBatches, nextHalf, halfOf } from './supply.mjs';
 import { TAIPEI_DISTRICTS, METRICS } from '../src/registry.js';
 import { LOAN_RATE_URL, LOAN_RATE_FIRST, parseLoanRateCsv, buildLoanRateBatches, LOAN_BALANCE_URL, FUND_METRICS, parseLoanAmountCsv, parseLoanBalanceCsv, buildFundBatches, buildAffordBatches, JCIC_PAGE, JCIC_FIRST, findJcicTable, parseJcicOds, buildJcicBatches } from './mortgage.mjs';
@@ -91,6 +91,7 @@ export function unzipText(buf, names) {
 
 const isPdf = r => r && r.status === 200 && r.buf.subarray(0, 5).toString('latin1') === '%PDF-';
 const LVR_METRICS = ['home_sales', 'home_unit_price', 'home_unit_price_mean', 'home_total_price'];
+const TYPE_METRICS = ['home_type_sales', 'home_type_price', 'home_size_price', 'home_age_price'];
 const RENT_METRICS = ['home_rentals', 'home_rent_unit', 'home_rent_total', 'home_rent_yield', 'home_rent_yield_price'];
 const TAIPEI_METRICS = ['taipei_transactions', 'taipei_transaction_amount', 'housing_price_index', 'taipei_district_change'];
 
@@ -430,7 +431,7 @@ const LAND_PASSES = {
 // 實價登錄: published on day 1, 11 and 21. Season files plus the later 10-day packages must cover registrations without a gap.
 // By default the last 6 published months are rebuilt, because late registrations keep adding deals.
 const LVR_REBUILD = 6;
-async function lvrPass({ fetchImpl, unzip, since, now, enabled, rent, verifiedAt }) {
+async function lvrPass({ fetchImpl, unzip, since, now, enabled, rent, types, verifiedAt }) {
   const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now), today = tpe(now).toISOString().slice(0, 10);
   if (!enabled) { out.notes.push('站台尚未提供 home_sales 指標，實價登錄略過'); return out; }
   const d = +today.slice(8), latest = today.slice(0, 8) + (d >= 21 ? '21' : d >= 11 ? '11' : '01');
@@ -452,18 +453,21 @@ async function lvrPass({ fetchImpl, unzip, since, now, enabled, rent, verifiedAt
     const current = await load(LVR_CURRENT);
     to = lastLvrPeriod(current.to);
     const from = !since ? addMonths(to, 1 - LVR_REBUILD) : since < LVR_FIRST ? LVR_FIRST : since;
+    // 房型每期看近 4 季，所以要多讀 9 個月以上的成交。
+    const typeFrom = quarterOf(from) > TYPE_FIRST ? quarterOf(from) : TYPE_FIRST, typeTo = lastFullQuarter(to), start = types && typeFrom <= typeTo && windowStart(typeFrom) < from ? windowStart(typeFrom) : from;
     const list = await get(fetchImpl, LVR_LIST);
     if (list.status !== 200) throw new Error('history list: ' + (list.error || 'HTTP ' + list.status));
     let first = current.from;
     for (const day of parseLvrHistory(list.buf.toString('utf8'))) { const r = await load(LVR_HISTORY(day)); if (r.from < first) first = r.from; }
     const before = new Date(Date.parse(first) - 86400e3).toISOString().slice(0, 10);
-    for (const s of seasonsBetween(from + '-01', before)) await load(LVR_SEASON(s.season));
+    for (const s of seasonsBetween(start + '-01', before)) await load(LVR_SEASON(s.season));
     const cover = assertContiguous(ranges);
-    if (cover.from > from + '-01') throw new Error(`packages start at ${cover.from}, after ${from}-01`);
+    if (cover.from > start + '-01') throw new Error(`packages start at ${cover.from}, after ${start}-01`);
     out.batches.push(...buildLvrBatches(deals, { from, to, fetched_at }));
     for (const metric of LVR_METRICS) for (const period of [to, addMonths(to, 1)])
       out.releases.push({ source_id: 'moi-lvr', metric, period, expected_at: expectedAt('moi-lvr', period), note: '交易月後第 4 個月發布，約 95% 已登記；之後 6 個月內仍會修訂' });
     out.notes.push(`實價登錄 ${ranges.length} 個檔，登記 ${cover.from} 至 ${cover.to}，產出 ${from} 至 ${to}`);
+    if (types) typePass({ out, deals, from: typeFrom, to: typeTo, fetched_at });
     if (rent) rentPass({ out, leases, deals, rentRanges, from, to, fetched_at });
   } catch (e) {
     for (const metric of LVR_METRICS) out.checks.push({ metric, area: '_batch', period: to, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message });
@@ -684,6 +688,19 @@ async function agePass({ fetchImpl, now, metric, enabled, again, actual }) {
   return out;
 }
 
+// 房型、坪數、屋齡 from the same deals. A problem here is recorded for these metrics and leaves the prices intact.
+function typePass({ out, deals, from, to, fetched_at }) {
+  try {
+    out.batches.push(...buildTypeBatches(deals, { from, to, fetched_at }));
+    for (const metric of TYPE_METRICS) for (const period of [to, nextQuarter(to)])
+      out.releases.push({ source_id: 'moi-lvr', metric, period, expected_at: expectedAt('moi-lvr', `${period.slice(0, 4)}-${String(+period.slice(5) * 3).padStart(2, '0')}`), note: '等該季買賣約 95% 登記後才計算' });
+    out.notes.push(from <= to ? `房型 ${from} 至 ${to}，每期為近 4 季` : `房型尚無新的一季（最近 ${to}）`);
+  } catch (e) {
+    for (const metric of TYPE_METRICS) out.checks.push({ metric, area: '_batch', period: to, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message });
+    out.notes.push(`房型失敗：${e.message}`);
+  }
+}
+
 // 租賃 from the same packages, by quarter of contract. A problem here is recorded for the rent metrics and leaves the prices intact.
 function rentPass({ out, leases, deals, rentRanges, from, to, fetched_at }) {
   let last = quarterOf(to);
@@ -727,7 +744,7 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
 const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale', 'landcity', 'landtaipei', 'landntpc', 'landavgtaipei', 'landavgntpc', 'index-taipei', 'index-ntpc', ...Object.keys(COST_SOURCES).map(c => 'cost-' + c), 'ntpc-age', 'taipei-age', 'renewal', 'social'];
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes, people, survey, tax, jobless, presale, land, index, ages, renewal, social, costs }) {
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, types, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes, people, survey, tax, jobless, presale, land, index, ages, renewal, social, costs }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -744,7 +761,7 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
     causes: causes ?? lists('taipei_transfer_causes'),
     from: since ? since.slice(0, 4) : latestYear ? String(+latestYear + 1) : String(+tpeMonth(now).slice(0, 4) - 1) });
   const home = status?.metrics?.find(m => m.metric === 'home_sales');
-  passes.lvr = () => lvrPass({ fetchImpl, unzip, now, since, enabled: lvr ?? !!home, rent: rent ?? !!status?.metrics?.some(m => m.metric === 'home_rentals'), verifiedAt: home?.verified_at });
+  passes.lvr = () => lvrPass({ fetchImpl, unzip, now, since, enabled: lvr ?? !!home, rent: rent ?? !!status?.metrics?.some(m => m.metric === 'home_rentals'), types: types ?? lists('home_type_sales'), verifiedAt: home?.verified_at });
   passes.permit = () => permitPass({ fetchImpl, now, since, enabled: permit ?? !!status?.metrics?.some(m => m.metric === 'home_permit_floor'), actual: actual('home_permit_floor') });
   passes.unsold = () => unsoldPass({ fetchImpl, pdfToText, now, since, enabled: unsold ?? !!status?.metrics?.some(m => m.metric === 'unsold_new_homes'), actual: actual('unsold_new_homes'),
     lowUse: lowUse ?? !!status?.metrics?.some(m => m.metric === 'low_use_homes'), lowUseActual: actual('low_use_homes') });
@@ -812,7 +829,7 @@ async function main() {
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
   const only = dryRun && arg('--source');
-  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : only?.startsWith?.('land') && only !== 'landreg' ? { land: true } : ['loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale', 'renewal', 'social'].includes(only) ? { [only]: true } : only?.startsWith?.('index-') ? { index: true } : only?.startsWith?.('cost-') ? { costs: true } : ['ntpc-age', 'taipei-age'].includes(only) ? { ages: true } : {}) });
+  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true, types: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : only?.startsWith?.('land') && only !== 'landreg' ? { land: true } : ['loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale', 'renewal', 'social'].includes(only) ? { [only]: true } : only?.startsWith?.('index-') ? { index: true } : only?.startsWith?.('cost-') ? { costs: true } : ['ntpc-age', 'taipei-age'].includes(only) ? { ages: true } : {}) });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');

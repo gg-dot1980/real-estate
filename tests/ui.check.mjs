@@ -227,6 +227,28 @@ for (const [name, viewport] of [['renewal-wide', { width: 1280, height: 900 }], 
   const [d7] = await Promise.all([p.waitForEvent('download'), p.click('#socialcsv')]); assert.match(readFileSync(await d7.path(), 'utf8'), /新北市,不分區,市府,規劃中,7,1,2026-12/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /都更、危老與社會住宅/); await fits(p);
 }
+// Home types (synthetic API response): hidden without data, a district below 10 deals, one district's history on request.
+const tq = Array.from({ length: 21 }, (_, i) => `${2021 + Math.floor((i + 1) / 4)}Q${(i + 1) % 4 + 1}`), tkeys = ['all', 'lift', 'tower', 'mid', 'walkup', 'house', ...['all', 'lift', 'walkup'].flatMap(t => ['lt15', 's15', 's25', 's35', 's50', 'lt10', 'y10', 'y20', 'y30', 'y40', 'y50'].map(b => t + '-' + b))];
+const tcell = (v, n = 50) => Object.fromEntries(tkeys.map(k => [k, { v: [k.startsWith('walkup') ? v / 2 : v, v * .8, v * .5], n: [n, n, n] }])), tline = v => Object.fromEntries(tkeys.map(k => [k, { v: tq.map((_, i) => v + i), n: tq.map(() => 50) }]));
+const typeData = { complete: true, periods: tq, at: ['2026Q2', '2025Q2', '2021Q2'], areas: { 台北市: tcell(80), 新北市: tcell(50), 大安區: tcell(100), 板橋區: tcell(60), 平溪區: tcell(9, 3) },
+  sales: Object.fromEntries(['台北市', '新北市'].map(c => [c, { tower: [60, 60, 60], mid: [20, 20, 20], walkup: [15, 15, 15], house: [5, 5, 5] }])), series: { 台北市: tline(60), 新北市: tline(30) } };
+assert.equal(await p.evaluate(() => /房型價格/.test(document.querySelector('nav').textContent)), false);
+for (const [name, viewport] of [['types-wide', { width: 1280, height: 900 }], ['types-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message)); let fail = true;
+  await p.route('**/api/v1/types*', r => !/area=/.test(r.request().url()) ? r.fulfill({ json: typeData }) : fail ? r.fulfill({ status: 503, body: '' }) : r.fulfill({ json: { complete: true, periods: tq, series: { 大安區: tline(90) } } }));
+  await p.goto(S + '#types'); await p.waitForSelector('#tymap path[data-a]');
+  assert.match(await text(p, '#why'), /2025 年 7 月到 2026 年 6 月的每坪中位數：台北市電梯大樓 80\.0 萬元（比一年前高 25\.0%），公寓 40\.0 萬元（比一年前低 37\.5%）/);
+  assert.match(await text(p, '#page'), /公寓40\.0−37\.5%持平15%/); assert.match(await text(p, '#tylist'), /大安區100\.0\+25\.0%\+100\.0%50板橋區60\.0/); assert.match(await text(p, '#tylist'), /不列價格：.*平溪區/); await fits(p); await shot(p, name);
+  assert.equal(await p.$$eval('#tyline path', l => l.length), 2);
+  // The history of a district fails once, then loads on the next try.
+  await p.click('#tylist [data-a="大安區"]'); await p.waitForFunction(() => /暫時讀不到/.test(document.querySelector('#tykey').textContent)); assert.equal(await p.$$eval('#tyline path', l => l.filter(e => e.getAttribute('d')).length), 1);
+  fail = false; await p.click('#tyback'); await p.click('#tylist [data-a="大安區"]'); await p.waitForFunction(() => [...document.querySelectorAll('#tyline path')].filter(e => e.getAttribute('d')).length === 2);
+  await p.selectOption('#tycond', 's25'); assert.match(await text(p, '#page'), /各行政區　電梯大樓，25 到 34 坪/); assert.equal(await p.evaluate(() => document.activeElement.id), 'tycond');
+  const [d9] = await Promise.all([p.waitForEvent('download'), p.click('#tycsv')]); assert.equal(d9.suggestedFilename(), 'home-price-lift-s25-2026Q2.csv'); assert.match(readFileSync(await d9.path(), 'utf8'), /台北市,大安區,電梯大樓 25 到 34 坪,2025 年 7 月到 2026 年 6 月,100,50,80,50,50,50/);
+  await p.click('#tytype [data-k="house"]'); assert.equal(await p.$eval('#tycond', e => e.disabled), true); assert.match(await text(p, '#page'), /透天厝成交太少/);
+  await p.click('#tycity [data-k="0"]'); assert.equal(await p.$('#tylist [data-a="大安區"]'), null); assert.equal(await p.$('#tyback'), null); await fits(p);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /房型、坪數與屋齡/); await fits(p);
+}
 // Mortgages (synthetic API response): two areas by quarter, a national monthly rate and one gap.
 const line = (n, f) => ({ all: Array.from({ length: n }, (_, i) => f(i)) });
 const loanRoute = r => r.fulfill({ json: { complete: true, series: {
