@@ -1,5 +1,5 @@
 // Housing D1 data access. All SQL is fixed and parameterised.
-import { METRICS, SOURCES, LIMITS } from './registry.js';
+import { METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS } from './registry.js';
 import { sha256hex, b64url, b64decode } from './auth.js';
 
 export class InputError extends Error {
@@ -219,7 +219,7 @@ export async function status(db, env, now = new Date()) {
 }
 
 // Builds the page snapshot (same shape as dist/data.js) from the two latest verified periods.
-export async function snapshot(db) {
+export async function snapshot(db, env = {}) {
   const seq = await headSeq(db);
   const cur = async (metric, extra = '') => (await db.prepare(`${CURRENT} WHERE o.metric=?2 ${extra} AND ${LATEST} ORDER BY o.period,o.area,o.segment`).bind(seq, metric).all()).results;
   const periods = rows => [...new Set(rows.map(r => r.period))].sort().slice(-2);
@@ -244,7 +244,12 @@ export async function snapshot(db) {
   const label = p => p.replace('-', '/').replace(/^(\d{4})Q/, '$1 Q');
   const src = (id, rows, p) => [SOURCES[id].org, label(p), SOURCES[id].title, urlOf(rows, p)];
   const fetched = [...ntpc, ...tpi, ...ltv].map(r => r.fetched_at).sort().pop();
-  return { complete: true, batch_seq: seq, date: fetched.slice(0, 10), origin: 'd1',
+  // Taipei 12-district counts and amounts, latest period that has all 12 districts for both (absent before 2026-08).
+  const dtx = await cur('taipei_transactions', "AND o.area<>'台北市'"), damt = await cur('taipei_transaction_amount', "AND o.area<>'台北市'");
+  const full = [...new Set(dtx.map(r => r.period))].filter(p => dtx.filter(r => r.period === p).length === 12 && damt.filter(r => r.period === p).length === 12).sort();
+  const dp = full[full.length - 1];
+  const taipeiDistricts = dp ? { periods: full, period: dp, rows: TAIPEI_DISTRICTS.map(a => [a, val(dtx, dp, a), val(damt, dp, a)]) } : null;
+  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, date: fetched.slice(0, 10), origin: 'd1', taipeiDistricts,
     periods: { ntpc: np, taipei: tp, loans: lp }, sources: [src('ntpc-land', ntpc, np[1]), src('taipei-land', tpi, tp[1]), src('jcic-cbc', ltv, lp)],
     districts, taipei, taipeiKpi: kpi, loans, totals: { ntpc: await Promise.all(np.map(async p => (await db.prepare(
       "SELECT expected_total t FROM batches WHERE metric='building_transfers' AND period=? AND status='verified' AND seq<=? ORDER BY seq DESC LIMIT 1").bind(p, seq).first()).t)) } };

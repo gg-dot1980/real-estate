@@ -177,8 +177,12 @@ test('taipei key PDF: 12 districts that add up to the city totals; release with 
   assert.equal(obs.length, 13); assert.equal(obs.find(o => o.area === '大安區').value, 26.37);
   const snap = (await s.api('GET', '/api/v1/snapshot')).body;
   assert.deepEqual(snap.taipeiKpi.transactions, [485, 423], 'city KPI unaffected by district rows');
+  assert.equal(snap.version, 'test');
+  assert.deepEqual(snap.taipeiDistricts.periods, ['2026-09']); assert.equal(snap.taipeiDistricts.rows.length, 12);
+  assert.deepEqual(snap.taipeiDistricts.rows.find(r => r[0] === '大安區'), ['大安區', 50, 26.37]);
   // Without the 0.3.0 site only district transactions are sent.
   const s2 = await seeded();
   const r2 = await runFetch({ api: s2.api, fetchImpl: web(docs2), pdfToText: () => KEY_09, now: NOW, sources: ['taipei'] });
   assert.equal(r2.sources.taipei.batches.filter(b => b.new_revisions === 12).length, 1);
+  assert.equal((await s2.api('GET', '/api/v1/snapshot')).body.taipeiDistricts, null, 'counts without amounts are not shown as complete districts');
 });

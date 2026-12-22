@@ -8,7 +8,7 @@ const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-cont
 const json = (body, code = 200) => new Response(JSON.stringify(body), { status: code, headers: HEADERS });
 const fail = (code, error, detail) => json({ error, ...(detail != null ? { detail } : {}) }, code);
 
-const READ = { '/api/v1/status': (db, q, env) => status(db, env), '/api/v1/observations': (db, q) => listObservations(db, q), '/api/v1/snapshot': db => snapshot(db) };
+const READ = { '/api/v1/status': (db, q, env) => status(db, env), '/api/v1/observations': (db, q) => listObservations(db, q), '/api/v1/snapshot': (db, q, env) => snapshot(db, env) };
 const WRITE = { 'POST /api/v1/dev/batches': importBatch, 'POST /api/v1/dev/checks': recordChecks, 'POST /api/v1/dev/releases': upsertReleases,
   'GET /api/v1/dev/whoami': async () => ({ ok: true }),
   'GET /api/v1/dev/audit': async db => ({ rows: (await db.prepare('SELECT id,at,key_id,method,path,outcome,detail FROM audit ORDER BY id DESC LIMIT 100').all()).results }) };
