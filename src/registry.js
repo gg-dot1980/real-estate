@@ -4,6 +4,7 @@ export const NTPC_DISTRICTS = ['板橋區','土城區','中和區','永和區','
 export const TAIPEI_DISTRICTS = ['中正區','大同區','中山區','松山區','大安區','萬華區','信義區','士林區','北投區','內湖區','南港區','文山區'];
 export const CITIES = ['台北市','新北市'];
 export const HOME_SEGMENTS = ['presale','new','existing']; // 預售屋、新成屋（完工不滿 2 年）、中古屋
+export const RENT_SEGMENTS = ['market','social','sublet']; // 一般（房東直租與一般代管）、社會住宅包租代管、一般包租與轉租
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
@@ -32,6 +33,13 @@ export const METRICS = {
   home_unit_price: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 5, max: 500 },
   home_unit_price_mean: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 5, max: 500 },
   home_total_price: { source: 'moi-lvr', unit: '萬元', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 1 },
+  // 整戶住宅租賃，依訂約季。租金只取一般市場案件；件數另列社會住宅與包租轉租，看得出排除了多少。
+  home_rentals: { source: 'moi-lvr', unit: '件', period: QUARTER, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: RENT_SEGMENTS, integer: true, complete: true, total: true, min: 0 },
+  home_rent_unit: { source: 'moi-lvr', unit: '元/坪', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 200, max: 6000 },
+  home_rent_total: { source: 'moi-lvr', unit: '元', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 1000 },
+  // 毛投報率＝租金單價中位 × 12 ÷ 同季中古屋單價中位。兩邊都滿 10 件才有；樣本數記較少的一邊。
+  home_rent_yield: { source: 'moi-lvr', unit: '%', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 0.1, max: 20 },
+  home_rent_yield_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 5, max: 500 },
 };
 
 export const LIMITS = { bodyBytes: 256 * 1024, rows: 2000, pageSize: 500, clockSkewSec: 300 };

@@ -32,7 +32,7 @@ const need = (c, msg) => { if (!c) throw new ParseError(msg); };
 export function finalize(b) {
   const { fetched_at, ...rest } = b;
   const tag = sha256(stable(rest)).slice(0, 10);
-  return { batch_id: `live-${b.metric.replace(/_/g, '-')}-${b.period}-${tag}`, ...b };
+  return { batch_id: `live-${b.metric.replace(/_/g, '-')}-${b.period.toLowerCase()}-${tag}`, ...b };
 }
 
 // ---------- New Taipei: monthly PDF "買賣移轉棟數統計表" (pdftotext -layout output) ----------
