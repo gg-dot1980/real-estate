@@ -1,0 +1,117 @@
+// 房貸與負擔來源：中央銀行五大銀行新承做購屋貸款利率（全國，月）與內政部房價負擔能力指標（季）。
+// Parsers are pure (text in, batches out); fetching lives in fetch-sources.mjs.
+import { finalize, ParseError } from './sources.mjs';
+
+const need = (c, msg) => { if (!c) throw new ParseError(msg); };
+const same = (a, b) => Math.abs(a - b) < 0.0151; // 表列值各自四捨五入到小數兩位，差距可達 0.01
+
+// ---------- 五大銀行新承做購屋貸款利率 ----------
+export const LOAN_RATE_URL = 'https://www.cbc.gov.tw/public/data/OpenData/%E7%B6%93%E7%A0%94%E8%99%95/EH45M01.csv';
+export const LOAN_RATE_FIRST = '1997-01';
+export function parseLoanRateCsv(text) {
+  const [head, ...rows] = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim()).map(l => l.split(',').map(c => c.replace(/^"|"$/g, '').trim()));
+  need(head?.[0] === '期間' && head[2] === '購屋貸款-利率', 'loan-rate: header changed: ' + String(head).slice(0, 60));
+  const out = new Map();
+  for (const r of rows) {
+    const m = r[0].match(/^(\d{4})M(0[1-9]|1[0-2])$/); need(m, 'loan-rate: bad period ' + r[0].slice(0, 20));
+    need(/^\d{1,2}\.\d+$/.test(r[2] ?? ''), `loan-rate: ${r[0]} has a blank or bad rate`);
+    const p = `${m[1]}-${m[2]}`; need(!out.has(p), 'loan-rate: repeated ' + p); out.set(p, +r[2]);
+  }
+  const ps = [...out.keys()].sort(), n = p => +p.slice(0, 4) * 12 + +p.slice(5);
+  need(ps.length && n(ps.at(-1)) - n(ps[0]) === ps.length - 1, 'loan-rate: months are not contiguous');
+  return out;
+}
+export function buildLoanRateBatches(parsed, { from, fetched_at }) {
+  return [...parsed].filter(([p]) => p >= from).map(([period, value]) => finalize({ metric: 'house_loan_rate', source_id: 'cbc-loan', period, source_url: LOAN_RATE_URL, quality: 'official', fetched_at,
+    raw_summary: '中央銀行 五大銀行新承做放款金額與利率（EH45M01），購屋貸款利率，全國加權平均', rows: [{ area: '全國', value }] }));
+}
+
+// ---------- 房價負擔能力（內政部地政司新聞稿） ----------
+// 新聞稿附表是圖片，由人工轉錄；每格附來源表列的季變動與年變動，checkAfford 逐格核對。
+// 房價所得比在 2022 年第 4 季以後的新聞稿不再列出。[負擔率, 季變動, 年變動, 房價所得比, 季變動, 年變動]
+const PRESS = s => `https://www.moi.gov.tw/News_Content.aspx?n=4&s=${s}`;
+export const AFFORD = [
+  ['2021Q2', 236997, { 全國: [36.27, -0.27, 1.63, 9.07, -0.06, 0.41], 新北市: [48.48, -0.53, 2.44, 12.13, -0.12, 0.62], 台北市: [63.11, 0.94, 5.54, 15.79, 0.25, 1.40] }],
+  ['2021Q3', 256958, { 全國: [36.90, 0.63, 0.14, 9.24, 0.17, 0.05], 新北市: [48.46, -0.02, -0.17, 12.13, 0.00, -0.03], 台北市: [63.35, 0.24, 2.21, 15.86, 0.07, 0.57] }],
+  ['2021Q4', 260113, { 全國: [37.83, 0.93, 1.02, 9.46, 0.22, 0.26], 新北市: [50.02, 1.56, 1.66, 12.52, 0.39, 0.43], 台北市: [65.09, 1.74, 1.97, 16.29, 0.43, 0.51] }],
+  ['2022Q1', 263424, { 全國: [38.35, 0.52, 1.81, 9.58, 0.12, 0.45], 新北市: [51.45, 1.43, 2.44, 12.85, 0.33, 0.60], 台北市: [64.91, -0.18, 2.74, 16.22, -0.07, 0.68] }],
+  ['2022Q2', 266122, { 全國: [39.62, 1.27, 3.35, 9.69, 0.11, 0.62], 新北市: [52.41, 0.96, 3.93, 12.82, -0.04, 0.69], 台北市: [66.12, 1.21, 3.01, 16.17, -0.05, 0.38] }],
+  ['2022Q3', 275117, { 全國: [40.55, 0.93, 3.65, 9.80, 0.11, 0.56], 新北市: [53.66, 1.25, 5.20, 12.96, 0.14, 0.83], 台北市: [67.07, 0.95, 3.72, 16.20, 0.03, 0.34] }],
+  ['2022Q4', 278743, { 全國: [40.25, -0.30, 2.42], 新北市: [53.10, -0.56, 3.08], 台北市: [66.06, -1.01, 0.97] }],
+  ['2023Q1', 281850, { 全國: [41.19, 0.94, 2.84], 新北市: [54.13, 1.03, 2.68], 台北市: [64.50, -1.56, -0.41] }],
+  ['2023Q2', 297280, { 全國: [42.09, 0.90, 2.47], 新北市: [55.41, 1.28, 3.00], 台北市: [66.54, 2.04, 0.42] }],
+  ['2023Q3', 312428, { 全國: [42.25, 0.16, 1.70], 新北市: [55.35, -0.06, 1.69], 台北市: [67.13, 0.59, 0.06] }],
+  ['2023Q4', 314937, { 全國: [42.66, 0.41, 2.41], 新北市: [56.01, 0.66, 2.91], 台北市: [67.22, 0.09, 1.16] }],
+  ['2024Q1', 318156, { 全國: [44.30, 1.64, 3.11], 新北市: [57.18, 1.17, 3.05], 台北市: [68.82, 1.60, 4.32] }],
+  ['2024Q2', 322228, { 全國: [46.02, 1.72, 3.93], 新北市: [59.27, 2.09, 3.86], 台北市: [70.69, 1.87, 4.15] }],
+  ['2024Q3', 325470, { 全國: [46.80, 0.78, 4.55], 新北市: [60.69, 1.42, 5.34], 台北市: [71.82, 1.13, 4.69] }],
+  ['2024Q4', 327725, { 全國: [46.62, -0.18, 3.96], 新北市: [61.01, 0.32, 5.00], 台北市: [71.21, -0.61, 3.99] }],
+  ['2025Q1', 331439, { 全國: [44.53, -2.09, 0.23], 新北市: [58.68, -2.33, 1.50], 台北市: [68.94, -2.27, 0.12] }],
+  ['2025Q2', 334813, { 全國: [43.12, -1.41, -2.90], 新北市: [56.85, -1.83, -2.42], 台北市: [67.23, -1.71, -3.46] }],
+];
+export function checkAfford(table = AFFORD) {
+  table.forEach(([p, , v], i) => {
+    for (const [area, r] of Object.entries(v)) for (const o of [0, 3]) for (const [back, col] of [[1, 1], [4, 2]]) {
+      const b = table[i - back]?.[2][area]; if (r[o] == null || b?.[o] == null) continue;
+      need(same(r[o] - b[o], r[o + col]), `afford: ${p} ${area} ${r[o]} - ${b[o]} != ${r[o + col]}`);
+    }
+  });
+  return table;
+}
+export function buildAffordBatches({ from = '0', fetched_at }, table = AFFORD) {
+  return checkAfford(table).filter(([p]) => p >= from).flatMap(([period, s, v]) => [['housing_loan_burden', 0, '房貸負擔率'], ['housing_price_income', 3, '房價所得比']]
+    .filter(([, o]) => Object.values(v)[0][o] != null).map(([metric, o, name]) => finalize({ metric, source_id: 'moi-afford', period, source_url: PRESS(s), quality: 'official', fetched_at, expect: { areas: 3 },
+      raw_summary: `內政部地政司新聞稿附表「${name}」。附表為圖片，由人工轉錄並以表列季變動、年變動核對`, rows: Object.entries(v).map(([area, r]) => ({ area, value: r[o] })) })));
+}
+
+// 2022 年第 4 季起新聞稿只有房貸負擔率。內政部的負擔率以貸款 7 成、20 年本息均攤、五大銀行購屋貸款利率計算，
+// 所以可以反推房價所得比 = 負擔率 ÷ (0.7 × 12 × 月攤還係數)。標為 proxy，與官方值分開。
+// 利率為該季最後一個月（EH45M01，2026-12-22 取得），寫死在這裡，央行日後修訂不會讓舊期別變動。
+const LOAN_RATE_AT = { '2021Q2': 1.353, '2021Q3': 1.346, '2021Q4': 1.355, '2022Q1': 1.378, '2022Q2': 1.614, '2022Q3': 1.731, '2022Q4': 1.864, '2023Q1': 1.985, '2023Q2': 2.098, '2023Q3': 2.076, '2023Q4': 2.079, '2024Q1': 2.086, '2024Q2': 2.184, '2024Q3': 2.190, '2024Q4': 2.224, '2025Q1': 2.264, '2025Q2': 2.283 };
+export function deriveIncomeRatio(burden, period) {
+  const r = LOAN_RATE_AT[period] / 1200; need(r > 0, 'afford: no loan rate for ' + period);
+  return +(burden / 100 / (0.7 * 12 * r / (1 - (1 + r) ** -240))).toFixed(2);
+}
+export function buildDerivedRatioBatches({ from = '0', fetched_at }, table = AFFORD) {
+  return checkAfford(table).filter(([p, , v]) => p >= from && v['全國'][3] == null).map(([period, s, v]) => finalize({ metric: 'housing_price_income', source_id: 'moi-afford', period, source_url: PRESS(s), quality: 'proxy', fetched_at, expect: { areas: 3 },
+    raw_summary: '本站推算：由內政部同季房貸負擔率反推（貸款 7 成、20 年本息均攤、五大銀行購屋貸款利率），非官方公布值', rows: Object.entries(v).map(([area, r]) => ({ area, value: deriveIncomeRatio(r[0], period) })) }));
+}
+
+// ---------- 聯徵中心 表四 房貸統計分析表-縣市別（流量），ODS，2009Q1 起 ----------
+export const JCIC_PAGE = 'https://www.jcic.org.tw/main_ch/docDetail.aspx?uid=217&pid=190&docid=333';
+export const JCIC_FIRST = '2009Q1';
+export function findJcicTable(html) {
+  const m = String(html).match(/<a title='表四 房貸統計分析表-縣市別\(流量\)\.ods[^']*' href='(fileRename\/fileRename\.aspx\?[\w=&;%]+)'/);
+  return m ? 'https://www.jcic.org.tw/main_ch/' + m[1].replace(/&amp;/g, '&') : null;
+}
+function odsRows(xml) {
+  return [...String(xml).matchAll(/<table:table-row\b[^>]*?(?:\/>|>([\s\S]*?)<\/table:table-row>)/g)].map(([, row]) => {
+    const cells = [];
+    for (const [, attr, body] of (row || '').matchAll(/<table:(?:covered-)?table-cell\b([^>]*?)(?:\/>|>([\s\S]*?)<\/table:(?:covered-)?table-cell>)/g)) {
+      const n = Math.min(+(attr.match(/number-columns-repeated="(\d+)"/)?.[1] || 1), 30), text = (body || '').replace(/<[^>]+>/g, '').trim();
+      for (let i = 0; i < n; i++) cells.push(text);
+    }
+    return cells;
+  });
+}
+export function parseJcicOds(xml) {
+  const rows = odsRows(xml), at = rows.findIndex(r => r[0] === '期別' && r[1] === '縣市'), head = rows[at];
+  need(at > 0 && /縣市別\(流量\)/.test(rows[0].join('')), 'jcic: table title or header not found');
+  const col = name => { const i = head.indexOf(name); need(i > 0, 'jcic: no column ' + name); return i; };
+  const cols = { ltv: col('核貸成數(%)-加權平均'), rate: col('平均貸款利率(%)'), n: col('樣本數') }, out = new Map();
+  for (const r of rows.slice(at + 1)) {
+    if (r[1] !== '台北市' && r[1] !== '新北市') continue;
+    need(/^\d{4}Q[1-4]$/.test(r[0]), 'jcic: bad period ' + r[0]);
+    const v = Object.fromEntries(Object.entries(cols).map(([k, i]) => { const s = (r[i] || '').replace(/,/g, ''); need(/^\d+(\.\d+)?$/.test(s), `jcic: ${r[0]} ${r[1]} has a bad ${k}`); return [k, +s]; }));
+    if (!out.has(r[0])) out.set(r[0], {});
+    need(!out.get(r[0])[r[1]], `jcic: repeated ${r[0]} ${r[1]}`); out.get(r[0])[r[1]] = v;
+  }
+  const n = p => +p.slice(0, 4) * 4 + +p.slice(5), ps = [...out.keys()].sort();
+  need(ps.length && n(ps.at(-1)) - n(ps[0]) === ps.length - 1, 'jcic: quarters are not contiguous');
+  for (const p of ps) need(Object.keys(out.get(p)).length === 2, `jcic: ${p} incomplete`);
+  return out;
+}
+export function buildJcicBatches(parsed, { from, fetched_at }) {
+  return [...parsed].filter(([p]) => p >= from).flatMap(([period, v]) => [['new_mortgage_ltv', 'ltv', '核貸成數-加權平均'], ['new_mortgage_rate', 'rate', '平均貸款利率']].map(([metric, k, name]) => finalize({ metric, source_id: 'jcic-cbc', period, source_url: JCIC_PAGE, quality: 'official', fetched_at, expect: { areas: 2 },
+    raw_summary: `財團法人金融聯合徵信中心 表四 房貸統計分析表-縣市別（流量），${name}`, rows: Object.entries(v).map(([area, x]) => ({ area, value: x[k], sample: x.n })) })));
+}

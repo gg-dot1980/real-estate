@@ -11,7 +11,9 @@ const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 export const SOURCES = {
   'ntpc-land': { org: '新北市地政局', title: '買賣移轉棟數', cadence: 'monthly', host: 'i.land.ntpc.gov.tw' },
   'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei' },
-  'jcic-cbc': { org: '聯徵中心・央行轉載', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.cbc.gov.tw' },
+  'jcic-cbc': { org: '聯徵中心', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.jcic.org.tw', also: 'www.cbc.gov.tw' },
+  'cbc-loan': { org: '中央銀行', title: '五大銀行新承做購屋貸款利率', cadence: 'monthly', host: 'www.cbc.gov.tw' },
+  'moi-afford': { org: '內政部地政司', title: '房價負擔能力指標', cadence: 'quarterly', host: 'www.moi.gov.tw' },
   'moi-lvr': { org: '內政部', title: '不動產成交案件實際資訊', cadence: 'every 10 days', host: 'plvr.land.moi.gov.tw' },
   'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：待售新成屋', cadence: 'every 6 months, 2 quarters', host: 'ws.moi.gov.tw' },
@@ -31,6 +33,11 @@ export const METRICS = {
   housing_price_index: { source: 'taipei-land', unit: '點', period: MONTH, areas: ['台北市'], segments: ['全市','大樓','公寓','小宅'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
+  // 全國數字，沒有縣市別。五大銀行：台銀、合庫、土銀、華銀、一銀。
+  house_loan_rate: { source: 'cbc-loan', unit: '%', period: MONTH, areas: ['全國'], segments: ['all'], complete: true, min: 0.01, max: 30 },
+  // 房貸負擔率＝中位數住宅價格貸款月攤還額 ÷ 中位數月家戶可支配所得；房價所得比＝中位數住宅價格 ÷ 中位數家戶可支配所得。
+  housing_loan_burden: { source: 'moi-afford', unit: '%', period: QUARTER, areas: [...CITIES, '全國'], segments: ['all'], complete: true, min: 1, max: 200 },
+  housing_price_income: { source: 'moi-afford', unit: '倍', period: QUARTER, areas: [...CITIES, '全國'], segments: ['all'], complete: true, min: 1, max: 50 },
   // 實價登錄逐筆彙總，依交易月。價格列附樣本數，沒有可用成交的區不送列；全市中位數由逐筆計算，不是各區平均。
   home_sales: { source: 'moi-lvr', unit: '件', period: MONTH, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: HOME_SEGMENTS, integer: true, complete: true, total: true, min: 0 },
   home_unit_price: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 5, max: 500 },

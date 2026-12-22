@@ -293,11 +293,11 @@ function index() {
 const table = (heads, rows) => '<div class="scroll"><table><thead><tr>' + heads.map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>' + rows.map(r => '<tr>' + r.map(v => '<td>' + v + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
 const source = i => { const [org, date, name, url] = data.sources[i]; return `<a target="_blank" rel="noopener" href="${url}">${org} ↗</a>　${date} · ${name}`; };
 const group = (name, html) => `<article class="block"><h2>${name}</h2>${html}</article>`;
-const gap = i => `<div class="line"><b>${data.gaps[i][0]}</b>　<span class="tag wait">未接入</span><p>${U && data.gaps[i][0] === '新屋供給' ? '預售解約及銷售率、首次銷售去化月數、繼承移轉' : data.gaps[i][1]}</p></div>`;
+const gap = i => `<div class="line"><b>${data.gaps[i][0]}</b>　<span class="tag wait">未接入</span><p>${U && data.gaps[i][0] === '新屋供給' ? '預售解約及銷售率、首次銷售去化月數、繼承移轉' : M && data.gaps[i][0] === '家庭財務' ? '所得與薪資明細、信貸與股票融資' : data.gaps[i][1]}</p></div>`;
 function credit() {
-  return group('新承做房貸　' + qtr(data.periods.loans), table(['地區', '加權核貸成數', '平均利率'], data.loans.map(([n, a, b]) => [n, a + '%', b + '%'])) + '<p>全市新承做房貸，未分第二戶。這是政策調整前的歷史資料。</p><small>' + source(2) + '</small>')
+  return (M ? loanPage() : group('新承做房貸　' + qtr(data.periods.loans), table(['地區', '加權核貸成數', '平均利率'], data.loans.map(([n, a, b]) => [n, a + '%', b + '%'])) + '<p>全市新承做房貸，未分第二戶。這是政策調整前的歷史資料。</p><small>' + source(2) + '</small>'))
     + group('政策生效日　2026/12/18', table(['項目', '原規定', '新規定'], [['重貼現率', '2%', '2.125%'], ['一般第二戶上限', '7 成', '取消上限'], ['第三戶以上、餘屋上限', '3 成', '4 成'], ['台北高價住宅門檻', '7,000 萬', '8,000 萬'], ['新北高價住宅門檻', '6,000 萬', '7,000 萬']]) + '<p>第二戶仍無寬限期，實際成數由銀行審核。尚無完整政策後月份可供比較。</p><small>' + source(3) + '</small>')
-    + group('授信與負擔能力', [1, 2, 3, 6].map(gap).join(''));
+    + group(M ? '其他授信與財務資料' : '授信與負擔能力', [1, 2, 3, 6].map(gap).join(''));
 }
 function quality() {
   const rows = data.districts, T = data.totals.ntpc, sum = i => rows.reduce((s, r) => s + r[i], 0), td = data.taipeiDistricts;
@@ -312,7 +312,7 @@ function quality() {
     + group('期別與缺漏', table(['指標', '期間', '缺全市值', '各區齊全'], cover) + '<p>缺漏期別在圖上以斜線表示，不補零也不推估。</p>')
     + group('公開資料來源', data.sources.map((_, i) => '<div class="line">' + source(i) + '</div>').join(''))
     + (td ? group('已接入分區統計', `<div class="line"><b>台北市 12 區交易件數與總額</b>　<span class="tag">已接入</span><p>${td.periods.map(ym).join('、')}，取自臺北市地政局新聞稿附件，12 區加總與全市一致。</p></div>` + table(['行政區', ym(td.period) + ' 件數', '總額（億元）'], td.rows.map(([n, a, b]) => [n, f(a), b == null ? '—' : b.toFixed(2)]))) : '')
-    + has + rentQuality() + sup + group('資料缺口', data.gaps.map((_, i) => i || !H ? gap(i) : '').join(''));
+    + has + rentQuality() + sup + (M ? loanQuality() : '') + group('資料缺口', data.gaps.map((_, i) => i || !H ? gap(i) : '').join(''));
 }
 
 // ---------- 組頁 ----------
@@ -334,9 +334,9 @@ function render() {
   document.querySelector('.stamp').textContent = (data.origin === 'd1' ? 'D1 已驗證　' : '資料快照　') + data.date + (data.origin === 'd1' ? '' : '　·　' + origin);
   $('overview').hidden = $('ctl').hidden = !over; $('page').hidden = over;
   if (over) return draw();
-  tip(); title(PAGES.find(p => p[0] === page)[1]); $('why').textContent = page === 'supply' ? supplyWhy() : '統計快照，' + data.date;
+  tip(); title(PAGES.find(p => p[0] === page)[1]); $('why').textContent = page === 'supply' ? supplyWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
   $('page').innerHTML = page === 'supply' ? supplyPage() : page === 'credit' ? credit() : quality();
-  if (page === 'supply') supplyDraw();
+  if (page === 'supply') supplyDraw(); else if (page === 'credit' && M) loanDraw();
 }
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
 $('sort').onchange = e => { S.sort = e.target.value; heat(); };
@@ -349,9 +349,9 @@ render();
 // 伺服器版：D1 有完整已驗證批次才換掉內建快照，失敗時保留內建快照與原期別並標示原因。
 if (location.protocol !== 'file:') {
   const get = p => fetch(p, { cache: 'no-store', credentials: 'same-origin' }).then(r => r.ok ? r.json() : Promise.reject(r.status));
-  Promise.all([get('api/v1/snapshot'), get('api/v1/series').catch(() => null), get('api/v1/prices').catch(() => null), get('api/v1/supply').catch(() => null), get('api/v1/rents').catch(() => null)]).then(([d, s, h, u, r]) => {
+  Promise.all([get('api/v1/snapshot'), get('api/v1/series').catch(() => null), get('api/v1/prices').catch(() => null), get('api/v1/supply').catch(() => null), get('api/v1/rents').catch(() => null), get('api/v1/mortgage').catch(() => null)]).then(([d, s, h, u, r, m]) => {
     if (!d.complete) { origin = 'D1 尚無完整已驗證批次'; return render(); }
     data = { ...snapshot, ...d, sources: [...d.sources, ...snapshot.sources.slice(3)] }; origin = 'D1';
-    L = s?.complete ? s.series : fromSnapshot(data); H = h?.complete ? h : null; U = u?.complete ? u.series : null; R = r?.complete ? r : null; S.at = {}; render();
+    L = s?.complete ? s.series : fromSnapshot(data); H = h?.complete ? h : null; U = u?.complete ? u.series : null; R = r?.complete ? r : null; M = m?.complete ? m.series : null; S.at = {}; render();
   }).catch(() => { origin = '資料介面受阻'; render(); });
 }
