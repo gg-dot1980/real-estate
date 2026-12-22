@@ -1,4 +1,4 @@
-// 房貸與負擔來源：中央銀行五大銀行新承做購屋貸款利率（全國，月）與內政部房價負擔能力指標（季）。
+// 房貸與負擔來源：中央銀行五大銀行新承做購屋貸款利率（全國，月）、新承做房貸金額、房貸與建築貸款餘額（全國，月），內政部房價負擔能力指標（季）。
 // Parsers are pure (text in, batches out); fetching lives in fetch-sources.mjs.
 import { finalize, ParseError } from './sources.mjs';
 
@@ -8,22 +8,53 @@ const same = (a, b) => Math.abs(a - b) < 0.0151; // 表列值各自四捨五入�
 // ---------- 五大銀行新承做購屋貸款利率 ----------
 export const LOAN_RATE_URL = 'https://www.cbc.gov.tw/public/data/OpenData/%E7%B6%93%E7%A0%94%E8%99%95/EH45M01.csv';
 export const LOAN_RATE_FIRST = '1997-01';
-export function parseLoanRateCsv(text) {
+// 央行開放資料月 CSV：依欄名取值，月份須連續。尚未開始統計的月份以「-」表示，只容許出現在最前面。
+function parseCbcMonthly(text, tag, cols) {
   const [head, ...rows] = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim()).map(l => l.split(',').map(c => c.replace(/^"|"$/g, '').trim()));
-  need(head?.[0] === '期間' && head[2] === '購屋貸款-利率', 'loan-rate: header changed: ' + String(head).slice(0, 60));
+  const at = Object.entries(cols).map(([k, name]) => [k, head?.indexOf(name) ?? -1]);
+  need(head?.[0] === '期間' && at.every(([, i]) => i > 0), tag + ': header changed: ' + String(head).slice(0, 60));
   const out = new Map();
   for (const r of rows) {
-    const m = r[0].match(/^(\d{4})M(0[1-9]|1[0-2])$/); need(m, 'loan-rate: bad period ' + r[0].slice(0, 20));
-    need(/^\d{1,2}\.\d+$/.test(r[2] ?? ''), `loan-rate: ${r[0]} has a blank or bad rate`);
-    const p = `${m[1]}-${m[2]}`; need(!out.has(p), 'loan-rate: repeated ' + p); out.set(p, +r[2]);
+    const m = r[0].match(/^(\d{4})M(0[1-9]|1[0-2])$/); need(m, `${tag}: bad period ` + r[0].slice(0, 20));
+    if (!out.size && at.every(([, i]) => r[i] === '-')) continue;
+    const p = `${m[1]}-${m[2]}`; need(!out.has(p), `${tag}: repeated ` + p);
+    out.set(p, Object.fromEntries(at.map(([k, i]) => { need(/^\d+(\.\d+)?$/.test(r[i] ?? ''), `${tag}: ${r[0]} has a blank or bad ${k}`); return [k, +r[i]]; })));
   }
   const ps = [...out.keys()].sort(), n = p => +p.slice(0, 4) * 12 + +p.slice(5);
-  need(ps.length && n(ps.at(-1)) - n(ps[0]) === ps.length - 1, 'loan-rate: months are not contiguous');
+  need(ps.length && n(ps.at(-1)) - n(ps[0]) === ps.length - 1, tag + ': months are not contiguous');
   return out;
 }
+export const parseLoanRateCsv = text => new Map([...parseCbcMonthly(text, 'loan-rate', { rate: '購屋貸款-利率' })].map(([p, v]) => [p, v.rate]));
 export function buildLoanRateBatches(parsed, { from, fetched_at }) {
   return [...parsed].filter(([p]) => p >= from).map(([period, value]) => finalize({ metric: 'house_loan_rate', source_id: 'cbc-loan', period, source_url: LOAN_RATE_URL, quality: 'official', fetched_at,
     raw_summary: '中央銀行 五大銀行新承做放款金額與利率（EH45M01），購屋貸款利率，全國加權平均', rows: [{ area: '全國', value }] }));
+}
+
+// ---------- 全國資金面：新承做房貸金額、購置住宅貸款餘額、建築貸款餘額（百萬元，月） ----------
+export const LOAN_BALANCE_URL = 'https://www.cbc.gov.tw/public/data/OpenData/%E7%B6%93%E7%A0%94%E8%99%95/EF99M01.csv';
+export const FUND_METRICS = {
+  house_loan_amount: { url: LOAN_RATE_URL, note: '中央銀行 五大銀行新承做放款金額與利率（EH45M01），購屋貸款金額。2008 年 10 月以前五大銀行含彰銀、不含土銀' },
+  house_loan_balance: { url: LOAN_BALANCE_URL, note: '中央銀行 消費者貸款及建築貸款餘額（EF99M01），購置住宅貸款，月底餘額' },
+  construction_loan_balance: { url: LOAN_BALANCE_URL, note: '中央銀行 消費者貸款及建築貸款餘額（EF99M01），建築貸款，月底餘額' },
+};
+export const parseLoanAmountCsv = text => parseCbcMonthly(text, 'loan-amount', { house_loan_amount: '購屋貸款-金額' });
+export function parseLoanBalanceCsv(text) {
+  const cols = { house_loan_balance: '消費者貸款-購置住宅貸款', construction_loan_balance: '建築貸款' };
+  const out = parseCbcMonthly(text, 'loan-balance', Object.fromEntries(Object.entries(cols).map(([k, name]) => [k, name + '-原始值'])));
+  // 用來源自己的年增率核對餘額，欄位錯置或數字缺漏就不匯入。
+  const rows = new Map(String(text).replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.split(',').map(c => c.replace(/^"|"$/g, '').trim())).map(r => [r[0].replace('M', '-'), r])), head = rows.get('期間');
+  for (const [k, name] of Object.entries(cols)) {
+    const i = head.indexOf(name + '-年增率'); need(i > 0, 'loan-balance: no growth column for ' + name);
+    for (const [p, v] of out) {
+      const b = out.get(`${p.slice(0, 4) - 1}${p.slice(4)}`); if (!b) continue;
+      need(Math.abs((v[k] / b[k] - 1) * 100 - parseFloat(rows.get(p)[i])) < 0.0001, `loan-balance: ${p} ${name} does not match its yearly growth`);
+    }
+  }
+  return out;
+}
+export function buildFundBatches(parsed, { from, fetched_at }) {
+  return [...parsed].filter(([p]) => p >= from).flatMap(([period, v]) => Object.entries(v).map(([metric, value]) => finalize({ metric, source_id: 'cbc-loan', period, source_url: FUND_METRICS[metric].url, quality: 'official', fetched_at,
+    raw_summary: FUND_METRICS[metric].note + '，全國', rows: [{ area: '全國', value }] })));
 }
 
 // ---------- 房價負擔能力（內政部地政司） ----------

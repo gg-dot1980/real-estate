@@ -12,7 +12,7 @@ export const SOURCES = {
   'ntpc-land': { org: '新北市地政局', title: '買賣移轉棟數', cadence: 'monthly', host: 'i.land.ntpc.gov.tw' },
   'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei' },
   'jcic-cbc': { org: '聯徵中心', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.jcic.org.tw', also: ['www.cbc.gov.tw'] },
-  'cbc-loan': { org: '中央銀行', title: '五大銀行新承做購屋貸款利率', cadence: 'monthly', host: 'www.cbc.gov.tw' },
+  'cbc-loan': { org: '中央銀行', title: '五大銀行新承做購屋貸款、房貸與建築貸款餘額', cadence: 'monthly', host: 'www.cbc.gov.tw' },
   'moi-afford': { org: '內政部地政司', title: '房價負擔能力指標', cadence: 'quarterly', host: 'www.moi.gov.tw', also: ['www.land.moi.gov.tw', 'pip.moi.gov.tw'] },
   'moi-lvr': { org: '內政部', title: '不動產成交案件實際資訊', cadence: 'every 10 days', host: 'plvr.land.moi.gov.tw' },
   'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
@@ -35,6 +35,10 @@ export const METRICS = {
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
   // 全國數字，沒有縣市別。五大銀行：台銀、合庫、土銀、華銀、一銀。
   house_loan_rate: { source: 'cbc-loan', unit: '%', period: MONTH, areas: ['全國'], segments: ['all'], complete: true, min: 0.01, max: 30 },
+  // 資金面，全國。餘額為月底未償還總額；金額為五大銀行當月新承做，2008-11 起銀行名單由彰銀換成土銀。
+  house_loan_amount: { source: 'cbc-loan', unit: '百萬元', period: MONTH, areas: ['全國'], segments: ['all'], integer: true, complete: true, min: 1 },
+  house_loan_balance: { source: 'cbc-loan', unit: '百萬元', period: MONTH, areas: ['全國'], segments: ['all'], integer: true, complete: true, min: 1 },
+  construction_loan_balance: { source: 'cbc-loan', unit: '百萬元', period: MONTH, areas: ['全國'], segments: ['all'], integer: true, complete: true, min: 1 },
   // 房貸負擔率＝中位數住宅價格貸款月攤還額 ÷ 中位數月家戶可支配所得；房價所得比＝中位數住宅價格 ÷ 中位數家戶可支配所得。
   housing_loan_burden: { source: 'moi-afford', unit: '%', period: QUARTER, areas: [...CITIES, '全國'], segments: ['all'], complete: true, min: 1, max: 200 },
   housing_price_income: { source: 'moi-afford', unit: '倍', period: QUARTER, areas: [...CITIES, '全國'], segments: ['all'], complete: true, min: 1, max: 50 },

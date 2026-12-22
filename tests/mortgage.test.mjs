@@ -4,7 +4,7 @@ import { openD1, migrate } from './d1-shim.mjs';
 import { importBatch, mortgage } from '../src/store.js';
 import worker from '../src/worker.js';
 import { runFetch } from '../tools/fetch-sources.mjs';
-import { AFFORD, checkAfford, buildAffordBatches, parseLoanRateCsv, buildLoanRateBatches, findJcicTable, parseJcicOds, buildJcicBatches } from '../tools/mortgage.mjs';
+import { AFFORD, checkAfford, buildAffordBatches, parseLoanRateCsv, buildLoanRateBatches, findJcicTable, parseJcicOds, buildJcicBatches, parseLoanAmountCsv, parseLoanBalanceCsv, buildFundBatches } from '../tools/mortgage.mjs';
 
 const at = '2026-12-22T00:00:00Z', now = new Date(at);
 const csv = '\uFEFF"期間","購屋貸款-金額","購屋貸款-利率","資本支出貸款-金額"\r\n"2026M08","57165","2.321","1"\r\n"2026M09","69783","2.315","1"\r\n"2026M10","72789","2.312","1"\r\n';
@@ -61,4 +61,30 @@ test('fetch: sources wait for the new site version; failures write checks, not d
   r = (await run({ sources: ['loan', 'jcic', 'afford'] })).sources; for (const s of Object.values(r)) assert.match(s.notes[0], /略過/);
   r = (await run({ sources: ['loan', 'jcic'], loan: true, jcic: true, fetchImpl: async () => new Response('<html>Request Rejected</html>') })).sources;
   assert.equal(r.loan.built.length + r.jcic.built.length, 0); assert.equal(r.loan.checks, 1); assert.equal(r.jcic.checks, 2);
+});
+
+// EF99M01.csv, only the columns that are read plus one that is not. Real figures; the source starts with months marked "-".
+const balance = (b = '3459868') => '\uFEFF"期間","消費者貸款-小計-原始值","消費者貸款-購置住宅貸款-原始值","消費者貸款-購置住宅貸款-年增率","建築貸款-原始值","建築貸款-年增率"\r\n"2025M09","-","-","-","-","-"\r\n'
+  + [['2025M10', 13403044, 11486471, '-', b, '-'], ['2025M11', 13460797, 11529219, '-', 3463402, '-'], ['2025M12', 13531340, 11577852, '-', 3447486, '-'], ['2026M01', 13576342, 11617228, '-', 3464572, '-'], ['2026M02', 13578649, 11627795, '-', 3484072, '-'], ['2026M03', 13640637, 11674196, '-', 3472854, '-'],
+    ['2026M04', 13705419, 11721568, '-', 3457722, '-'], ['2026M05', 13769498, 11759069, '-', 3456915, '-'], ['2026M06', 13843306, 11812652, '-', 3437906, '-'], ['2026M07', 13945193, 11889578, '-', 3430030, '-'], ['2026M08', 14016204, 11946435, '-', 3416181, '-'], ['2026M09', 14032891, 12023429, '-', 3397229, '-'], ['2026M10', 14121085, 12094739, '5.29552', 3374780, '-2.45928']].map(r => r.map(c => `"${c}"`).join(',') + '\r\n').join('');
+
+test('loan balances: leading blanks skipped, yearly growth checked against the source', () => {
+  const p = parseLoanBalanceCsv(balance());
+  assert.equal([...p.keys()][0], '2025-10'); assert.deepEqual(p.get('2026-10'), { house_loan_balance: 12094739, construction_loan_balance: 3374780 });
+  assert.throws(() => parseLoanBalanceCsv(balance('3459686')), /yearly growth/);
+  assert.throws(() => parseLoanBalanceCsv(balance().replace('"3397229"', '"-"')), /blank/);
+  assert.throws(() => parseLoanBalanceCsv(balance().replace('建築貸款-原始值', '建築')), /header/);
+  assert.deepEqual(parseLoanAmountCsv(csv).get('2026-10'), { house_loan_amount: 72789 });
+});
+
+test('funds: import, read back, and one failing file does not stop the other', async () => {
+  const db = openD1(); migrate(db);
+  const all = [...buildFundBatches(parseLoanBalanceCsv(balance()), { from: '0', fetched_at: at }), ...buildFundBatches(parseLoanAmountCsv(csv), { from: '0', fetched_at: at })];
+  assert.equal(all.length, 29);
+  for (const b of all) assert.equal((await importBatch(db, b)).status, 'verified', b.batch_id);
+  assert.equal((await importBatch(db, { ...all[0], fetched_at: '2026-12-23T00:00:00Z' })).idempotent_replay, true);
+  const s = (await mortgage(db)).series; assert.equal(s.construction_loan_balance.values['全國'].all.at(-1), 3374780); assert.equal(s.house_loan_amount.unit, '百萬元');
+  const run = o => runFetch({ now, dryRun: true, sources: ['funds'], fetchImpl: async u => new Response(u.includes('EF99') ? '<html>Request Rejected</html>' : csv), ...o });
+  let r = (await run({ funds: true })).sources.funds; assert.equal(r.built.length, 3); assert.equal(r.checks, 2);
+  r = (await run()).sources.funds; assert.equal(r.built.length, 0); assert.match(r.notes[0], /略過/);
 });

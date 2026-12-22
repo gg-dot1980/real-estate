@@ -95,16 +95,20 @@ const loanRoute = r => r.fulfill({ json: { complete: true, series: {
   new_mortgage_ltv: { unit: '%', periods: qs, values: { 台北市: line(40, i => 66 + i / 10), 新北市: line(40, i => i === 20 ? null : 69 + i / 10) }, source_url: 'https://www.jcic.org.tw/' },
   new_mortgage_rate: { unit: '%', periods: qs, values: { 台北市: line(40, () => 2.1), 新北市: line(40, () => 2.2) }, source_url: 'https://www.jcic.org.tw/' },
   house_loan_rate: { unit: '%', periods: pm, values: { 全國: line(250, i => 2 + i / 1000) }, source_url: 'https://www.cbc.gov.tw/' },
+  house_loan_amount: { unit: '百萬元', periods: pm, values: { 全國: line(250, i => i === 249 ? 72789 : 60000) }, source_url: 'https://www.cbc.gov.tw/' },
+  house_loan_balance: { unit: '百萬元', periods: pm, values: { 全國: line(250, i => i === 249 ? 12094739 : 11486471) }, source_url: 'https://www.cbc.gov.tw/' },
+  construction_loan_balance: { unit: '百萬元', periods: pm, values: { 全國: line(250, i => i === 249 ? 3374780 : 3459868) }, source_url: 'https://www.cbc.gov.tw/' },
   housing_loan_burden: { unit: '%', periods: qs, values: { 台北市: line(40, () => 67.23), 新北市: line(40, () => 56.85), 全國: line(40, () => 43.12) }, source_url: 'https://www.moi.gov.tw/' },
   housing_price_income: { unit: '倍', periods: qs, values: { 台北市: line(40, () => 15.41), 新北市: line(40, () => 13.03), 全國: line(40, () => 9.88) }, source_url: 'https://www.moi.gov.tw/' } } } });
 for (const [name, viewport] of [['loan-wide', { width: 1280, height: 900 }], ['loan-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/mortgage', loanRoute); await p.goto(S + '#credit'); await p.waitForFunction(() => document.querySelector('svg.sup path'));
-  assert.match(await text(p, '#why'), /房貸負擔率：台北市 67\.23%，新北市 56\.85%/); assert.equal(await p.$$eval('svg.sup', l => l.length), 5);
+  assert.match(await text(p, '#why'), /房貸負擔率：台北市 67\.23%，新北市 56\.85%/); assert.equal(await p.$$eval('svg.sup', l => l.length), 7);
+  assert.match(await text(p, '#page'), /這些是全國數字，不是雙北/); assert.match(await text(p, '#page'), /12\.09 兆元\s*\+5\.3%/); assert.match(await text(p, '#page'), /728 億元\s*\+21\.3%/); assert.match(await text(p, '#why'), /建築貸款 −2\.5%/);
   assert.equal(await p.$$eval('svg[data-m="pir"] path', l => l.length), 3);
   await fits(p); await shot(p, name);
-  await p.click('#lrange [data-k="0"]'); assert.match(await p.$eval('svg[data-m="bank"]', e => e.textContent), /2006/); await fits(p);
-  const [d3] = await Promise.all([p.waitForEvent('download'), p.click('#loancsv')]); assert.match(readFileSync(await d3.path(), 'utf8'), /2025Q3,台北市,房價所得比,15\.41,倍/);
+  await p.click('#lrange [data-k="0"]'); assert.match(await p.$eval('svg[data-m="bank"]', e => e.textContent), /2006/); assert.equal((await p.$$eval('svg[data-m="fresh"] path', l => l[1].getAttribute('d').split('M').length - 1)), 2); await fits(p);
+  const [d3] = await Promise.all([p.waitForEvent('download'), p.click('#loancsv')]); assert.match(readFileSync(await d3.path(), 'utf8'), /2025Q3,台北市,房價所得比,15\.41,倍/); assert.match(readFileSync(await d3.path(), 'utf8'), /2026-10,全國,建築貸款餘額,3374780,百萬元/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /2021 年第 1 季/); await fits(p);
 }
 // Rents (synthetic API response): quarters; the yield lags the rent by one quarter; one district below the floor.

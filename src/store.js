@@ -333,9 +333,9 @@ export async function supply(db, env = {}) {
   return { complete: !!(out.home_permit_floor || out.unsold_new_homes), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
 }
 
-// Mortgages and affordability: new-loan ratio and rate per city (聯徵中心), the national house-loan rate (央行), burden and price-to-income (內政部).
+// Mortgages and affordability: new-loan ratio and rate per city (聯徵中心), the national house-loan rate, new lending and loan balances (央行), burden and price-to-income (內政部).
 export async function mortgage(db, env = {}) {
-  const seq = await headSeq(db), out = await history(db, ['new_mortgage_ltv', 'new_mortgage_rate', 'house_loan_rate', 'housing_loan_burden', 'housing_price_income'], seq);
+  const seq = await headSeq(db), out = await history(db, ['new_mortgage_ltv', 'new_mortgage_rate', 'house_loan_rate', 'housing_loan_burden', 'housing_price_income', 'house_loan_amount', 'house_loan_balance', 'construction_loan_balance'], seq);
   return { complete: !!(out.house_loan_rate || out.housing_loan_burden), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
 }
 
