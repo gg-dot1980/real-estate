@@ -104,6 +104,20 @@ const supplyRoute = r => r.fulfill({ json: { complete: true, series: {
   unsold_new_homes: { unit: '宅', periods: qs, values: { 台北市: { all: qs.map((_, i) => i === 30 ? null : 3000 + i * 25) }, 新北市: { all: qs.map((_, i) => i === 39 ? 19233 : 20542) } }, source_url: 'https://www.moi.gov.tw/' },
   low_use_homes: { unit: '宅', periods: hs, values: { 台北市: { low: hs.map((_, i) => i === 3 ? null : 62000 - i * 300), all: hs.map(() => 900000) }, 新北市: { low: hs.map((_, i) => 130000 - i * 1000), all: hs.map(() => 1700000) } }, source_url: 'https://www.moi.gov.tw/' } } } });
 assert.equal(await p.evaluate(() => /供給量/.test(document.querySelector('nav').textContent)), false);
+// Building age (synthetic): Taipei cannot tell undated buildings apart; a district with many undated ones is marked.
+const ageBand = (n, undated) => ({ lt10: [10 * n], y10: [10 * n], y20: [20 * n], y30: [30 * n], y40: [20 * n], y50: [10 * n], ...(undated == null ? {} : { undated: [undated] }) });
+const ageRoute = r => r.fulfill({ json: { complete: true, cities: { '新北市': { periods: ['2026-12'], values: { '板橋區': ageBand(3, 100), '林口區': { ...ageBand(1, 0), y30: [0], lt10: [40] } } }, '台北市': { periods: ['2026-12'], values: { '大安區': { ...ageBand(1), y20: [0], y50: [30] } } } } } });
+for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 }]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/ages', ageRoute); await p.goto(S + '#ages'); await p.waitForSelector('#agemap path[data-a]');
+  assert.match(await text(p, '#why'), /新北市 52\.5%，台北市 80\.0%/); await fits(p);
+  const list = () => p.$$eval('#agelist .r[data-a]', l => l.map(e => e.textContent));
+  assert.deepEqual(await list(), ['大安區80.0%100', '板橋區60.0%＊300', '林口區30.0%100']);
+  await p.click('#agefrom [data-k="50"]'); assert.match(await text(p, '#page'), /這個門檻的比例會偏高/);
+  await p.click('#agecity [data-k="0"]'); assert.equal((await list()).length, 2); assert.equal(await p.$$eval('#agemap path[data-a]', l => l.length), 2);
+  const [csv] = await Promise.all([p.waitForEvent('download'), p.click('#agecsv')]); assert.equal(csv.suggestedFilename(), 'building-age-202612.csv');
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /屋齡結構/); await fits(p);
+}
 for (const [name, viewport] of [['supply-wide', { width: 1280, height: 900 }], ['supply-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/supply', supplyRoute); await p.goto(S + '#supply'); await p.waitForFunction(() => document.querySelector('svg.sup path, svg.sup rect'));

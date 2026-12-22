@@ -20,11 +20,13 @@ export const LAND_SEGMENTS = ['value', 'price']; // 公告土地現值、公告�
 // 住宅價格指數的分類。新北八個次分區各含一到三個行政區，不是 29 區；北大特區是臺北大學特定區。
 export const NTPC_INDEX_SEGMENTS = ['全市','大樓','公寓','板橋土城','中和永和','三重蘆洲','新莊','新店','樹林三峽鶯歌','汐止','淡水'];
 export const NTPC_INDEX_QUARTER_SEGMENTS = ['新成屋','北大特區','淡海新市鎮','林口新市鎮','副都心及頭前重劃區','板南線(板橋段)','板南線(土城段)','中和永和線','三重新莊線','三重蘆洲線','新店線','淡水線','環狀線'];
+// 屋齡（年）：不到 10、10～19、20～29、30～39、40～49、50 以上。
+export const AGE_BANDS = ['lt10','y10','y20','y30','y40','y50'];
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
   'ntpc-land': { org: '新北市地政局', title: '買賣移轉棟數', cadence: 'monthly', host: 'i.land.ntpc.gov.tw', also: ['data.ntpc.gov.tw'] },
-  'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei', also: ['data.taipei'] },
+  'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei', also: ['data.taipei', 'maps.land.gov.taipei'] },
   'jcic-cbc': { org: '聯徵中心', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.jcic.org.tw', also: ['www.cbc.gov.tw'] },
   'cbc-loan': { org: '中央銀行', title: '五大銀行新承做購屋貸款、房貸與建築貸款餘額', cadence: 'monthly', host: 'www.cbc.gov.tw' },
   'moi-afford': { org: '內政部地政司', title: '房價負擔能力指標', cadence: 'quarterly', host: 'www.moi.gov.tw', also: ['www.land.moi.gov.tw', 'pip.moi.gov.tw'] },
@@ -65,6 +67,9 @@ export const METRICS = {
   // 公告土地現值總額 ÷ 土地面積。all 全部土地、urban 都市土地；台北全市都是都市土地，兩者相同，只存 urban。
   taipei_land_avg: { source: 'taipei-land', unit: '元/平方公尺', period: YEAR, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['urban'], integer: true, complete: true, min: 1 },
   ntpc_land_avg: { source: 'ntpc-land', unit: '元/平方公尺', period: YEAR, areas: [...NTPC_DISTRICTS, '新北市'], segments: ['all', 'urban'], integer: true, min: 1 },
+  // 已登記建物（含店面、辦公等非住宅）依屋齡分組，每月一期快照。新北 undated 為沒有完工日期；台北的來源把這類建物併入 50 年以上，分不出來。
+  ntpc_building_age: { source: 'ntpc-land', unit: '棟', period: MONTH, areas: NTPC_DISTRICTS, segments: [...AGE_BANDS, 'undated'], integer: true, complete: true, total: true, min: 0 },
+  taipei_building_age: { source: 'taipei-land', unit: '棟', period: MONTH, areas: TAIPEI_DISTRICTS, segments: AGE_BANDS, integer: true, complete: true, total: true, min: 0 },
   housing_price_index: { source: 'taipei-land', unit: '點', period: MONTH, areas: ['台北市'], segments: ['全市','大樓','公寓','小宅'], complete: true, min: 1, max: 1000 },
   // 官方住宅價格指數，兩市各自編製、基期不同，數值不能直接相比：台北 107 年＝100，新北 114 年＝100。台北各區只有季資料。
   taipei_district_price_index: { source: 'taipei-land', unit: '點', period: QUARTER, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['all'], complete: true, min: 1, max: 1000 },
