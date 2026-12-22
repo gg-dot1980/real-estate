@@ -22,10 +22,9 @@ function loanWhy() {
 function loanChart(k) {
   const [m, name, u, dp] = LOAN.charts[k], d = M[m]; if (!d) return '';
   const as = loanAreas(d), i = d.periods.length - 1;
-  return `<div><h3 style="margin-top:16px">${name}　<span class="mute">${ym(d.periods[i])}${isGuess(d, d.periods[i]) ? '，推算' : ''}</span></h3>` + table(['地區', '最新', '比一年前'], as.map(a => { const [t, c] = gapTo(d, a, step(d), u, dp), x = loanVal(d, a, i); return [`<i class="sw" style="background:${LOAN.lines[a]}"></i>${a}`, x == null ? '—' : x.toFixed(dp) + (u === '%' ? '%' : ' ' + u), `<span class="${c}">${t}</span>`]; }))
+  return `<div><h3 style="margin-top:16px">${name}　<span class="mute">${ym(d.periods[i])}</span></h3>` + table(['地區', '最新', '比一年前'], as.map(a => { const [t, c] = gapTo(d, a, step(d), u, dp), x = loanVal(d, a, i); return [`<i class="sw" style="background:${LOAN.lines[a]}"></i>${a}`, x == null ? '—' : x.toFixed(dp) + (u === '%' ? '%' : ' ' + u), `<span class="${c}">${t}</span>`]; }))
     + (i ? `<svg class="sup" data-m="${k}" role="img" aria-label="${name}走勢，${ym(d.periods[0])}到 ${ym(d.periods[i])}"></svg>` : '') + '</div>';
 }
-const isGuess = (d, p) => !!d.proxy?.includes(p);
 const loanSource = (d, org) => `<a target="_blank" rel="noopener" href="${d.source_url}">${org} ↗</a>　到 ${ym(d.periods.at(-1))}`;
 // 某季全市新承做房貸利率：有歷史數列時用同一季，否則只有快照那一季。
 const cityLoanRate = (city, p) => { const d = M?.new_mortgage_rate; return d ? loanVal(d, city, d.periods.indexOf(p)) : p === data.periods.loans ? data.loans.find(l => l[0] === city)?.[2] ?? null : null; };
@@ -33,7 +32,7 @@ function loanPage() {
   const b = M.housing_loan_burden, p = M.housing_price_income, l = M.new_mortgage_ltv, r = M.new_mortgage_rate, h = M.house_loan_rate;
   let out = `<div class="bar" style="padding-top:24px"><p class="mute">這些統計只到縣市或全國，沒有行政區數字。</p><div class="seg" id="lrange" role="group" aria-label="期間"></div></div>`;
   if (b || p) out += group('房價負擔能力', `<p>房貸負擔率是中位數所得家庭買中位數價格的房子時，每月房貸占可支配所得的比率，以貸款 7 成、20 年本息均攤計算。內政部的分級：30% 以下可合理負擔，50% 以上負擔能力過低。房價所得比是房價等於幾年的可支配所得。</p><div class="cols">${loanChart('burden')}${loanChart('pir')}</div>`
-    + `<small>${b ? loanSource(b, '內政部地政司') : ''}</small><p>更新的季別要從內政部網站人工下載，所以會比其他資料晚。</p>${p?.proxy ? `<p>房價所得比 ${p.proxy.map(ym).join('、')}是本站推算（虛線）：官方新聞稿沒有列出，由前後期的官方值與變動值反推。</p>` : ''}`);
+    + `<small>${b ? loanSource(b, '內政部地政司') : ''}</small><p>更新的季別要從內政部網站人工下載，所以會比其他資料晚。</p>`);
   if (l || r) out += group('新承做房貸', `<p>當季新辦房貸的平均，未分第二戶。成數以鑑估值加權。</p><div class="cols">${loanChart('ltv')}${loanChart('rate')}</div><small>${loanSource(l || r, '聯徵中心')}</small>`);
   if (h) {
     const v = h.values['全國'].all.slice(loanFrom(h)), P = h.periods.slice(loanFrom(h)), hi = Math.max(...nums(v)), lo = Math.min(...nums(v));
@@ -44,7 +43,7 @@ function loanPage() {
 const loanFrom = d => LOAN.years ? Math.max(0, d.periods.length - LOAN.years * step(d)) : 0;
 function loanQuality() {
   const n = { housing_loan_burden: '房貸負擔率', housing_price_income: '房價所得比', new_mortgage_ltv: '新承做房貸核貸成數', new_mortgage_rate: '新承做房貸利率', house_loan_rate: '五大銀行購屋貸款利率' };
-  return group('房貸與負擔能力', table(['指標', '期間', '缺期'], Object.keys(n).filter(k => M[k]).map(k => { const d = M[k], miss = d.periods.filter((_, i) => loanAreas(d).some(a => loanVal(d, a, i) == null)); return [n[k], ym(d.periods[0]) + '到 ' + ym(d.periods.at(-1)), miss.map(ym).join('、') || '無']; })) + '<p>來源沒有公布的期別留空，不推估。2022 年以前的內政部負擔能力附表多是圖片，數字由人工轉錄。所有季別都用表上的季變動與年變動核對。</p>');
+  return group('房貸與負擔能力', table(['指標', '期間', '缺期'], Object.keys(n).filter(k => M[k]).map(k => { const d = M[k], miss = d.periods.filter((_, i) => loanAreas(d).some(a => loanVal(d, a, i) == null)); return [n[k], ym(d.periods[0]) + '到 ' + ym(d.periods.at(-1)), miss.map(ym).join('、') || '無']; })) + '<p>來源沒有公布的期別留空，不推估。2022 年第 3 季以前的內政部負擔能力附表多是圖片，數字由人工轉錄。所有季別都用表上的季變動與年變動核對。</p>');
 }
 // 每張圖各自縮放，不從零開始，因為只比較走勢；兩市與全國在同一張圖上，刻度相同。
 function loanDraw() {
@@ -57,28 +56,18 @@ function loanDraw() {
     let g = ''; for (let q = y0; q <= y1 + st / 1e3; q += st) g += `<line x1="${lf}" x2="${W}" y1="${y(q)}" y2="${y(q)}" stroke="var(--line)"/><text x="${lf - 6}" y="${y(q) + 4}" text-anchor="end">${f(+q.toFixed(4))}</text>`;
     const marks = P.map((p, i) => [p, i]).filter(([p]) => p.endsWith(isQ(p) ? 'Q1' : '-01')), skip = Math.ceil(marks.length * 44 / (W - lf));
     marks.forEach(([p, i], j) => { if (j % skip === 0 && x(i) < W - 30) g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${p.slice(0, 4)}</text>`; });
-    V.forEach((v, k) => { let pen = 'M', path = ''; v.forEach((a, i) => { if (a == null) { pen = 'M'; return; } path += `${pen}${x(i).toFixed(1)} ${y(a).toFixed(1)}`; pen = 'L'; if (v[i - 1] == null && v[i + 1] == null) g += `<circle cx="${x(i)}" cy="${y(a)}" r="3" fill="${LOAN.lines[as[k]]}"/>`; }); const line = (q, dash) => q && `<path d="${q}" fill="none" stroke="${LOAN.lines[as[k]]}" stroke-width="2" stroke-linejoin="round"${dash ? ' stroke-dasharray="5 4"' : ''}/>`;
-      if (!d.proxy) { g += line(path); return; }
-      // 兩端任一點是推算值，這一段就畫虛線；連續同樣式的線段併成一條。
-      const pt = i => `${x(i).toFixed(1)} ${y(v[i]).toFixed(1)}`; let run = '', was = null;
-      for (let i = 1; i < n; i++) {
-        if (v[i] == null || v[i - 1] == null) { g += line(run, was); run = ''; was = null; continue; }
-        const dash = isGuess(d, P[i]) || isGuess(d, P[i - 1]);
-        if (dash !== was) { g += line(run, was); run = 'M' + pt(i - 1); was = dash; }
-        run += 'L' + pt(i);
-      }
-      g += line(run, was); });
+    V.forEach((v, k) => { let pen = 'M', path = ''; v.forEach((a, i) => { if (a == null) { pen = 'M'; return; } path += `${pen}${x(i).toFixed(1)} ${y(a).toFixed(1)}`; pen = 'L'; if (v[i - 1] == null && v[i + 1] == null) g += `<circle cx="${x(i)}" cy="${y(a)}" r="3" fill="${LOAN.lines[as[k]]}"/>`; }); g += `<path d="${path}" fill="none" stroke="${LOAN.lines[as[k]]}" stroke-width="2" stroke-linejoin="round"/>`; });
     s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.innerHTML = g + `<line class="x" y1="${up}" y2="${H - dn}" stroke="var(--mute)" visibility="hidden"/>`;
     s.onpointermove = ev => {
       const i = Math.max(0, Math.min(n - 1, Math.round((ev.clientX - s.getBoundingClientRect().left - lf) / (W - lf - rt) * (n - 1)))), l = s.querySelector('.x');
       l.setAttribute('x1', x(i)); l.setAttribute('x2', x(i)); l.setAttribute('visibility', 'visible');
-      tip(ev, `<b>${ym(P[i])}</b>${isGuess(d, P[i]) ? ' 推算' : ''}<br>` + as.map((a, k) => `${a} ${V[k][i] == null ? '缺資料' : V[k][i].toFixed(dp) + (u === '%' ? '%' : ' ' + u)}`).join('<br>'));
+      tip(ev, `<b>${ym(P[i])}</b><br>` + as.map((a, k) => `${a} ${V[k][i] == null ? '缺資料' : V[k][i].toFixed(dp) + (u === '%' ? '%' : ' ' + u)}`).join('<br>'));
     };
     s.onpointerleave = () => { tip(); s.querySelector('.x').setAttribute('visibility', 'hidden'); };
   });
   $('loancsv').onclick = () => {
-    const rows = Object.values(LOAN.charts).filter(([m]) => M[m]).flatMap(([m, name, u]) => M[m].periods.flatMap((p, i) => loanAreas(M[m]).map(a => [p, a, name, loanVal(M[m], a, i) ?? '', u, isGuess(M[m], p) ? '本站推算' : '官方公布'])));
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + [['期別', '地區', '指標', '數值', '單位', '性質'], ...rows].map(r => r.join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const rows = Object.values(LOAN.charts).filter(([m]) => M[m]).flatMap(([m, name, u]) => M[m].periods.flatMap((p, i) => loanAreas(M[m]).map(a => [p, a, name, loanVal(M[m], a, i) ?? '', u])));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + [['期別', '地區', '指標', '數值', '單位'], ...rows].map(r => r.join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     a.download = 'mortgage-affordability.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 }

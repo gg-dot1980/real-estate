@@ -27,7 +27,7 @@ export function buildLoanRateBatches(parsed, { from, fetched_at }) {
 }
 
 // ---------- 房價負擔能力（內政部地政司） ----------
-// 2021Q2～2022Q4 取自新聞稿，附表多為圖片，由人工轉錄。2023Q1 起取自「房價負擔能力指標統計成果」PDF（文字檔），由人從不動產資訊平台下載，
+// 2021Q2～2022Q3 取自新聞稿，附表多為圖片，由人工轉錄。2022Q4 起取自「房價負擔能力指標統計成果」PDF（文字檔），由人從不動產資訊平台下載，
 // 因為該平台拒絕自動程式。每格附來源表列的季變動與年變動，checkAfford 逐格核對。新的一季加在最後一列即可。
 // [負擔率, 季變動, 年變動, 房價所得比, 季變動, 年變動]
 const PRESS = s => s.startsWith?.('https:') ? s : `https://www.moi.gov.tw/News_Content.aspx?n=4&s=${s}`;
@@ -39,7 +39,7 @@ export const AFFORD = [
   ['2022Q1', 263424, { 全國: [38.35, 0.52, 1.81, 9.58, 0.12, 0.45], 新北市: [51.45, 1.43, 2.44, 12.85, 0.33, 0.60], 台北市: [64.91, -0.18, 2.74, 16.22, -0.07, 0.68] }],
   ['2022Q2', 266122, { 全國: [39.62, 1.27, 3.35, 9.69, 0.11, 0.62], 新北市: [52.41, 0.96, 3.93, 12.82, -0.04, 0.69], 台北市: [66.12, 1.21, 3.01, 16.17, -0.05, 0.38] }],
   ['2022Q3', 275117, { 全國: [40.55, 0.93, 3.65, 9.80, 0.11, 0.56], 新北市: [53.66, 1.25, 5.20, 12.96, 0.14, 0.83], 台北市: [67.07, 0.95, 3.72, 16.20, 0.03, 0.34] }],
-  ['2022Q4', 278743, { 全國: [40.25, -0.30, 2.42], 新北市: [53.10, -0.56, 3.08], 台北市: [66.06, -1.01, 0.97] }],
+  ['2022Q4', PLATFORM, { 全國: [40.25, -0.30, 2.42, 9.61, -0.19, 0.15], 新北市: [53.10, -0.56, 3.08, 12.68, -0.28, 0.16], 台北市: [66.06, -1.01, 0.97, 15.77, -0.43, -0.52] }],
   ['2023Q1', PLATFORM, { 全國: [41.19, 0.94, 2.84, 9.72, 0.11, 0.14], 新北市: [54.13, 1.03, 2.68, 12.77, 0.09, -0.08], 台北市: [64.50, -1.56, -0.41, 15.22, -0.55, -1.00] }],
   ['2023Q2', PLATFORM, { 全國: [42.09, 0.90, 2.47, 9.82, 0.10, 0.13], 新北市: [55.41, 1.28, 3.00, 12.93, 0.16, 0.11], 台北市: [66.54, 2.04, 0.42, 15.52, 0.30, -0.65] }],
   ['2023Q3', PLATFORM, { 全國: [42.25, 0.16, 1.70, 9.86, 0.04, 0.06], 新北市: [55.35, -0.06, 1.69, 12.92, -0.01, -0.04], 台北市: [67.13, 0.59, 0.06, 15.67, 0.15, -0.53] }],
@@ -66,22 +66,8 @@ export function checkAfford(table = AFFORD) {
 }
 export function buildAffordBatches({ from = '0', fetched_at }, table = AFFORD) {
   return checkAfford(table).filter(([p]) => p >= from).flatMap(([period, s, v]) => [['housing_loan_burden', 0, '房貸負擔率'], ['housing_price_income', 3, '房價所得比']]
-    .filter(([, o]) => Object.values(v)[0][o] != null).map(([metric, o, name]) => finalize({ metric, source_id: 'moi-afford', period, source_url: PRESS(s), quality: 'official', fetched_at, expect: { areas: 3 },
+    .map(([metric, o, name]) => finalize({ metric, source_id: 'moi-afford', period, source_url: PRESS(s), quality: 'official', fetched_at, expect: { areas: 3 },
       raw_summary: typeof s === 'string' ? `內政部地政司房價負擔能力統計 PDF，「${name}」` : `內政部地政司新聞稿附表「${name}」，由人工轉錄並以表列季變動、年變動核對`, rows: Object.entries(v).map(([area, r]) => ({ area, value: r[o] })) })));
-}
-
-// 2022Q4 的新聞稿只有房貸負擔率。房價所得比由下一季減季變動、次年同季減年變動反推，兩個結果必須一致。標為 proxy，與官方值分開。
-export function buildDerivedRatioBatches({ from = '0', fetched_at }, table = AFFORD) {
-  return checkAfford(table).flatMap(([period, s, v], i) => {
-    if (period < from || Object.values(v)[0][3] != null) return [];
-    const rows = Object.keys(v).map(area => {
-      const next = table[i + 1]?.[2][area], year = table[i + 4]?.[2][area]; need(next?.[3] != null && year?.[3] != null, 'afford: cannot derive ' + period);
-      const value = +(next[3] - next[4]).toFixed(2); need(same(value, year[3] - year[5]), `afford: ${period} ${area} derived values disagree`);
-      return { area, value };
-    });
-    return [finalize({ metric: 'housing_price_income', source_id: 'moi-afford', period, source_url: PRESS(s), quality: 'proxy', fetched_at, expect: { areas: 3 },
-      raw_summary: '本站推算：由下一季與次年同季的官方房價所得比及其變動值反推，非該季公布值', rows })];
-  });
 }
 
 // ---------- 聯徵中心 表四 房貸統計分析表-縣市別（流量），ODS，2009Q1 起 ----------

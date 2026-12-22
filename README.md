@@ -68,11 +68,10 @@ CG 更新及驗收正式網站，同一排程每天 08:00、20:00 發布及驗�
 
 ## 房貸與負擔能力（v0.7，RE-012）
 
-- 只有兩市與全國的數字，不拆行政區。頁面為「房貸與資金」；沒有批次時維持原本的 2026 Q2 快照表格。GET /api/v1/mortgage 回傳全部期間，缺期為 null，本站推算的期別列在 proxy。
+- 只有兩市與全國的數字，不拆行政區。頁面為「房貸與資金」；沒有批次時維持原本的 2026 Q2 快照表格。GET /api/v1/mortgage 回傳全部期間，缺期為 null。
 - 新承做房貸（來源 jcic-cbc，季，2009Q1 起）：聯徵中心「表四 房貸統計分析表-縣市別（流量）」ODS，指標 new_mortgage_ltv（核貸成數，以鑑估值加權）與 new_mortgage_rate（平均利率），附樣本數。下載連結每次從說明頁尋找。原本的 2026Q2 快照取自央行轉載的同一張表，數字相同。約季後第 3 個月上旬更新，預設重算最近 8 季。
 - 五大銀行購屋貸款利率（來源 cbc-loan，指標 house_loan_rate，月，全國，1997-01 起）：央行開放資料 EH45M01.csv，預設重算最近 12 個月。
-- 房價負擔能力（來源 moi-afford，季，2021Q2～2026Q2）：housing_loan_burden 房貸負擔率、housing_price_income 房價所得比。2022Q4 以前取自內政部新聞稿（附表多為圖片，人工轉錄），2023Q1 起取自地政司的統計成果 PDF。數字在 tools/mortgage.mjs 的 AFFORD，checkAfford 以表列季變動、年變動逐格核對。只在 --since 時匯入。
-- 房價所得比只有 2022Q4 沒有官方值，由下一季與次年同季的官方值及變動值反推，兩個結果一致，quality 記 proxy，頁面以虛線標示。
+- 房價負擔能力（來源 moi-afford，季，2021Q2～2026Q2）：housing_loan_burden 房貸負擔率、housing_price_income 房價所得比。2022Q3 以前取自內政部新聞稿（附表多為圖片，人工轉錄），2022Q4 起取自地政司的統計成果 PDF，全部是官方值。數字在 tools/mortgage.mjs 的 AFFORD，checkAfford 以表列季變動、年變動逐格核對。只在 --since 時匯入。
 - 不動產資訊平台（pip.moi.gov.tw）與地政司網站拒絕自動程式，不繞過。新的一季須由人下載 PDF 後交給 DEV，加進 AFFORD。
 - 擷取：--source jcic、--source loan、--source afford。首次回補：jcic 用 --since 2009-01，loan 用 --since 1997-01，afford 用 --since 2021-04。需連線 www.jcic.org.tw、www.cbc.gov.tw。站台 status 列出 house_loan_rate 後抓取程式才會送。
 - 總覽「毛投報率減房貸利率」改用同一季的新承做房貸利率，歷史各季都能比。

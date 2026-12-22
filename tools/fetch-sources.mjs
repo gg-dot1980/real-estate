@@ -21,7 +21,7 @@ import { NTPC_PDFS, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parse
 import { LVR_LIST, LVR_SEASON, LVR_HISTORY, LVR_CURRENT, LVR_FILES, parseLvrRange, parseLvrHistory, parseLvrCsv, assertContiguous, seasonsBetween, lastLvrPeriod, buildLvrBatches,
   LVR_RENT_FILES, RENT_FIRST, parseRentRange, parseRentCsv, quarterOf, lastFullQuarter, nextQuarter, buildRentBatches } from './lvr.mjs';
 import { PERMIT_KINDS, PERMIT_URL, parsePermitCsv, buildPermitBatches, BULLETIN_LIST, BULLETIN_ARCHIVE, parseBulletinList, findBulletinPdf, parseUnsoldText, buildUnsoldBatches } from './supply.mjs';
-import { LOAN_RATE_URL, LOAN_RATE_FIRST, parseLoanRateCsv, buildLoanRateBatches, buildAffordBatches, buildDerivedRatioBatches, JCIC_PAGE, JCIC_FIRST, findJcicTable, parseJcicOds, buildJcicBatches } from './mortgage.mjs';
+import { LOAN_RATE_URL, LOAN_RATE_FIRST, parseLoanRateCsv, buildLoanRateBatches, buildAffordBatches, JCIC_PAGE, JCIC_FIRST, findJcicTable, parseJcicOds, buildJcicBatches } from './mortgage.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
 const TPE_OFFSET = 8 * 3600e3;
@@ -344,8 +344,7 @@ async function jcicPass({ fetchImpl, unzip, since, now, enabled, actual }) {
 function affordPass({ since, now, enabled }) {
   const out = { batches: [], releases: [], checks: [], notes: [] };
   if (!enabled || !since) { out.notes.push(enabled ? '房價負擔能力只在 --since 回補時匯入，略過' : '站台尚未提供 housing_loan_burden 指標，房價負擔能力略過'); return out; }
-  const opt = { from: quarterOf(since), fetched_at: isoZ(now) };
-  out.batches.push(...buildAffordBatches(opt), ...buildDerivedRatioBatches(opt));
+  out.batches.push(...buildAffordBatches({ from: quarterOf(since), fetched_at: isoZ(now) }));
   out.notes.push(`房價負擔能力 ${out.batches.length} 批`);
   return out;
 }
