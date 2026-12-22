@@ -372,6 +372,8 @@ function draw() {
 function render() {
   const h = location.hash.slice(1), pages = PAGES.filter(p => (p[0] !== 'index' || N) && (p[0] !== 'supply' || U) && (p[0] !== 'causes' || T) && (p[0] !== 'people' || FOLKS) && (p[0] !== 'land' || G)), page = pages.some(p => p[0] === h) ? h : 'overview', over = page === 'overview';
   document.querySelector('nav').innerHTML = pages.map(([k, t]) => `<button ${k === page ? 'aria-current="page"' : ''} onclick="location.hash='${k}'">${t}</button>`).join('');
+  // 手機上分頁比螢幕寬，把目前這一頁捲進畫面。
+  const nav = document.querySelector('nav'), tab = nav.querySelector('[aria-current]'); nav.scrollLeft = tab.offsetLeft - nav.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2;
   if (data.version) $('ver').textContent = 'v' + data.version.replace(/\.0$/, '');
   document.querySelector('.stamp').textContent = (data.origin === 'd1' ? 'D1 已驗證　' : '資料快照　') + data.date + (data.origin === 'd1' ? '' : '　·　' + origin);
   $('overview').hidden = $('ctl').hidden = !over; $('page').hidden = over;

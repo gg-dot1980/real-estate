@@ -2,7 +2,7 @@
 // 公告地價頁：公告土地現值（每年）與公告地價（重新規定地價的年份）的調幅，以及各區平均公告土地現值。資料取自 /api/v1/land。
 // 共用 app.js 的 f、cl、tip、group、table、seg、CITY，與 transfers.js 的 moveSave。
 let G = null; // 沒有資料時不出現這一頁
-const LAND = { city: 0, year: null, cities: ['台北市', '新北市'], color: { 台北市: 'var(--k0)', 新北市: 'var(--k1)' }, change: { 台北市: 'taipei_land_change', 新北市: 'ntpc_land_change' }, avg: { 台北市: 'taipei_land_avg', 新北市: 'ntpc_land_avg' }, from: '2011', span: 5,
+const LAND = { city: 0, year: null, cities: ['台北市', '新北市'], color: { 台北市: 'var(--k1)', 新北市: 'var(--k0)' }, change: { 台北市: 'taipei_land_change', 新北市: 'ntpc_land_change' }, avg: { 台北市: 'taipei_land_avg', 新北市: 'ntpc_land_avg' }, from: '2011', span: 5,
   links: { 台北市: [['臺北市地政局：調幅', 'https://land.gov.taipei/cp.aspx?n=D797FC5DB1EBDC0E'], ['總額與面積', 'https://data.gov.tw/dataset/132976']], 新北市: [['新北市地政局：調幅', 'https://data.gov.tw/dataset/124333'], ['總額與面積', 'https://i.land.ntpc.gov.tw/landsar/landsta/']] } };
 const landAt = (m, a, s, y) => { const d = G[m], i = d ? d.periods.indexOf(y) : -1; return i < 0 ? null : d.values[a]?.[s]?.[i] ?? null; };
 const landPc = (v, dp = 2) => v == null ? '—' : `<span class="${cl(v)}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(dp)}%</span>`;

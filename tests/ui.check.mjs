@@ -227,6 +227,18 @@ for (const [name, viewport] of [['people-wide', { width: 1280, height: 900 }], [
   for (const [id, re] of [['fcsv', /新北市,板橋區/], ['earncsv', /2025,1440000,1680000,100/], ['earntab', /台北市,大安區,550,10\.0,20\.0,10\.0/], ['ftrend', /2026-11,/], ['ftab', /台北市,/]]) { const [d] = await Promise.all([p.waitForEvent('download'), p.click('#' + id)]); assert.match(readFileSync(await d.path(), 'utf8'), re); }
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /雙北 41 區戶數與年齡別人口/); assert.match(await text(p, '#page'), /41 區每個申報戶所得/); await fits(p);
 }
+// Pages together: the current tab is on screen on a phone, and each city keeps its colour from page to page.
+p = await browser.newPage({ viewport: { width: 360, height: 800 } }); p.on('pageerror', e => errors.push(e.message));
+for (const [k, r] of [['transfers', moveRoute], ['land', landRoute], ['index', indexRoute], ['people', folkRoute], ['income', earnRoute]]) await p.route('**/api/v1/' + k, r);
+await p.goto(S + '#index'); await p.waitForFunction(() => document.querySelector('svg.sup path'));
+assert.equal(await p.$$eval('nav button', l => l.map(e => e.textContent).filter(t => t !== '供給量').join()), '市場總覽,價格指數,繼承與法拍,人口與所得,公告地價,房貸與資金,資料查核');
+const cityKeys = () => p.$$eval('.key span', l => Object.fromEntries(l.filter(e => /^(台北市|新北市)$/.test(e.textContent)).map(e => [e.textContent, getComputedStyle(e.querySelector('i')).backgroundColor])));
+const indexKeys = await cityKeys(); assert.equal(Object.keys(indexKeys).length, 2);
+for (const h of ['index', 'causes', 'people', 'land', 'credit', 'quality', 'overview']) {
+  await p.evaluate(h => { location.hash = h; }, h); await p.waitForTimeout(100); await fits(p);
+  assert.equal(await p.evaluate(() => { const r = document.querySelector('nav [aria-current]').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), true, h);
+  if (h === 'land') assert.deepEqual(await cityKeys(), indexKeys);
+}
 // Rents (synthetic API response): quarters; the yield lags the rent by one quarter; one district below the floor.
 const quarters = ['2025Q2', '2025Q3', '2025Q4', '2026Q1', '2026Q2', '2026Q3'];
 const rentCell = (r, n = 20) => ({ r: quarters.map((_, i) => i > 3 ? r * 1.1 : r), rn: quarters.map(() => n), t: quarters.map(() => 25000), tn: quarters.map(() => n), y: quarters.map((_, i) => i > 4 || n < 10 ? null : i === 4 ? 2.4 : 2.3), yn: quarters.map((_, i) => i > 4 || n < 10 ? null : n), p: quarters.map((_, i) => i > 4 ? null : 50), market: quarters.map(() => n), social: quarters.map(() => 60), sublet: quarters.map(() => 5) });
