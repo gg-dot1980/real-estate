@@ -6,6 +6,7 @@ import { generateKeyPairSync, createPublicKey } from 'node:crypto';
 import { openD1, migrate } from './d1-shim.mjs';
 import worker from '../src/worker.js';
 import { signHeaders } from '../src/auth.js';
+import { TAIPEI_DISTRICTS } from '../src/registry.js';
 import { signer, loadPrivateKey } from '../tools/dev-client.mjs';
 
 const HOST = 'housing.test', BASE = 'https://' + HOST;
@@ -236,4 +237,35 @@ test('client loads an unencrypted OpenSSH Ed25519 private key', async () => {
   assert.deepEqual(Buffer.from(key.publicRaw), Buffer.from(pub));
   const { call } = setup({ RE_DEV_PUBLIC_KEY: 'ssh-ed25519 ' + pubBlob.toString('base64') + ' slime-dev' });
   assert.equal((await call('GET', '/api/v1/dev/whoami', { key })).status, 200);
+});
+
+test('series lists every month in the window, keeps gaps null and uses the latest verified revision', async () => {
+  const { call } = await seeded();
+  const add = async (id, period, value) => {
+    const b = nov(); Object.assign(b, { batch_id: id, period, fetched_at: '2026-12-22' }); b.rows.find(r => r.area === '板橋區').value = value;
+    b.expect.total = b.rows.reduce((s, r) => s + r.value, 0);
+    assert.equal((await call('POST', '/api/v1/dev/batches', { body: b })).body.status, 'verified');
+  };
+  await add('ntpc-2026-07', '2026-07', 500); await add('ntpc-2026-07-r2', '2026-07', 510); await add('ntpc-2021-11', '2021-11', 700);
+  const bad = nov(); Object.assign(bad, { batch_id: 'ntpc-2026-07-bad', period: '2026-07' }); bad.rows[0].value = 9999;
+  assert.equal((await call('POST', '/api/v1/dev/batches', { body: bad })).body.status, 'rejected');
+  const r = await call('GET', '/api/v1/series', { key: null }), nt = r.body.series.building_transfers;
+  assert.equal(r.status, 200); assert.equal(r.body.complete, true);
+  assert.deepEqual(nt.periods, ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11']); // 2021-11 is outside the 60-month window
+  assert.equal(Object.keys(nt.values).length, 29);
+  assert.deepEqual(nt.values['板橋區'], [510, null, null, 430, 636]);
+  assert.deepEqual(r.body.series.housing_price_index.values['全市'], [131.67, 130.17]);
+  assert.equal(r.body.series.taipei_building_transfers, undefined);
+  for (const [period, value] of [['2021', 100], ['2023', 120]]) {
+    const rows = TAIPEI_DISTRICTS.map(area => ({ area, value }));
+    const y = await call('POST', '/api/v1/dev/batches', { body: { batch_id: 'tp-year-' + period, metric: 'taipei_building_transfers', source_id: 'taipei-land', period, source_url: 'https://land.gov.taipei/x', fetched_at: '2026-12-22', rows, expect: { total: value * 12 } } });
+    assert.equal(y.body.status, 'verified');
+  }
+  const year = (await call('GET', '/api/v1/series', { key: null })).body.series.taipei_building_transfers;
+  assert.deepEqual([year.periods, year.values['大安區']], [['2021', '2022', '2023'], [100, null, 120]]);
+  await add('ntpc-2021-12', '2021-12', 705);
+  const full = (await call('GET', '/api/v1/series', { key: null })).body.series.building_transfers;
+  assert.equal(full.periods.length, 60); assert.equal(full.values['板橋區'][0], 705);
+  assert.equal((await call('POST', '/api/v1/series', { key: null, body: {} })).status, 405);
+  assert.equal((await setup().call('GET', '/api/v1/series', { key: null })).body.complete, false);
 });

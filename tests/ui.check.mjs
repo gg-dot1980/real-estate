@@ -3,6 +3,7 @@
 //   python3 -m http.server 8788 --directory dist                    (static only: API missing)
 // Run: node tests/ui.check.mjs [screenshot dir]
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
@@ -17,36 +18,58 @@ async function page(url, viewport) {
   return p;
 }
 const text = (p, s) => p.$eval(s, e => e.textContent);
-// Server version: data from D1.
-let p = await page('http://localhost:8787/', { width: 1280, height: 900 });
+const fits = async p => assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+const shot = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png`, fullPage: true });
+const S = 'http://localhost:8787/';
+// Server version: data from D1 (seeded batches: two months, so no year-on-year yet).
+let p = await page(S, { width: 1280, height: 900 });
 assert.match(await text(p, '.stamp'), /D1 已驗證/);
-assert.match(await text(p, 'main'), /3,800棟/);
-assert.match(await text(p, '.muted'), /2026 年 11 月/);
-if (shots) await p.screenshot({ path: shots + '/d1-overview.png', fullPage: true });
-await p.click('.tabs button:nth-child(2)');
-assert.match(await text(p, '.muted'), /2026 年 9 月/);
-assert.match(await text(p, 'main'), /130\.17/); assert.match(await text(p, 'main'), /423件/); assert.match(await text(p, 'main'), /另有 10 區減少/);
-await p.evaluate(() => { location.hash = 'districts'; });
-await p.waitForSelector('#result table');
-assert.match(await text(p, 'thead'), /8 月9 月/);
-await p.click('.tabs button:nth-child(1)');
-await p.fill('input[type=search]', '板橋'); await p.waitForTimeout(100);
-assert.equal(await p.$$eval('#result tbody tr', r => r.length), 1);
+assert.match(await text(p, '#h1'), /新北市 2026 年 11 月買賣移轉 3,800 棟/);
+assert.match(await text(p, '#side'), /比上月−12\.6%/);
+await p.click('#prev'); assert.match(await text(p, '#h1'), /10 月買賣移轉 4,347 棟/); await p.click('#next');
+await p.click('#map [data-a="板橋區"]'); assert.match(await text(p, '#h1'), /板橋區 2026 年 11 月買賣移轉 636 棟/);
+await p.click('#back');
+await p.fill('#find', '板橋'); assert.equal(await p.$$eval('#heat .r[data-a]', r => r.length), 1);
 const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#export')]);
-assert.equal(dl.suggestedFilename(), 'newtaipei-transfers-202611.csv');
+assert.equal(dl.suggestedFilename(), 'newtaipei-transfers-202610-202611.csv');
+assert.match(readFileSync(await dl.path(), 'utf8'), /板橋區,430,636/);
+await p.fill('#find', '');
+await p.click('#city [data-k="1"]');
+assert.match(await text(p, '#h1'), /台北市 2026 年 9 月交易 423 件/); assert.match(await text(p, '#tpx'), /130\.17/);
+assert.equal(await p.$('#mode [data-k="ann"]'), null);
+await p.click('#mode [data-k="amt"]'); assert.match(await text(p, '#h1'), /140\.13 億元/);
 await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100);
-assert.match(await text(p, 'main'), /加總一致/); assert.match(await text(p, 'main'), /D1 已驗證批次/);
+assert.match(await text(p, '#page'), /加總一致/); assert.match(await text(p, '#page'), /D1 已驗證批次/); assert.match(await text(p, '#page'), /期別與缺漏/);
 await p.evaluate(() => { location.hash = 'credit'; }); await p.waitForTimeout(100);
-assert.match(await text(p, 'main'), /2026 Q2/); assert.match(await text(p, 'main'), /69\.14%/);
-// Mobile.
-p = await page('http://localhost:8787/#districts', { width: 390, height: 844 });
-assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
-if (shots) await p.screenshot({ path: shots + '/d1-mobile.png', fullPage: true });
+assert.match(await text(p, '#page'), /2026 Q2/); assert.match(await text(p, '#page'), /69\.14%/);
+// Five-year series with a missing month and an annual Taipei metric (synthetic values, API response replaced).
+const months = Array.from({ length: 60 }, (_, i) => `${2021 + Math.floor((i + 11) / 12)}-${String((i + 11) % 12 + 1).padStart(2, '0')}`);
+const long = async route => {
+  const body = await (await route.fetch()).json(), nt = body.series.building_transfers;
+  nt.periods = months; for (const a in nt.values) nt.values[a] = months.map((m, i) => m === '2024-12' ? null : i === 59 ? 90 : 100);
+  body.series.taipei_building_transfers = { unit: '棟', periods: ['2023', '2024'], values: Object.fromEntries(['中正區', '大同區', '中山區', '松山區', '大安區', '萬華區', '信義區', '士林區', '北投區', '內湖區', '南港區', '文山區'].map(a => [a, [2000, 2500]])) };
+  await route.fulfill({ json: body });
+};
+for (const [name, viewport] of [['wide', { width: 1280, height: 900 }], ['phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/series', long); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
+  assert.match(await text(p, '#h1'), /2,610 棟，比去年同月少 10\.0%/); assert.match(await text(p, '#why'), /5 個 11 月裡最少/);
+  assert.match(await text(p, '#heath'), /五年熱度/); await fits(p);
+  await p.focus('#tl'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowRight');
+  assert.match(await text(p, '#h1'), /2024 年 12 月沒有資料/); assert.match(await text(p, '#side'), /期間有缺，不計算/);
+  await shot(p, name + '-gap');
+  await p.click('#city [data-k="1"]'); await p.click('#mode [data-k="ann"]');
+  assert.match(await text(p, '#h1'), /台北市 2024 年買賣移轉 30,000 棟，比前一年多 25\.0%/); await fits(p);
+  for (const h of ['credit', 'quality']) { await p.evaluate(x => { location.hash = x; }, h); await p.waitForTimeout(50); await fits(p); }
+}
+// Series endpoint failing alone: keep D1 snapshot, show its two periods.
+p = await browser.newPage(); p.on('pageerror', e => errors.push(e.message));
+await p.route('**/api/v1/series', r => r.fulfill({ status: 500, body: '' })); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
+assert.match(await text(p, '#h1'), /3,800 棟/);
 // Static only: API missing, keep bundled snapshot with original periods and say so.
 p = await page('http://localhost:8788/', { width: 1280, height: 900 });
 assert.match(await text(p, '.stamp'), /資料快照　2026-12-18　·　資料介面受阻/);
-assert.match(await text(p, '.muted'), /2026 年 11 月/);
-if (shots) await p.screenshot({ path: shots + '/fallback.png' });
+assert.match(await text(p, '#h1'), /2026 年 11 月/);
 await browser.close();
 assert.deepEqual(errors, []);
 console.log('UI checks passed');
