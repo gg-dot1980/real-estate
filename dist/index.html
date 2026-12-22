@@ -1,8 +1,8 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>雙北房市觀測站</title><link rel="stylesheet" href="style.css?v=0.4.0"></head>
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>雙北房市觀測站</title><link rel="stylesheet" href="style.css?v=0.5.0"></head>
 <body><header><div class="w top"><div class="brand"><svg viewBox="0 0 36 36" style="width:32px" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#5cc4c8"/><path fill="#103e49" d="M7 27V15l6-4v16zm8 0V9l6-4v22zm8 0V14l6 4v9z"/></svg>雙北房市觀測站</div><nav aria-label="頁面"></nav><div class="seg" id="city" role="group" aria-label="城市"></div></div></header>
 <div class="hero"><div class="w"><h1 id="h1"></h1><p class="why" id="why"></p></div></div>
 <div id="overview">
-<section class="time"><div class="w"><div class="bar"><h2 id="tlh"></h2><div class="step"><button id="prev" aria-label="前一期">‹</button><b id="now" aria-live="polite"></b><button id="next" aria-label="後一期">›</button></div></div>
+<section class="time"><div class="w"><div class="pick" id="pick" hidden><div class="seg" id="topic" role="group" aria-label="看什麼"></div><div class="seg" id="kind" role="group" aria-label="房屋類型"></div><div class="seg" id="what" role="group" aria-label="數字"></div></div><div class="bar"><h2 id="tlh"></h2><div class="step"><button id="prev" aria-label="前一期">‹</button><b id="now" aria-live="polite"></b><button id="next" aria-label="後一期">›</button></div></div>
 <svg id="tl" tabindex="0" role="slider" aria-label="選擇期別"></svg><p class="mute" id="tln"></p></div></section>
 <main class="w"><div class="main"><section><div class="bar"><h2 id="maph"></h2><div class="seg" id="mode" role="group" aria-label="地圖顯示"></div></div>
 <div class="map"><svg id="map" role="group" aria-label="雙北行政區地圖"></svg><button id="zoom"></button></div><div class="key" id="key"></div><p class="note" id="apart"></p></section>
@@ -10,6 +10,6 @@
 <section class="sec"><div class="bar"><div><h2 id="heath"></h2><p class="mute" id="heatn"></p></div><div class="tools"><input type="search" id="find" aria-label="搜尋行政區" placeholder="搜尋行政區"><select id="sort" aria-label="排序"><option value="v">依本期數量排序</option><option value="d">依變化排序</option><option value="n">依區名排序</option></select><button id="export">下載 CSV</button></div></div><div id="heat"></div><div class="key" id="hkey"></div><p class="mute" id="small" style="margin-top:12px"></p></section>
 <section class="sec" id="tpx"></section></main></div>
 <div class="w" id="page" hidden></div>
-<footer><div class="w"><span class="stamp"></span><br>雙北房市觀測站　/　<span id="ver">v0.4</span>　·　公開統計，資料期以各頁標示為準。行政區界線：taiwan-atlas。</div></footer>
+<footer><div class="w"><span class="stamp"></span><br>雙北房市觀測站　/　<span id="ver">v0.5</span>　·　公開統計，資料期以各頁標示為準。行政區界線：taiwan-atlas。</div></footer>
 <div id="tip" role="status"></div>
-<script src="data.js?v=0.4.0"></script><script src="geo.js?v=0.4.0"></script><script src="app.js?v=0.4.0"></script></body></html>
+<script src="data.js?v=0.5.0"></script><script src="geo.js?v=0.5.0"></script><script src="app.js?v=0.5.0"></script></body></html>

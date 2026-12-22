@@ -8,15 +8,16 @@
 //   RE_BASE=https://<site> RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs [options]
 //   options: --dry-run          parse and print, no writes (no key needed; RE_BASE optional)
 //            --since YYYY-MM    backfill from this period (yearbook: from that year; default: latest verified period on the site)
-//            --source ntpc|taipei|yearbook   only one source (yearbook = Taipei annual 地政統計)
+//            --source ntpc|taipei|yearbook|lvr   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄)
 //            --out DIR          also write built batches to DIR
 //            --report FILE      write the run report (JSON, no secrets) to FILE
-// Needs pdftotext (poppler-utils) for the New Taipei PDF.
+// Needs pdftotext (poppler-utils) for the PDFs and unzip for 實價登錄.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NTPC_PDFS, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, findTaipeiKeyPdf, parseTaipeiKeyPdfText, finalize, TAIPEI_YEARBOOK_LIST, parseTaipeiYearbookList, parseTaipeiYearbookText, expectedAt, addMonths, sha256 } from './sources.mjs';
+import { LVR_LIST, LVR_SEASON, LVR_HISTORY, LVR_CURRENT, LVR_FILES, parseLvrRange, parseLvrHistory, parseLvrCsv, assertContiguous, seasonsBetween, lastLvrPeriod, buildLvrBatches } from './lvr.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
 const TPE_OFFSET = 8 * 3600e3;
@@ -32,11 +33,11 @@ export function nextSlot(now) {
   return isoZ(d.getTime() - TPE_OFFSET);
 }
 
-async function get(fetchImpl, url, tries = 3) {
+async function get(fetchImpl, url, tries = 3, timeout = 45e3) {
   let last;
   for (let i = 0; i < tries; i++) {
     try {
-      const res = await fetchImpl(url, { headers: { 'user-agent': 'housing-observatory-fetch/1.0' }, signal: AbortSignal.timeout(45e3) });
+      const res = await fetchImpl(url, { headers: { 'user-agent': 'housing-observatory-fetch/1.0' }, signal: AbortSignal.timeout(timeout) });
       const buf = Buffer.from(await res.arrayBuffer());
       if (res.status >= 500 && res.status !== 500) throw new Error('HTTP ' + res.status); // 502-504: transient
       return { status: res.status, buf, type: res.headers.get('content-type') || '', lastModified: res.headers.get('last-modified') };
@@ -55,7 +56,21 @@ export function pdftotext(buf) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
+// Reads only the named entries, straight to memory; nothing from the archive is written to disk.
+export function unzipText(buf, names) {
+  const dir = mkdtempSync(join(tmpdir(), 'lvr-'));
+  try {
+    writeFileSync(join(dir, 'in.zip'), buf);
+    return Object.fromEntries(names.map(n => {
+      const r = spawnSync('unzip', ['-p', join(dir, 'in.zip'), n], { maxBuffer: 256 * 1024 * 1024 });
+      if (r.error || r.status !== 0) throw new Error(`unzip ${n} failed: ` + (r.error?.message || r.status));
+      return [n, r.stdout.toString('utf8')];
+    }));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
 const isPdf = r => r && r.status === 200 && r.buf.subarray(0, 5).toString('latin1') === '%PDF-';
+const LVR_METRICS = ['home_sales', 'home_unit_price', 'home_unit_price_mean', 'home_total_price'];
 const TAIPEI_METRICS = ['taipei_transactions', 'taipei_transaction_amount', 'housing_price_index', 'taipei_district_change'];
 
 // One source pass. Returns { batches, releases, checks, notes }.
@@ -165,6 +180,46 @@ async function yearbookPass({ fetchImpl, pdfToText, from, now, enabled }) {
   return out;
 }
 
+// 實價登錄: published on day 1, 11 and 21. Season files plus the later 10-day packages must cover registrations without a gap.
+// By default the last 6 published months are rebuilt, because late registrations keep adding deals.
+const LVR_REBUILD = 6;
+async function lvrPass({ fetchImpl, unzip, since, now, enabled, verifiedAt }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now), today = tpe(now).toISOString().slice(0, 10);
+  if (!enabled) { out.notes.push('站台尚未提供 home_sales 指標，實價登錄略過'); return out; }
+  const d = +today.slice(8), latest = today.slice(0, 8) + (d >= 21 ? '21' : d >= 11 ? '11' : '01');
+  if (!since && verifiedAt && tpe(verifiedAt).toISOString().slice(0, 10) > latest) { out.notes.push(`${latest} 批次已匯入，略過`); return out; }
+  let to = addMonths(today.slice(0, 7), -4);
+  try {
+    const ranges = [], deals = [];
+    const load = async url => {
+      const r = await get(fetchImpl, url, 3, 180e3);
+      if (r.status !== 200 || r.buf.subarray(0, 2).toString('latin1') !== 'PK') throw new Error(`${url.split('?')[1]}: ${r.error || 'HTTP ' + r.status + ' not a zip'}`);
+      const t = unzip(r.buf, ['build_time.xml', ...LVR_FILES]), range = parseLvrRange(t['build_time.xml']);
+      ranges.push(range); for (const f of LVR_FILES) for (const x of parseLvrCsv(t[f], f, range.to)) deals.push(x);
+      return range;
+    };
+    const current = await load(LVR_CURRENT);
+    to = lastLvrPeriod(current.to);
+    const from = since || addMonths(to, 1 - LVR_REBUILD);
+    const list = await get(fetchImpl, LVR_LIST);
+    if (list.status !== 200) throw new Error('history list: ' + (list.error || 'HTTP ' + list.status));
+    let first = current.from;
+    for (const day of parseLvrHistory(list.buf.toString('utf8'))) { const r = await load(LVR_HISTORY(day)); if (r.from < first) first = r.from; }
+    const before = new Date(Date.parse(first) - 86400e3).toISOString().slice(0, 10);
+    for (const s of seasonsBetween(from + '-01', before)) await load(LVR_SEASON(s.season));
+    const cover = assertContiguous(ranges);
+    if (cover.from > from + '-01') throw new Error(`packages start at ${cover.from}, after ${from}-01`);
+    out.batches.push(...buildLvrBatches(deals, { from, to, fetched_at }));
+    for (const metric of LVR_METRICS) for (const period of [to, addMonths(to, 1)])
+      out.releases.push({ source_id: 'moi-lvr', metric, period, expected_at: expectedAt('moi-lvr', period), note: '交易月後第 4 個月發布，約 95% 已登記；之後 6 個月內仍會修訂' });
+    out.notes.push(`實價登錄 ${ranges.length} 個檔，登記 ${cover.from} 至 ${cover.to}，產出 ${from} 至 ${to}`);
+  } catch (e) {
+    for (const metric of LVR_METRICS) out.checks.push({ metric, area: '_batch', period: to, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message });
+    out.notes.push(`實價登錄失敗：${e.message}`);
+  }
+  return out;
+}
+
 // 12-district transactions (and amounts when the site accepts them) from the release's "動態資訊重點整理" PDF.
 // Batches are checked by the site against the city totals from the release text. Failure here leaves the city values intact.
 async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, published_at, fetched_at, bs, districtAmount, notes }) {
@@ -187,7 +242,8 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, now = new Date(), since, sources = ['ntpc', 'taipei', 'yearbook'], dryRun = false, districtAmount, yearbook }) {
+const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr'];
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -201,7 +257,9 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
   const latestYear = actual('taipei_building_transfers');
   passes.yearbook = () => yearbookPass({ fetchImpl, pdfToText, now, enabled: yearbook ?? !!status?.metrics?.some(m => m.metric === 'taipei_building_transfers'),
     from: since ? since.slice(0, 4) : latestYear ? String(+latestYear + 1) : String(+tpeMonth(now).slice(0, 4) - 1) });
-  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land' };
+  const home = status?.metrics?.find(m => m.metric === 'home_sales');
+  passes.lvr = () => lvrPass({ fetchImpl, unzip, now, since, enabled: lvr ?? !!home, verifiedAt: home?.verified_at });
+  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr' };
   for (const name of sources) {
     const p = await passes[name](), rep = { notes: p.notes, batches: [], checks: p.checks.length };
     report.sources[name] = rep;
@@ -231,14 +289,14 @@ async function main() {
   const argv = process.argv.slice(2), arg = n => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
   const dryRun = argv.includes('--dry-run'), since = arg('--since'), out = arg('--out'), reportFile = arg('--report');
   if (since && !/^\d{4}-(0[1-9]|1[0-2])$/.test(since)) throw new Error('--since must be YYYY-MM');
-  const sources = arg('--source') ? [arg('--source')] : ['ntpc', 'taipei', 'yearbook'];
-  if (sources.some(s => !['ntpc', 'taipei', 'yearbook'].includes(s))) throw new Error('--source must be ntpc, taipei or yearbook');
+  const sources = arg('--source') ? [arg('--source')] : SOURCE_NAMES;
+  if (sources.some(s => !SOURCE_NAMES.includes(s))) throw new Error('--source must be one of ' + SOURCE_NAMES.join(', '));
   const base = process.env.RE_BASE;
   const key = dryRun ? null : await keyFromEnv();
   if (!dryRun && !key) throw new Error('set RE_DEV_KEY_B64_ENV or RE_DEV_KEY_FILE (or use --dry-run)');
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
-  const report = await runFetch({ api, since, sources, dryRun });
+  const report = await runFetch({ api, since, sources, dryRun, lvr: dryRun && arg('--source') === 'lvr' ? true : undefined });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');

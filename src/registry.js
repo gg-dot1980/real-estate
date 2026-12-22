@@ -3,11 +3,14 @@
 export const NTPC_DISTRICTS = ['板橋區','土城區','中和區','永和區','新莊區','泰山區','五股區','林口區','三重區','蘆洲區','新店區','深坑區','石碇區','坪林區','烏來區','樹林區','三峽區','鶯歌區','汐止區','金山區','萬里區','淡水區','三芝區','石門區','八里區','瑞芳區','平溪區','雙溪區','貢寮區'];
 export const TAIPEI_DISTRICTS = ['中正區','大同區','中山區','松山區','大安區','萬華區','信義區','士林區','北投區','內湖區','南港區','文山區'];
 export const CITIES = ['台北市','新北市'];
+export const HOME_SEGMENTS = ['presale','new','existing']; // 預售屋、新成屋（完工不滿 2 年）、中古屋
+const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
   'ntpc-land': { org: '新北市地政局', title: '買賣移轉棟數', cadence: 'monthly', host: 'i.land.ntpc.gov.tw' },
   'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei' },
   'jcic-cbc': { org: '聯徵中心・央行轉載', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.cbc.gov.tw' },
+  'moi-lvr': { org: '內政部', title: '不動產成交案件實際資訊', cadence: 'every 10 days', host: 'plvr.land.moi.gov.tw' },
 };
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, QUARTER = /^\d{4}Q[1-4]$/, YEAR = /^\d{4}$/;
@@ -24,6 +27,11 @@ export const METRICS = {
   housing_price_index: { source: 'taipei-land', unit: '點', period: MONTH, areas: ['台北市'], segments: ['全市','大樓','公寓','小宅'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
+  // 實價登錄逐筆彙總，依交易月。價格列附樣本數，沒有可用成交的區不送列；全市中位數由逐筆計算，不是各區平均。
+  home_sales: { source: 'moi-lvr', unit: '件', period: MONTH, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: HOME_SEGMENTS, integer: true, complete: true, total: true, min: 0 },
+  home_unit_price: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 5, max: 500 },
+  home_unit_price_mean: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 5, max: 500 },
+  home_total_price: { source: 'moi-lvr', unit: '萬元', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 1 },
 };
 
 export const LIMITS = { bodyBytes: 256 * 1024, rows: 2000, pageSize: 500, clockSkewSec: 300 };

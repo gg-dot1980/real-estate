@@ -21,6 +21,7 @@ button:disabled{opacity:.4;cursor:default}
 .seg button{border:0;background:none;min-height:40px}.seg button[aria-pressed=true]{background:var(--bg);font-weight:700}
 header .seg{background:#ffffff24}header .seg button{color:#fff}header .seg button[aria-pressed=true]{background:#fff;color:#103e49}
 .time{border-bottom:1px solid var(--line);padding-block:18px 14px;background:var(--panel)}
+.pick{display:flex;flex-wrap:wrap;gap:10px 16px;margin-bottom:14px}
 .bar{display:flex;justify-content:space-between;align-items:center;gap:10px 16px;flex-wrap:wrap}
 .step{display:flex;align-items:center;gap:6px}.step b{min-width:7.6em;text-align:center;font-size:18px}.step button{width:44px;padding:0;font-size:20px}
 svg{display:block;width:100%}

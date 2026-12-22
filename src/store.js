@@ -1,5 +1,5 @@
 // Housing D1 data access. All SQL is fixed and parameterised.
-import { METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS } from './registry.js';
+import { METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, HOME_SEGMENTS } from './registry.js';
 import { sha256hex, b64url, b64decode } from './auth.js';
 
 export class InputError extends Error {
@@ -76,7 +76,7 @@ export async function importBatch(db, b) {
   const now = nowIso(), runId = 'run-' + b.batch_id;
   // Latest verified value and highest revision of each key, to append revisions only on change.
   const existing = (await db.prepare(
-    `SELECT o.area,o.segment,o.value,o.revision,b.status FROM observations o
+    `SELECT o.area,o.segment,o.value,o.revision,m.sample,b.status FROM observations o
      JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
      WHERE o.metric=? AND o.period=? AND o.unit=? AND o.source_id=?`).bind(b.metric, b.period, unit, b.source_id).all()).results;
   const maxRev = new Map(), current = new Map();
@@ -100,7 +100,7 @@ export async function importBatch(db, b) {
   let added = 0;
   for (const r of v.rows) {
     const k = r.area + '|' + r.segment, cur = current.get(k);
-    if (cur && cur.value === r.value) continue; // unchanged: rerun creates no duplicate
+    if (cur && cur.value === r.value && (r.sample == null || cur.sample === r.sample)) continue; // unchanged: rerun creates no duplicate
     const rev = (maxRev.get(k) || 0) + 1; maxRev.set(k, rev); added++;
     stmts.push(db.prepare(`INSERT INTO observations(${KEY},value,published_at,fetched_at,run_id,quality) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
       .bind(b.metric, r.area, b.period, r.segment, unit, b.source_id, rev, r.value, b.published_at ?? null, b.fetched_at, runId, quality));
@@ -283,4 +283,27 @@ export async function series(db, env = {}) {
     out[metric] = { unit: rows[0].unit, periods, values };
   }
   return { complete: !!out.building_transfers, batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+}
+
+// Home prices (實價登錄): every month in the window for both cities and all districts, by segment.
+// n deals, u/un unit price median and its sample, m unit price mean, t/tn total price median and its sample.
+// A district without a priced deal stays null; city counts are the sum of the districts.
+const HOME = { home_sales: ['n'], home_unit_price: ['u', 'un'], home_unit_price_mean: ['m'], home_total_price: ['t', 'tn'] };
+export async function prices(db, env = {}) {
+  const seq = await headSeq(db);
+  const last = (await db.prepare("SELECT MAX(period) p FROM batches WHERE metric='home_sales' AND status='verified' AND seq<=?").bind(seq).first()).p;
+  if (!last) return { complete: false, batch_seq: seq };
+  const got = [];
+  for (const metric of Object.keys(HOME)) got.push([metric, (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,m.sample FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+    WHERE o.metric=? AND o.period>=? AND o.period<=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, windowStart(last), last, seq).all()).results]);
+  const periods = periodRange(got[0][1].reduce((a, r) => r.period < a ? r.period : a, last), last), at = new Map(periods.map((p, i) => [p, i])), areas = {};
+  const cell = (a, s) => (areas[a] ||= {})[s] ||= Object.fromEntries(Object.values(HOME).flat().map(k => [k, periods.map(() => null)]));
+  for (const [metric, rows] of got) for (const r of rows) {
+    const i = at.get(r.period); if (i == null) continue;
+    const c = cell(r.area, r.segment), [v, n] = HOME[metric];
+    c[v][i] = r.value; if (n) c[n][i] = r.sample;
+  }
+  for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]]) for (const s of HOME_SEGMENTS)
+    cell(city, s).n = periods.map((_, i) => { const v = list.map(a => areas[a]?.[s]?.n[i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); });
+  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas };
 }

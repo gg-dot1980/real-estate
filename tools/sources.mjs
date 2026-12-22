@@ -140,6 +140,7 @@ export function expectedAt(source_id, period) {
   if (source_id === 'taipei-land' && /^\d{4}$/.test(period)) return `${+period + 1}-06-30T09:30:00Z`;
   if (source_id === 'ntpc-land') return `${addMonths(period, 1)}-03T09:30:00Z`;
   if (source_id === 'taipei-land') return `${addMonths(period, 3)}-28T09:30:00Z`;
+  if (source_id === 'moi-lvr') return `${addMonths(period, 4)}-21T09:30:00Z`;
   throw new Error('no calendar for ' + source_id);
 }
 
