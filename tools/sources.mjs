@@ -141,6 +141,7 @@ export function parseTaipeiRelease(html, { period, source_url, fetched_at }) {
 // taipei yearbook for year Y: published May-June of Y+1 (2023: 2024-05-21, 2024: 2025-05-22, 2025: 2026-06-24).
 export function expectedAt(source_id, period) {
   if (source_id === 'taipei-land' && /^\d{4}$/.test(period)) return `${+period + 1}-06-30T09:30:00Z`;
+  if (source_id === 'taipei-land' && period[4] === 'Q') return `${addMonths(`${period.slice(0, 4)}-${String(+period.slice(5) * 3).padStart(2, '0')}`, 2)}-10T09:30:00Z`;
   if (source_id === 'ntpc-land') return `${addMonths(period, 1)}-03T09:30:00Z`;
   if (source_id === 'taipei-land') return `${addMonths(period, 3)}-28T09:30:00Z`;
   if (source_id === 'moi-lvr') return `${addMonths(period, 4)}-21T09:30:00Z`;

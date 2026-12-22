@@ -265,9 +265,10 @@ export async function snapshot(db, env = {}) {
 
 // Time series for the overview page: every period since the first is listed, and a period
 // without a verified value stays null so that gaps are visible (never zero filled).
-const SERIES = ['building_transfers', 'taipei_transactions', 'taipei_transaction_amount', 'housing_price_index', 'taipei_building_transfers'];
+const SERIES = ['building_transfers', 'taipei_transactions', 'taipei_transaction_amount', 'housing_price_index', 'taipei_building_transfers', 'presale_cancellations', 'presale_filings'];
 const WINDOW = 60; // months of home prices sent by default
 function periodRange(first, last) {
+  if (last[4] === 'Q') { const q = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1; return Array.from({ length: q(last) - q(first) + 1 }, (_, i) => `${Math.floor((q(first) + i) / 4)}Q${(q(first) + i) % 4 + 1}`); }
   if (/^\d{4}$/.test(last)) return Array.from({ length: +last - +first + 1 }, (_, i) => String(+first + i));
   const n = p => +p.slice(0, 4) * 12 + +p.slice(5) - 1;
   return Array.from({ length: n(last) - n(first) + 1 }, (_, i) => { const t = n(first) + i; return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0'); });

@@ -187,6 +187,29 @@ for (const [name, viewport] of [['wide', { width: 1280, height: 900 }], ['phone'
   assert.match(await text(p, '#h1'), /台北市 2024 年買賣移轉 30,000 棟，比前一年多 25\.0%/); await fits(p);
   for (const h of ['credit', 'quality']) { await p.evaluate(x => { location.hash = x; }, h); await p.waitForTimeout(50); await fits(p); }
 }
+// Taipei presale cancellations (synthetic API response): city only at first, then districts; New Taipei has no such switch.
+const cq = ['2024Q3', '2024Q4', '2025Q1', '2025Q2', '2025Q3', '2025Q4', '2026Q1', '2026Q2', '2026Q3'];
+const cancelRoute = async r => {
+  const body = await (await r.fetch()).json(), d = v => cq.map((_, i) => i < 2 ? null : v);
+  body.series.presale_cancellations = { unit: '件', periods: cq, values: { 台北市: [17, 33, 29, 36, 26, 40, 42, 47, 44], 文山區: d(5), 大安區: d(10), 士林區: d(0) } };
+  body.series.presale_filings = { unit: '件', periods: cq.slice(4), values: { 台北市: [961, 1090, 1075, 1186, 1026] } };
+  body.series.taipei_building_transfers = { unit: '棟', periods: ['2024', '2025'], values: { 台北市: [29930, 23134] } }; // all four switches present
+  await r.fulfill({ json: body });
+};
+for (const [name, viewport] of [['cancel-wide', { width: 1280, height: 900 }], ['cancel-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/series', cancelRoute); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
+  assert.equal(await p.$eval('#what', e => e.hidden), true);
+  await p.click('#city [data-k="1"]'); await p.click('#what [data-k="can"]');
+  assert.match(await text(p, '#h1'), /台北市 2026 年第 3 季預售屋解約 44 件，比去年同季多 69\.2%/); assert.match(await text(p, '#why'), /1,026 件的 4\.3%/);
+  assert.match(await text(p, '#side'), /近 4 季合計173 件/); assert.equal(await p.$eval('#mode', e => e.hidden), true); await fits(p); await shot(p, name);
+  assert.equal(await p.$$eval('#what button', l => l.length), 4); assert.equal(await p.$$eval('#pick .seg:not([hidden]) button', l => new Set(l.map(e => Math.round(e.getBoundingClientRect().top))).size) <= 2, true);
+  assert.match(await text(p, '#key'), /^01 到 23 到 45 到 78 以上/); assert.match(await text(p, '#small'), /增減的件數/); assert.match(await text(p, '#heat'), /大安區100/);
+  await p.click('#map [data-a="士林區"]'); assert.match(await text(p, '#h1'), /士林區 2026 年第 3 季預售屋解約 0 件/);
+  await p.focus('#tl'); for (let i = 0; i < 8; i++) await p.keyboard.press('ArrowLeft'); assert.match(await text(p, '#h1'), /沒有資料/); assert.match(await text(p, '#why'), /行政區數字從 2025 年第 1 季開始/); await fits(p);
+  await p.click('#what [data-k="tx"]'); assert.equal(await p.$eval('#mode', e => e.hidden), false);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /台北市預售屋解約件數[\s\S]*新北市解約件數　未接入/); await fits(p);
+}
 // Series endpoint failing alone: keep D1 snapshot, show its two periods.
 p = await browser.newPage(); p.on('pageerror', e => errors.push(e.message));
 await p.route('**/api/v1/series', r => r.fulfill({ status: 500, body: '' })); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
