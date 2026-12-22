@@ -198,23 +198,30 @@ export async function listObservations(db, q) {
 
 export async function status(db, env, now = new Date()) {
   const iso = now.toISOString();
-  const schema = await db.prepare('SELECT MAX(version) v FROM schema_version').first();
-  const last = await db.prepare("SELECT MAX(verified_at) t, MAX(seq) s FROM batches WHERE status='verified'").first();
-  const metrics = [];
-  for (const [id, m] of Object.entries(METRICS)) {
-    const actual = await db.prepare("SELECT period,id,verified_at FROM batches WHERE metric=? AND status='verified' ORDER BY period DESC,seq DESC LIMIT 1").bind(id).first();
-    const expected = await db.prepare('SELECT period,expected_at FROM releases WHERE metric=? AND expected_at<=? ORDER BY period DESC LIMIT 1').bind(id, iso).first();
-    const overdue = (await db.prepare(`SELECT r.period,r.expected_at FROM releases r WHERE r.metric=? AND r.expected_at<=?
-      AND NOT EXISTS(SELECT 1 FROM batches b WHERE b.metric=r.metric AND b.period=r.period AND b.status='verified') ORDER BY r.period`).bind(id, iso).all()).results;
-    const revised = await db.prepare(`SELECT COUNT(*) n FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-      WHERE o.metric=? AND b.status='verified' AND o.revision>1`).bind(id).first();
-    const rejected = await db.prepare("SELECT id,period,created_at FROM batches WHERE metric=? AND status='rejected' ORDER BY seq DESC LIMIT 3").bind(id).all();
-    metrics.push({ metric: id, source_id: m.source, unit: m.unit, expected_period: expected?.period ?? null, actual_period: actual?.period ?? null,
-      latest_batch: actual?.id ?? null, verified_at: actual?.verified_at ?? null, missing_periods: overdue, revised_observations: revised.n, recent_rejected: rejected.results });
-  }
-  const retry = (await db.prepare(`SELECT c.metric,c.area,c.period,c.segment,c.status,c.reason,c.retry_at,c.run_id FROM checks c
-    WHERE c.status IN ('pending','missing','unavailable') AND NOT EXISTS(SELECT 1 FROM batches b WHERE b.metric=c.metric AND b.period=c.period AND b.status='verified')
-    ORDER BY c.retry_at IS NULL, c.retry_at LIMIT 200`).all()).results;
+  // One round trip for everything: a separate call per metric took more than 20 s on the live site.
+  const ids = Object.keys(METRICS), per = 5;
+  const got = (await db.batch([
+    db.prepare('SELECT MAX(version) v FROM schema_version'),
+    db.prepare("SELECT MAX(verified_at) t, MAX(seq) s FROM batches WHERE status='verified'"),
+    db.prepare(`SELECT c.metric,c.area,c.period,c.segment,c.status,c.reason,c.retry_at,c.run_id FROM checks c
+      WHERE c.status IN ('pending','missing','unavailable') AND NOT EXISTS(SELECT 1 FROM batches b WHERE b.metric=c.metric AND b.period=c.period AND b.status='verified')
+      ORDER BY c.retry_at IS NULL, c.retry_at LIMIT 200`),
+    ...ids.flatMap(id => [
+      db.prepare("SELECT period,id,verified_at FROM batches WHERE metric=? AND status='verified' ORDER BY period DESC,seq DESC LIMIT 1").bind(id),
+      db.prepare('SELECT period,expected_at FROM releases WHERE metric=? AND expected_at<=? ORDER BY period DESC LIMIT 1').bind(id, iso),
+      db.prepare(`SELECT r.period,r.expected_at FROM releases r WHERE r.metric=? AND r.expected_at<=?
+        AND NOT EXISTS(SELECT 1 FROM batches b WHERE b.metric=r.metric AND b.period=r.period AND b.status='verified') ORDER BY r.period`).bind(id, iso),
+      db.prepare(`SELECT COUNT(*) n FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+        WHERE o.metric=? AND b.status='verified' AND o.revision>1`).bind(id),
+      db.prepare("SELECT id,period,created_at FROM batches WHERE metric=? AND status='rejected' ORDER BY seq DESC LIMIT 3").bind(id),
+    ]),
+  ])).map(r => r.results);
+  const [[schema], [last], retry] = got;
+  const metrics = ids.map((id, i) => {
+    const m = METRICS[id], [[actual], [expected], overdue, [revised], rejected] = got.slice(3 + i * per, 3 + (i + 1) * per);
+    return { metric: id, source_id: m.source, unit: m.unit, expected_period: expected?.period ?? null, actual_period: actual?.period ?? null,
+      latest_batch: actual?.id ?? null, verified_at: actual?.verified_at ?? null, missing_periods: overdue, revised_observations: revised.n, recent_rejected: rejected };
+  });
   return { version: env.RE_APP_VERSION || 'dev', schema_version: schema?.v ?? null, generated_at: iso, latest_batch_seq: last?.s ?? 0,
     last_success_at: last?.t ?? null, metrics, retry_queue: retry };
 }
