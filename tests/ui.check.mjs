@@ -96,20 +96,45 @@ for (const [name, viewport] of [['history-wide', { width: 1280, height: 900 }], 
 }
 // Supply page (synthetic API response): hidden without data, city level only, gaps kept.
 const pm = Array.from({ length: 250 }, (_, i) => `${2006 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`), qs = Array.from({ length: 40 }, (_, i) => `${2016 + Math.floor(i / 4)}Q${i % 4 + 1}`);
+const hs = Array.from({ length: 11 }, (_, i) => `${2020 + Math.floor((i + 1) / 2)}H${(i + 1) % 2 + 1}`);
 const permitCell = k => ({ build: pm.map((_, i) => k * (300000 + 90000 * Math.sin(i / 14))), use: pm.map((_, i) => i === 200 ? null : k * (260000 + 80000 * Math.sin(i / 14 - 2))) });
 const supplyRoute = r => r.fulfill({ json: { complete: true, series: {
   home_permit_floor: { unit: '平方公尺', periods: pm, values: { 台北市: permitCell(.4), 新北市: permitCell(1) }, source_url: 'https://statis.moi.gov.tw/' },
   home_permit_cases: { unit: '件', periods: pm, values: { 台北市: { build: pm.map(() => 15), use: pm.map(() => 12) }, 新北市: { build: pm.map(() => 40), use: pm.map(() => 30) } }, source_url: 'https://statis.moi.gov.tw/' },
-  unsold_new_homes: { unit: '宅', periods: qs, values: { 台北市: { all: qs.map((_, i) => i === 30 ? null : 3000 + i * 25) }, 新北市: { all: qs.map((_, i) => i === 39 ? 19233 : 20542) } }, source_url: 'https://www.moi.gov.tw/' } } } });
+  unsold_new_homes: { unit: '宅', periods: qs, values: { 台北市: { all: qs.map((_, i) => i === 30 ? null : 3000 + i * 25) }, 新北市: { all: qs.map((_, i) => i === 39 ? 19233 : 20542) } }, source_url: 'https://www.moi.gov.tw/' },
+  low_use_homes: { unit: '宅', periods: hs, values: { 台北市: { low: hs.map((_, i) => i === 3 ? null : 62000 - i * 300), all: hs.map(() => 900000) }, 新北市: { low: hs.map((_, i) => 130000 - i * 1000), all: hs.map(() => 1700000) } }, source_url: 'https://www.moi.gov.tw/' } } } });
 assert.equal(await p.evaluate(() => /供給量/.test(document.querySelector('nav').textContent)), false);
 for (const [name, viewport] of [['supply-wide', { width: 1280, height: 900 }], ['supply-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/supply', supplyRoute); await p.goto(S + '#supply'); await p.waitForFunction(() => document.querySelector('svg.sup path, svg.sup rect'));
   assert.match(await text(p, '#why'), /2025 年第 4 季底待售新成屋：台北市 3,975 宅，比一年前多 100；新北市 19,233 宅，比一年前少 1,309/);
-  assert.equal(await p.$$eval('svg.sup', l => l.length), 4); assert.match(await text(p, '#page'), /沒有行政區數字/); await fits(p); await shot(p, name);
+  assert.equal(await p.$$eval('svg.sup', l => l.length), 6); assert.match(await text(p, '#page'), /沒有行政區數字/); assert.match(await text(p, '#page'), /低度使用住宅[\s\S]*6\.6%[\s\S]*59,000 宅\s+比去年同期 −0\.1 個百分點/); await fits(p); await shot(p, name);
   await p.click('#srange [data-k="0"]'); assert.match(await p.$eval('svg.sup[data-t="fl"]', e => e.textContent), /2006/); await fits(p);
   const [d2] = await Promise.all([p.waitForEvent('download'), p.click('#supcsv')]); assert.equal(d2.suggestedFilename(), 'home-permits-200601-202610.csv');
-  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /住宅供給量/); await fits(p);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /住宅供給量[\s\S]*2020 年下半年到2025 年下半年/); await fits(p);
+}
+// Transfer causes (synthetic API response): hidden without data, one missing month, gifts missing in early years, a district with few sales.
+const kinds = { sale: 4000, auction: 40, inherit: 1200, gift: 500, spouse: 300 }, moved = k => Object.fromEntries(Object.entries(kinds).map(([s, v]) => [s, pm.map((_, i) => i === 200 && s === 'inherit' ? null : v * k)]));
+const yearOf = (k, early) => Object.fromEntries(Object.entries(kinds).map(([s, v]) => [s, [early && (s === 'gift' || s === 'spouse') ? null : v * k, v * k]]));
+const last12 = k => Object.fromEntries(Object.entries(kinds).map(([s, v]) => [s, v * k + 1]));
+const moveRoute = r => r.fulfill({ json: { complete: true, periods: pm, cities: { 台北市: moved(.5), 新北市: moved(1) }, source_url: 'https://statis.moi.gov.tw/', districts: {
+  新北市: { years: ['2021', '2025'], values: { 板橋區: yearOf(1, true), 平溪區: yearOf(.01, true) }, recent: { from: '2025-12', to: '2026-11', values: { 板橋區: last12(1), 平溪區: last12(.01) } }, source_url: 'https://i.land.ntpc.gov.tw/' },
+  台北市: { years: ['2025'], values: { 大安區: yearOf(.5) }, source_url: 'https://land.gov.taipei/' } } } });
+assert.equal(await p.evaluate(() => /繼承與法拍/.test(document.querySelector('nav').textContent)), false);
+for (const [name, viewport] of [['causes-wide', { width: 1280, height: 900 }], ['causes-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/transfers', moveRoute); await p.goto(S + '#causes'); await p.waitForFunction(() => document.querySelector('svg.sup path'));
+  assert.match(await text(p, '#why'), /台北市 30\.0 棟，新北市 30\.0 棟/); assert.match(await text(p, '#page'), /贈與9,600持平20\.0/);
+  assert.match(await p.$eval('svg.sup path', e => e.getAttribute('d')), /M.*M/); // the gap breaks the line
+  const tight = () => p.$$eval('.scroll', l => l.every(e => e.scrollWidth <= e.clientWidth)); assert.equal(await tight(), true); await fits(p); await shot(p, name);
+  await p.click('#mper [data-k="1"]'); await p.click('#mrange [data-k="0"]'); assert.match(await p.$eval('svg.sup', e => e.textContent), /2007/);
+  assert.match(await text(p, '#page'), /平溪區401280\.4—/);
+  await p.selectOption('#mat', '2021'); assert.match(await text(p, '#page'), /板橋區4,0001,200—4030\.0/); assert.match(await text(p, '#page'), /從 2022 年才有資料/);
+  await p.selectOption('#mat', 'recent'); assert.match(await text(p, '#page'), /2025 年 12 月到 2026 年 11 月/); assert.equal(await p.evaluate(() => document.activeElement.id), 'mat');
+  const [d4] = await Promise.all([p.waitForEvent('download'), p.click('#movetab')]); assert.equal(d4.suggestedFilename(), 'transfer-causes-newtaipei-last12.csv');
+  await p.click('#mcity [data-k="1"]'); assert.match(await text(p, '#page'), /大安區2,00060040020 ?30\.0/); assert.equal(await tight(), true); await fits(p);
+  const [d5] = await Promise.all([p.waitForEvent('download'), p.click('#movecsv')]); assert.match(readFileSync(await d5.path(), 'utf8'), /2022-09,2000,20,,250,150,4000,40,,500,300/);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /繼承、贈與與法拍移轉/); await fits(p);
 }
 // Mortgages (synthetic API response): two areas by quarter, a national monthly rate and one gap.
 const line = (n, f) => ({ all: Array.from({ length: n }, (_, i) => f(i)) });
@@ -117,16 +142,20 @@ const loanRoute = r => r.fulfill({ json: { complete: true, series: {
   new_mortgage_ltv: { unit: '%', periods: qs, values: { 台北市: line(40, i => 66 + i / 10), 新北市: line(40, i => i === 20 ? null : 69 + i / 10) }, source_url: 'https://www.jcic.org.tw/' },
   new_mortgage_rate: { unit: '%', periods: qs, values: { 台北市: line(40, () => 2.1), 新北市: line(40, () => 2.2) }, source_url: 'https://www.jcic.org.tw/' },
   house_loan_rate: { unit: '%', periods: pm, values: { 全國: line(250, i => 2 + i / 1000) }, source_url: 'https://www.cbc.gov.tw/' },
+  house_loan_amount: { unit: '百萬元', periods: pm, values: { 全國: line(250, i => i === 249 ? 72789 : 60000) }, source_url: 'https://www.cbc.gov.tw/' },
+  house_loan_balance: { unit: '百萬元', periods: pm, values: { 全國: line(250, i => i === 249 ? 12094739 : 11486471) }, source_url: 'https://www.cbc.gov.tw/' },
+  construction_loan_balance: { unit: '百萬元', periods: pm, values: { 全國: line(250, i => i === 249 ? 3374780 : 3459868) }, source_url: 'https://www.cbc.gov.tw/' },
   housing_loan_burden: { unit: '%', periods: qs, values: { 台北市: line(40, () => 67.23), 新北市: line(40, () => 56.85), 全國: line(40, () => 43.12) }, source_url: 'https://www.moi.gov.tw/' },
   housing_price_income: { unit: '倍', periods: qs, values: { 台北市: line(40, () => 15.41), 新北市: line(40, () => 13.03), 全國: line(40, () => 9.88) }, source_url: 'https://www.moi.gov.tw/' } } } });
 for (const [name, viewport] of [['loan-wide', { width: 1280, height: 900 }], ['loan-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/mortgage', loanRoute); await p.goto(S + '#credit'); await p.waitForFunction(() => document.querySelector('svg.sup path'));
-  assert.match(await text(p, '#why'), /房貸負擔率：台北市 67\.23%，新北市 56\.85%/); assert.equal(await p.$$eval('svg.sup', l => l.length), 5);
+  assert.match(await text(p, '#why'), /房貸負擔率：台北市 67\.23%，新北市 56\.85%/); assert.equal(await p.$$eval('svg.sup', l => l.length), 7);
+  assert.match(await text(p, '#page'), /這些是全國數字，不是雙北/); assert.match(await text(p, '#page'), /12\.09 兆元\s*\+5\.3%/); assert.match(await text(p, '#page'), /728 億元\s*\+21\.3%/); assert.match(await text(p, '#why'), /建築貸款 −2\.5%/);
   assert.equal(await p.$$eval('svg[data-m="pir"] path', l => l.length), 3);
   await fits(p); await shot(p, name);
-  await p.click('#lrange [data-k="0"]'); assert.match(await p.$eval('svg[data-m="bank"]', e => e.textContent), /2006/); await fits(p);
-  const [d3] = await Promise.all([p.waitForEvent('download'), p.click('#loancsv')]); assert.match(readFileSync(await d3.path(), 'utf8'), /2025Q3,台北市,房價所得比,15\.41,倍/);
+  await p.click('#lrange [data-k="0"]'); assert.match(await p.$eval('svg[data-m="bank"]', e => e.textContent), /2006/); assert.equal((await p.$$eval('svg[data-m="fresh"] path', l => l[1].getAttribute('d').split('M').length - 1)), 2); await fits(p);
+  const [d3] = await Promise.all([p.waitForEvent('download'), p.click('#loancsv')]); assert.match(readFileSync(await d3.path(), 'utf8'), /2025Q3,台北市,房價所得比,15\.41,倍/); assert.match(readFileSync(await d3.path(), 'utf8'), /2026-10,全國,建築貸款餘額,3374780,百萬元/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /2021 年第 1 季/); await fits(p);
 }
 // Rents (synthetic API response): quarters; the yield lags the rent by one quarter; one district below the floor.
@@ -135,7 +164,7 @@ const rentCell = (r, n = 20) => ({ r: quarters.map((_, i) => i > 3 ? r * 1.1 : r
 const rentRoute = r => r.fulfill({ json: { complete: true, periods: quarters, areas: Object.fromEntries(['新北市', '台北市', '板橋區', '大安區', '平溪區'].map(a => [a, rentCell(1000, a === '平溪區' ? 3 : 20)])) } });
 for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 }]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
-  await p.route('**/api/v1/rents', rentRoute); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
+  await p.route('**/api/v1/rents', rentRoute); await p.route('**/api/v1/supply', supplyRoute); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
   await p.click('#topic [data-k="rent"]');
   assert.match(await text(p, '#h1'), /新北市 2026 年第 3 季租金單價中位數 1,100 元\/坪，比去年同季高 10\.0%/); await fits(p);
   await p.click('#map [data-a="平溪區"]'); assert.match(await text(p, '#h1'), /樣本不足/); assert.match(await text(p, '#why'), /租約 3 件/);
@@ -143,6 +172,8 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 
   assert.match(await text(p, '#h1'), /台北市 2026 年第 2 季毛投報率 2\.4%，比去年同季高 0\.10 個百分點/); assert.match(await text(p, '#side'), /社會住宅60/); await fits(p);
   await p.click('#mode [data-k="yoy"]'); assert.match(await text(p, '#key'), /個百分點/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /實價登錄租金與毛投報率/); await fits(p);
+  // The yield on the overview is in percentage points; the supply page must keep its own unit.
+  await p.evaluate(() => { location.hash = 'supply'; }); await p.waitForSelector('svg.sup'); assert.match(await text(p, '#page'), /比去年同季 \+2\.6%/);
 }
 for (const [name, viewport] of [['wide', { width: 1280, height: 900 }], ['phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));

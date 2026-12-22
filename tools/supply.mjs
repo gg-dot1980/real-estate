@@ -91,6 +91,12 @@ export function findBulletinPdf(html) {
   return m ? m[1].replace(/&amp;/g, '&') : null;
 }
 
+// The first full date in a bulletin is its release date.
+export function bulletinDate(text) {
+  const d = String(text).normalize('NFKC').match(/(\d{3})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+  return d ? `${+d[1] + 1911}-${pad(d[2])}-${pad(d[3])}` : null;
+}
+
 // Reads the table "N 年第 a 季至 M 年第 b 季…各縣市待售新成屋宅數" (called 新建餘屋(待售)住宅 until 2022 Q2): one value per quarter,
 // then the change on the previous quarter. All 22 counties must add up to 全國.
 export function parseUnsoldText(text) {
@@ -113,8 +119,7 @@ export function parseUnsoldText(text) {
   const country = area.get('全國'); area.delete('全國');
   need(country && area.size === 22, `unsold: ${area.size}/22 counties`);
   quarters.forEach((q, i) => { const s = [...area.values()].reduce((a, v) => a + v[i], 0); need(s === country[i], `unsold: ${q} counties ${s} != 全國 ${country[i]}`); });
-  const d = t.match(/(\d{3})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
-  return { published_at: d ? `${+d[1] + 1911}-${pad(d[2])}-${pad(d[3])}` : null, items: quarters.map((period, i) => ({ period, values: Object.fromEntries(CITIES.map(([name, city]) => [city, area.get(name)[i]])) })) };
+  return { published_at: bulletinDate(t), items: quarters.map((period, i) => ({ period, values: Object.fromEntries(CITIES.map(([name, city]) => [city, area.get(name)[i]])) })) };
 }
 
 // docs: oldest first; a later bulletin replaces the quarters it repeats, because it carries the ministry's revisions.
@@ -123,4 +128,47 @@ export function buildUnsoldBatches(docs, { fetched_at }) {
   for (const { items, ...doc } of docs) for (const it of items) latest.set(it.period, { ...it, ...doc });
   return [...latest.values()].sort((a, b) => a.period < b.period ? -1 : 1).map(({ period, values, source_url, published_at, raw_sha256 }) => finalize({ metric: 'unsold_new_homes', source_id: 'moi-bulletin', period, source_url, quality: 'official', fetched_at, published_at, raw_sha256, expect: { areas: 2 },
     raw_summary: '內政部內政統計通報「待售新成屋」（2022 年第 2 季以前稱「新建餘屋（待售）住宅」）：屋齡 5 年內、仍維持第一次登記且有銷售可能性的住宅', rows: Object.entries(values).map(([area, value]) => ({ area, value })) }));
+}
+
+// ---------- 低度使用（用電）住宅 ----------
+// Half-yearly table in the same bulletins: 房屋稅籍住宅類數量, 低度使用宅數 and 比率 for three half-years.
+// 2020H1 and 2019 were published only once, in September 2021; the next bulletin revised 2020H2 (臺北市 67,669 -> 62,671)
+// without them, so they are not comparable with what follows and are left out.
+export const LOW_USE_FIRST = '2020H2';
+export const nextHalf = p => p.endsWith('H1') ? p.slice(0, 5) + '2' : `${+p.slice(0, 4) + 1}H1`;
+export const halfOf = ym => `${ym.slice(0, 4)}H${+ym.slice(5, 7) > 6 ? 2 : 1}`;
+export function parseLowUseText(text) {
+  const t = String(text).normalize('NFKC'), lines = t.split('\n');
+  const at = lines.findIndex(l => /^\s*表\s*\d+.*全國低度使用\s*\(用電\)\s*住宅宅數、比率/.test(l));
+  need(at >= 0, 'low use: table not found');
+  const first = lines.findIndex((l, i) => i > at && /^\s*全\s*國\s/.test(l));
+  need(first > 0, 'low use: 全國 not found');
+  // The 2021 bulletin names the billing months instead: 5、6 月 is the first half, 11、12 月 the second.
+  const head = lines.slice(at + 1, first).join('\n').matchAll(/(\d{3})\s*年\s*(上半年|下半年|5、6\s*月|11、12\s*月)/g);
+  const halves = [...head].map(m => `${+m[1] + 1911}H${/^(上|5)/.test(m[2]) ? 1 : 2}`), area = new Map();
+  need(halves.length === 3 && new Set(halves).size === 3, `low use: ${halves.length}/3 half-years`);
+  for (const l of lines.slice(first)) {
+    if (/資料來源|^\s*表\s*\d/.test(l)) break;
+    const r = l.trim().match(/^(全\s*國|[\u4e00-\u9fff]{2}[縣市])\s+(.+)$/); if (!r) continue;
+    const c = r[2].split(/\s+/); need(c.length === 9, `low use: ${r[1]} has ${c.length}/9 columns`);
+    area.set(r[1].replace(/\s/g, ''), halves.map((h, i) => {
+      const all = count(c[i * 3]), low = count(c[i * 3 + 1]), pct = c[i * 3 + 2], d = (pct.split('.')[1] || '').length;
+      need(all > 0 && low != null && low <= all && /^\d+(\.\d+)?$/.test(pct), `low use: ${r[1]} ${h} has a bad cell`);
+      // One-decimal tables were rounded from two decimals (新竹縣 2023H2: 8.446 -> 8.45 -> 8.5).
+      need(Math.abs(low / all * 100 - +pct) <= .5 / 10 ** d + (d < 2 ? .005 : 0) + 1e-9, `low use: ${r[1]} ${h} ${low}/${all} != ${pct}%`);
+      return { low, all };
+    }));
+  }
+  const country = area.get('全國'); area.delete('全國');
+  need(country && area.size === 22, `low use: ${area.size}/22 counties`);
+  halves.forEach((h, i) => { for (const k of ['low', 'all']) { const s = [...area.values()].reduce((a, v) => a + v[i][k], 0); need(s === country[i][k], `low use: ${h} counties ${s} != 全國 ${country[i][k]}`); } });
+  return { items: halves.map((period, i) => ({ period, values: Object.fromEntries(CITIES.map(([name, city]) => [city, area.get(name)[i]])) })) };
+}
+
+// Same rule as the unsold homes: docs oldest first, the latest bulletin wins.
+export function buildLowUseBatches(docs, { fetched_at }) {
+  const latest = new Map();
+  for (const { items, ...doc } of docs) for (const it of items) if (it.period >= LOW_USE_FIRST) latest.set(it.period, { ...it, ...doc });
+  return [...latest.values()].sort((a, b) => a.period < b.period ? -1 : 1).map(({ period, values, source_url, published_at, raw_sha256 }) => finalize({ metric: 'low_use_homes', source_id: 'moi-bulletin', period, source_url, quality: 'official', fetched_at, published_at, raw_sha256, expect: { areas: 2 },
+    raw_summary: '內政部內政統計通報「低度使用（用電）住宅」：房屋稅籍住宅中，平均每月用電 60 度以下的宅數（low）與房屋稅籍住宅總數（all）', rows: Object.entries(values).flatMap(([area, v]) => ['low', 'all'].map(segment => ({ area, segment, value: v[segment] }))) }));
 }
