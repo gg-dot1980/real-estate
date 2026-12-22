@@ -36,8 +36,10 @@ assert.match(readFileSync(await dl.path(), 'utf8'), /板橋區,430,636/);
 await p.fill('#find', '');
 await p.click('#city [data-k="1"]');
 assert.match(await text(p, '#h1'), /台北市 2026 年 9 月交易 423 件/); assert.match(await text(p, '#tpx'), /130\.17/);
-assert.equal(await p.$('#mode [data-k="ann"]'), null);
-await p.click('#mode [data-k="amt"]'); assert.match(await text(p, '#h1'), /140\.13 億元/);
+assert.equal(await p.$('#what [data-k="ann"]'), null);
+assert.deepEqual(await p.$$eval('#pick > .seg:not([hidden])', l => l.map(e => e.id)), ['city', 'what']); // city sits with the other switches
+await p.click('#mode [data-k="qty"]'); assert.match(await text(p, '#key'), /不到 20/); await p.click('#mode [data-k="yoy"]');
+await p.click('#what [data-k="amt"]'); assert.match(await text(p, '#h1'), /140\.13 億元/);
 await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100);
 assert.match(await text(p, '#page'), /加總一致/); assert.match(await text(p, '#page'), /D1 已驗證批次/); assert.match(await text(p, '#page'), /期別與缺漏/);
 await p.evaluate(() => { location.hash = 'credit'; }); await p.waitForTimeout(100);
@@ -53,11 +55,16 @@ const long = async route => {
 // Home prices (synthetic API response): both cities, one district below the 10-deal floor in the last month.
 const homeCell = (v, n = 20) => ({ n: months.map(() => n), u: months.map((_, i) => i === 59 ? v * 1.1 : v), un: months.map(() => n), m: months.map(() => v), t: months.map(() => v * 30), tn: months.map(() => n) });
 const priceRoute = r => r.fulfill({ json: { complete: true, periods: months, areas: Object.fromEntries(['新北市', '台北市', '板橋區', '大安區', '平溪區'].map(a => [a, { existing: homeCell(50, a === '平溪區' ? 3 : 20), new: homeCell(60), presale: homeCell(70) }])) } });
-assert.equal(await p.$eval('#pick', e => e.hidden), true); // no prices imported: no switch
+assert.equal(await p.$eval('#topic', e => e.hidden), true); // no prices imported: no switch
 for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 }]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/prices', priceRoute); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
+  // City and topic sit on one row and stay put when switching, whatever the headline length.
+  const spot = () => p.$$eval('#city, #topic', l => l.map(e => Math.round(e.getBoundingClientRect().top)));
+  const before = await spot(); assert.equal(before[0], before[1]);
+  await p.click('#city [data-k="1"]'); assert.deepEqual(await spot(), before); await p.click('#city [data-k="0"]');
   await p.click('#topic [data-k="price"]');
+  assert.deepEqual(await spot(), before);
   assert.match(await text(p, '#h1'), /新北市 2026 年 11 月中古屋單價中位數 55 萬元\/坪，比去年同月高 10\.0%/); await fits(p);
   await p.click('#map [data-a="平溪區"]'); assert.match(await text(p, '#h1'), /成交太少/); assert.match(await text(p, '#why'), /只有 3 件/); assert.match(await text(p, '#side'), /樣本不足/);
   await p.click('#city [data-k="1"]'); await p.click('#kind [data-k="presale"]'); await p.click('#what [data-k="ht"]');
@@ -105,7 +112,7 @@ for (const [name, viewport] of [['wide', { width: 1280, height: 900 }], ['phone'
   await p.focus('#tl'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowRight');
   assert.match(await text(p, '#h1'), /2024 年 12 月沒有資料/); assert.match(await text(p, '#side'), /期間有缺，不計算/);
   await shot(p, name + '-gap');
-  await p.click('#city [data-k="1"]'); await p.click('#mode [data-k="ann"]');
+  await p.click('#city [data-k="1"]'); await p.click('#what [data-k="ann"]');
   assert.match(await text(p, '#h1'), /台北市 2024 年買賣移轉 30,000 棟，比前一年多 25\.0%/); await fits(p);
   for (const h of ['credit', 'quality']) { await p.evaluate(x => { location.hash = x; }, h); await p.waitForTimeout(50); await fits(p); }
 }
