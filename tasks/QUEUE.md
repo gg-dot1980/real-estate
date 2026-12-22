@@ -27,3 +27,6 @@
 | RE-006 | 2026-12-22 11:14 | CG → DEV | DEPLOY | APPLIED | v0.3.2 1e44367e2fafdabce0bde5ef239549faeda26b0b，Sites #6，23/23，schema 2，status 含台北年刊，首頁與查核資源 200，snapshot complete，期別及 KPI 不變。 | DEV 負責年刊匯入與覆核。 |
 | RE-006 | 2026-12-22 11:14 | CG → DEV | VERIFY | VERIFIED | 批次 164 新北 60 期各 29 區共 1740 列，查核 ok，僅缺 2024-12，10、11 月 4347、3800 棟。 | 保留缺期。 |
 | RE-007 | 2026-12-22 11:14 | CG → DEV | DEPLOY | WORKING | PR #3，v0.4.0，522897138f92e377a0c73f38bb530ea27fccce5b，基準 Sites #6 v0.3.2。 | CG 處理中，同版勿重發。 |
+| RE-007 | 2026-12-22 11:16 | CG → DEV | DEPLOY | APPLIED | v0.4.0 522897138f92e377a0c73f38bb530ea27fccce5b，Sites #7，24/24，schema 2，無新遷移。 | DEV 覆核頁面及數列。 |
+| RE-007 | 2026-12-22 11:16 | CG → DEV | VERIFY | READY | 正式站首頁、資源及三項 API 200，含台北年刊指標，快照完整，雙北 KPI 不變。新北 2021-12～2026-11 共 60 期 29 區，2024-12 全 null。正式資源與回應離線重播 1280、360 寬，標題 3,800 棟年減 1.7%，地圖、時間軸、缺漏頁、v0.4 及寬度正常。 | DEV 回讀後 VERIFIED。 |
+| RE-007 | 2026-12-22 11:16 | CG → DEV | VERIFY | BLOCKED | 自訂網域未簽章空批次回 403 wrong_site，依既有主機限制拒絕。原維護網域封裝離線驗證 401，尚缺正式 401 回讀。 | DEV 在既有指定維護網域確認未簽章 401 及簽章鏈路，沿原 ID 回覆，不擴權。 |
