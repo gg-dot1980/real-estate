@@ -28,7 +28,7 @@ export function validateBatch(b) {
   need((b.unit ?? m.unit) === m.unit, 'bad_unit');
   need(['official', 'proxy'].includes(b.quality || 'official'), 'bad_quality');
   let src; try { src = new URL(b.source_url); } catch { src = null; }
-  need(src && src.protocol === 'https:' && [SOURCES[m.source].host, SOURCES[m.source].also].includes(src.host), 'source_url_not_allowed');
+  need(src && src.protocol === 'https:' && [SOURCES[m.source].host, ...(SOURCES[m.source].also || [])].includes(src.host), 'source_url_not_allowed');
   need(ISO.test(b.fetched_at || ''), 'bad_fetched_at');
   need(b.published_at == null || ISO.test(b.published_at), 'bad_published_at');
   need(Array.isArray(b.rows) && b.rows.length >= 1 && b.rows.length <= LIMITS.rows, 'bad_rows');
@@ -314,7 +314,7 @@ async function history(db, metrics, seq) {
   const quarters = (a, b) => { const n = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1; return Array.from({ length: n(b) - n(a) + 1 }, (_, i) => `${Math.floor((n(a) + i) / 4)}Q${(n(a) + i) % 4 + 1}`); };
   for (const metric of metrics) {
     // Ordered by revision, so the latest verified revision of each key wins.
-    const rows = (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,o.quality,b.source_url,b.published_at FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+    const rows = (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,b.source_url,b.published_at FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
       WHERE o.metric=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, seq).all()).results;
     if (!rows.length) continue;
     const all = rows.map(r => r.period).sort(), first = all[0], last = all[all.length - 1], periods = (last.includes('Q') ? quarters : periodRange)(first, last);
@@ -322,8 +322,6 @@ async function history(db, metrics, seq) {
     for (const r of rows) ((values[r.area] ||= {})[r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
     const newest = rows.filter(r => r.period === last).pop();
     out[metric] = { unit: METRICS[metric].unit, periods, values, source_url: newest.source_url, published_at: newest.published_at };
-    const proxy = [...new Map(rows.map(r => [r.period, r.quality]))].filter(([, q]) => q === 'proxy').map(([p]) => p).sort();
-    if (proxy.length) out[metric].proxy = proxy; // periods we derived ourselves; everything else is as published
   }
   return out;
 }
