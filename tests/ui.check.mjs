@@ -136,6 +136,27 @@ for (const [name, viewport] of [['causes-wide', { width: 1280, height: 900 }], [
   const [d5] = await Promise.all([p.waitForEvent('download'), p.click('#movecsv')]); assert.match(readFileSync(await d5.path(), 'utf8'), /2022-09,2000,20,,250,150,4000,40,,500,300/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /繼承、贈與與法拍移轉/); await fits(p);
 }
+// Renewal, unsafe rebuilds and social homes (synthetic API response): hidden without data, a partial last year, two districts per city with cases.
+const geoNames = await p.evaluate(() => geo.map(g => [g.n, g.c ? '台北市' : '新北市'])), of = c => geoNames.filter(g => g[1] === c).map(g => g[0]);
+const plans = (c, from, through, segs) => { const years = Array.from({ length: 2027 - from }, (_, i) => String(from + i)); return { years, through, source_url: 'https://uro.gov.taipei/', values: Object.fromEntries(of(c).map(a => [a, Object.fromEntries(Object.entries(segs).map(([s, n]) => [s, years.map(() => a === '大安區' ? n : a === '板橋區' ? n * 2 : 0)]))])) }; };
+const homesOf = (names, segs) => ({ period: '2026-12', source_url: 'https://sh.hurc.org.tw/', areas: Object.fromEntries(names.map(a => [a, Object.fromEntries(Object.entries(segs).map(([s, n]) => [s, ['大安區', '板橋區', '台北市', '新北市'].includes(a) ? [n, 1] : [0, 0]]))])) });
+const renewData = { complete: true, plans: { renewal: { 台北市: plans('台北市', 2002, '2026-11-30', { approved: 1, building: 1, done: 1 }), 新北市: plans('新北市', 2002, '2026-07-08', { all: 3 }) }, unsafe: { 台北市: plans('台北市', 2017, '2026-11-30', { valid: 20, void: 5 }), 新北市: plans('新北市', 2017, '2026-11-25', { all: 10 }) } },
+  social: { taipei: homesOf([...of('台北市'), '台北市'], { done: 1000, building: 200, planned: 0, shared: 5228 }), ntpc: homesOf([...of('新北市'), '新北市'], { done: 400, building: 50, planned: 7 }), central: homesOf(geoNames.map(g => g[0]), { done: 30, building: 60, planned: 0 }) } };
+assert.equal(await p.evaluate(() => /都更與社宅/.test(document.querySelector('nav').textContent)), false);
+for (const [name, viewport] of [['renewal-wide', { width: 1280, height: 900 }], ['renewal-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/renewal', r => r.fulfill({ json: renewData })); await p.goto(S + '#renewal'); await p.waitForFunction(() => document.querySelector('svg.sup rect'));
+  assert.match(await text(p, '#why'), /2021 到 2025 年核定的都市更新案：台北市 15 件，新北市 30 件/); // the partial 2026 is not counted
+  assert.match(await text(p, '#page'), /台北市的清冊到 2026 年 11 月 30 日，新北市的清冊到 2026 年 7 月 8 日/); assert.match(await text(p, '#page'), /板橋區30100/);
+  assert.match(await text(p, '#page'), /板橋區4301107[\s\S]*不分區400507/);
+  assert.equal(await p.$$eval('svg.sup rect[opacity]', l => l.length), 2); await fits(p); await shot(p, name);
+  await p.click('#scity [data-k="1"]'); await p.click('#rspan [data-k="0"]'); await p.click('#rkind [data-k="unsafe"]');
+  assert.match(await text(p, '#why'), /2017 到 2026 年核定的危老重建案：台北市 250 件，新北市 200 件/); assert.match(await text(p, '#page'), /大安區752525050/); assert.match(await text(p, '#page'), /5,228 戶來自都更/); await fits(p);
+  assert.equal(await p.$$eval('.scroll', l => l.every(e => e.scrollWidth <= e.clientWidth)), true);
+  const [d6] = await Promise.all([p.waitForEvent('download'), p.click('#renewcsv')]); assert.match(readFileSync(await d6.path(), 'utf8'), /台北市,大安區,危老重建,2026,已失效,5,2026-11-30/);
+  const [d7] = await Promise.all([p.waitForEvent('download'), p.click('#socialcsv')]); assert.match(readFileSync(await d7.path(), 'utf8'), /新北市,不分區,市府,規劃中,7,1,2026-12/);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /都更、危老與社會住宅/); await fits(p);
+}
 // Mortgages (synthetic API response): two areas by quarter, a national monthly rate and one gap.
 const line = (n, f) => ({ all: Array.from({ length: n }, (_, i) => f(i)) });
 const loanRoute = r => r.fulfill({ json: { complete: true, series: {
