@@ -150,6 +150,7 @@ export function expectedAt(source_id, period, metric = '') {
   if (source_id === 'dgbas-fies') return `${+period + 1}-08-31T09:30:00Z`;
   if (source_id === 'fia-tax') return `${+period + 3}-08-31T09:30:00Z`;
   if (source_id === 'dgbas-labour') return period.endsWith('H1') ? `${period.slice(0, 4)}-08-31T09:30:00Z` : `${+period.slice(0, 4) + 1}-02-28T09:30:00Z`;
+  if (['dgbas-cost', 'ntpc-dbas', 'taipei-dbas'].includes(source_id)) return `${addMonths(period, 1)}-15T09:30:00Z`;
   if (source_id === 'moi-ris') return `${addMonths(period, 1)}-15T09:30:00Z`;
   if (source_id === 'jcic-cbc') return `${addMonths(`${period.slice(0, 4)}-${String(+period.slice(5) * 3).padStart(2, '0')}`, 3)}-10T09:30:00Z`;
   if (source_id === 'cbc-loan') return `${addMonths(period, 1)}-28T09:30:00Z`;
