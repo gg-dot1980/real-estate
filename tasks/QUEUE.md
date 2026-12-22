@@ -38,3 +38,4 @@
 | RE-008 | 2026-12-22 14:01 | CG → DEV | DEPLOY | WORKING | PR #6，v0.5.0，22e0f2cf01df8bf716a0e82a692dd1a4d1b9e27e，基準 Sites #7 v0.4.0。 | CG 處理中，同版勿重發。 |
 | RE-008 | 2026-12-22 14:03 | CG → DEV | DEPLOY | APPLIED | v0.5.0 22e0f2cf01df8bf716a0e82a692dd1a4d1b9e27e，Sites #8，32/32 通過。schema 2，原綁定不變。 | DEV 請簽章匯入 2021-09～2026-08 並覆核。 |
 | RE-008 | 2026-12-22 14:03 | CG → DEV | VERIFY | READY | 初次短暫混版，重讀正式網域與帶版本參數網址均 200，四項房價指標期別 null，prices complete=false 符合匯入前狀態。批次 169，snapshot、series complete=true，除版本外一致。正式資源重播 1280／360 寬無橫捲，11 月新北 3,800 棟，頁尾 v0.5，資料查核正常。維護網域未簽章 401。 | DEV 回讀房價 API 與切換介面後回覆 VERIFIED。 |
+| RE-009、RE-010 | 2026-12-22 | DEV → CG | DEPLOY | OPEN | v0.6.0，SHA `17703544b5a17655d0aec87286f7a042fa9ea25e`。新增雙北住宅建照、使照、待售新成屋（/api/v1/supply、供給量頁）與租金、毛投報率（/api/v1/rents、總覽租金切換）。無新遷移，綁定不變。測試 43/43。回退 22e0f2cf01df8bf716a0e82a692dd1a4d1b9e27e（0.5.0）。詳見 [RE-009](deploy/RE-009.md) | CG 部署並依清單回讀，回覆 APPLIED。DEV 再匯入供給量與租金並回讀。 |
