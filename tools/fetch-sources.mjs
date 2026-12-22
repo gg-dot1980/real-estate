@@ -8,7 +8,7 @@
 //   RE_BASE=https://<site> RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs [options]
 //   options: --dry-run          parse and print, no writes (no key needed; RE_BASE optional)
 //            --since YYYY-MM    backfill from this period (yearbook: from that year; default: latest verified period on the site)
-//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|jcic|afford|landreg|causes   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋,
+//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|jcic|afford|landreg|causes   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋與低度使用住宅,
 //                                loan = 五大銀行購屋貸款利率, jcic = 聯徵中心新承做房貸, afford = 房價負擔能力, only with --since, landreg = 內政部 全市移轉原因, causes = 新北各區移轉原因)
 //            --out DIR          also write built batches to DIR
 //            --report FILE      write the run report (JSON, no secrets) to FILE
@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { NTPC_PDFS, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, findTaipeiKeyPdf, parseTaipeiKeyPdfText, finalize, TAIPEI_YEARBOOK_LIST, TAIPEI_YEARBOOK_READ, parseTaipeiYearbookList, parseTaipeiYearbookText, expectedAt, addMonths, sha256 } from './sources.mjs';
 import { LVR_FIRST, LVR_LIST, LVR_SEASON, LVR_HISTORY, LVR_CURRENT, LVR_FILES, parseLvrRange, parseLvrHistory, parseLvrCsv, assertContiguous, seasonsBetween, lastLvrPeriod, buildLvrBatches,
   LVR_RENT_FILES, RENT_FIRST, parseRentRange, parseRentCsv, quarterOf, lastFullQuarter, nextQuarter, buildRentBatches } from './lvr.mjs';
-import { PERMIT_KINDS, PERMIT_URL, parsePermitCsv, buildPermitBatches, BULLETIN_LIST, BULLETIN_ARCHIVE, parseBulletinList, findBulletinPdf, parseUnsoldText, buildUnsoldBatches } from './supply.mjs';
+import { PERMIT_KINDS, PERMIT_URL, parsePermitCsv, buildPermitBatches, BULLETIN_LIST, BULLETIN_ARCHIVE, parseBulletinList, findBulletinPdf, bulletinDate, parseUnsoldText, buildUnsoldBatches, parseLowUseText, buildLowUseBatches, nextHalf, halfOf } from './supply.mjs';
 import { TAIPEI_DISTRICTS } from '../src/registry.js';
 import { LOAN_RATE_URL, LOAN_RATE_FIRST, parseLoanRateCsv, buildLoanRateBatches, buildAffordBatches, JCIC_PAGE, JCIC_FIRST, findJcicTable, parseJcicOds, buildJcicBatches } from './mortgage.mjs';
 import { CITY_FIRST, CITY_URL, parseCityCsv, buildCityBatches, NTPC_REPORT, NTPC_REPORT_OLD, NTPC_REPORT_FIRST, NTPC_REPORT_XLS, parseNtpcReport, parseNtpcOldReport, buildNtpcBatches, taipeiReadRows, parseTaipeiYearbookCauses, buildTaipeiBatch } from './transfers.mjs';
@@ -324,33 +324,46 @@ async function permitPass({ fetchImpl, since, now, enabled, actual }) {
 }
 
 // 待售新成屋: two quarters every half year in a PDF bulletin. By default the newest bulletin on the news list; with --since also the archive.
-async function unsoldPass({ fetchImpl, pdfToText, since, now, enabled, actual }) {
-  const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now), metric = 'unsold_new_homes', note = 'expected_at 為估計（上半年次年 2 月、下半年次年 7 月）';
-  if (!enabled) { out.notes.push('站台尚未提供 unsold_new_homes 指標，待售新成屋略過'); return out; }
-  let next = actual ? nextQuarter(actual) : quarterOf(addMonths(tpeMonth(now), -12));
+async function unsoldPass({ fetchImpl, pdfToText, since, now, enabled, actual, lowUse, lowUseActual }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now), note = 'expected_at 為估計（上半年次年 2 月、下半年次年 7 月）';
+  const yearAgo = addMonths(tpeMonth(now), -12);
+  // Two tables from the same PDFs. Each is parsed on its own, so a layout change in one does not stop the other.
+  const tables = [
+    { metric: 'unsold_new_homes', name: '待售新成屋', on: enabled, parse: parseUnsoldText, build: buildUnsoldBatches, step: nextQuarter, at: quarterOf, next: actual ? nextQuarter(actual) : quarterOf(yearAgo) },
+    { metric: 'low_use_homes', name: '低度使用住宅', on: lowUse, parse: parseLowUseText, build: buildLowUseBatches, step: nextHalf, at: halfOf, next: lowUseActual ? nextHalf(lowUseActual) : halfOf(yearAgo) },
+  ].filter(t => t.on || (out.notes.push(`站台尚未提供 ${t.metric} 指標，${t.name}略過`), false));
+  const failed = (t, e) => {
+    out.checks.push({ metric: t.metric, area: '_batch', period: t.next, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message.slice(0, 200) });
+    out.notes.push(`${t.name}失敗：${e.message}`);
+  };
+  if (!tables.length) return out;
+  const docs = [], urls = since ? [...BULLETIN_ARCHIVE] : [];
   try {
-    const docs = [], urls = since ? [...BULLETIN_ARCHIVE] : [], html = async u => { const r = await get(fetchImpl, u); if (r.status !== 200) throw new Error(`${u}: ${r.error || 'HTTP ' + r.status}`); return r.buf.toString('utf8'); };
+    const html = async u => { const r = await get(fetchImpl, u); if (r.status !== 200) throw new Error(`${u}: ${r.error || 'HTTP ' + r.status}`); return r.buf.toString('utf8'); };
     const pages = (await Promise.all([1, 2].map(p => html(BULLETIN_LIST(p))))).flatMap(parseBulletinList);
     for (const p of (since ? pages.reverse() : pages.slice(0, 1))) { const u = findBulletinPdf(await html(p)); if (!u) throw new Error('no PDF on ' + p); urls.push(u); }
     if (!pages.length) out.notes.push('新聞列表目前沒有待售新成屋通報');
     for (const source_url of urls) {
       const r = await get(fetchImpl, source_url);
       if (!isPdf(r)) throw new Error(r.error || `HTTP ${r.status} not a PDF`);
-      docs.push({ ...parseUnsoldText(pdfToText(r.buf)), source_url, raw_sha256: sha256(r.buf) });
+      const text = pdfToText(r.buf);
+      docs.push({ text, source_url, published_at: bulletinDate(text), raw_sha256: sha256(r.buf) });
     }
-    out.batches.push(...buildUnsoldBatches(docs, { fetched_at }).filter(b => !since || b.period >= quarterOf(since)));
-    if (out.batches.length) {
-      const last = out.batches.at(-1);
-      out.releases.push({ source_id: 'moi-bulletin', metric, period: last.period, expected_at: expectedAt('moi-bulletin', last.period), published_at: last.published_at, note });
-      if (nextQuarter(last.period) > next) next = nextQuarter(last.period);
-      out.notes.push(`待售新成屋 ${out.batches[0].period} 至 ${last.period}，${urls.length} 份通報`);
-    }
-    const exp = expectedAt('moi-bulletin', next);
-    out.releases.push({ source_id: 'moi-bulletin', metric, period: next, expected_at: exp, note });
-    if (new Date(exp) <= now) out.checks.push({ metric, area: '_batch', period: next, status: 'missing', reason: 'not_published' });
-  } catch (e) {
-    out.checks.push({ metric, area: '_batch', period: next, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message.slice(0, 200) });
-    out.notes.push(`待售新成屋失敗：${e.message}`);
+  } catch (e) { for (const t of tables) failed(t, e); return out; }
+  for (const t of tables) {
+    try {
+      const built = t.build(docs.map(({ text, ...doc }) => ({ ...doc, items: t.parse(text).items })), { fetched_at }).filter(b => !since || b.period >= t.at(since));
+      out.batches.push(...built);
+      if (built.length) {
+        const last = built.at(-1);
+        out.releases.push({ source_id: 'moi-bulletin', metric: t.metric, period: last.period, expected_at: expectedAt('moi-bulletin', last.period), published_at: last.published_at, note });
+        if (t.step(last.period) > t.next) t.next = t.step(last.period);
+        out.notes.push(`${t.name} ${built[0].period} 至 ${last.period}，${urls.length} 份通報`);
+      }
+      const exp = expectedAt('moi-bulletin', t.next);
+      out.releases.push({ source_id: 'moi-bulletin', metric: t.metric, period: t.next, expected_at: exp, note });
+      if (new Date(exp) <= now) out.checks.push({ metric: t.metric, area: '_batch', period: t.next, status: 'missing', reason: 'not_published' });
+    } catch (e) { failed(t, e); }
   }
   return out;
 }
@@ -454,7 +467,7 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
 const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'jcic', 'afford', 'landreg', 'causes'];
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, loan, jcic, afford, landreg, causes }) {
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, lowUse, loan, jcic, afford, landreg, causes }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -473,7 +486,8 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
   const home = status?.metrics?.find(m => m.metric === 'home_sales');
   passes.lvr = () => lvrPass({ fetchImpl, unzip, now, since, enabled: lvr ?? !!home, rent: rent ?? !!status?.metrics?.some(m => m.metric === 'home_rentals'), verifiedAt: home?.verified_at });
   passes.permit = () => permitPass({ fetchImpl, now, since, enabled: permit ?? !!status?.metrics?.some(m => m.metric === 'home_permit_floor'), actual: actual('home_permit_floor') });
-  passes.unsold = () => unsoldPass({ fetchImpl, pdfToText, now, since, enabled: unsold ?? !!status?.metrics?.some(m => m.metric === 'unsold_new_homes'), actual: actual('unsold_new_homes') });
+  passes.unsold = () => unsoldPass({ fetchImpl, pdfToText, now, since, enabled: unsold ?? !!status?.metrics?.some(m => m.metric === 'unsold_new_homes'), actual: actual('unsold_new_homes'),
+    lowUse: lowUse ?? !!status?.metrics?.some(m => m.metric === 'low_use_homes'), lowUseActual: actual('low_use_homes') });
   passes.loan = () => loanPass({ fetchImpl, now, since, enabled: loan ?? !!status?.metrics?.some(m => m.metric === 'house_loan_rate'), actual: actual('house_loan_rate') });
   // The site has listed new_mortgage_ltv since v0.2, but accepts this source only together with house_loan_rate (v0.7).
   passes.jcic = () => jcicPass({ fetchImpl, unzip, now, since, enabled: jcic ?? !!status?.metrics?.some(m => m.metric === 'house_loan_rate'), actual: actual('new_mortgage_ltv') });
@@ -518,7 +532,7 @@ async function main() {
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
   const only = dryRun && arg('--source');
-  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : ['unsold', 'loan', 'jcic', 'afford', 'landreg', 'causes'].includes(only) ? { [only]: true } : {}) });
+  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : ['loan', 'jcic', 'afford', 'landreg', 'causes'].includes(only) ? { [only]: true } : {}) });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');
