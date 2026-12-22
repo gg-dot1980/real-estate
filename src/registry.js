@@ -38,6 +38,7 @@ export const BUYER_GROUPS = {
   buyer_income: { i0: [0, 60], i60: [60, 100], i100: [100, 200], i200: [200, 300], i300: [300] },
   buyer_home_age: { h0: [0, 3], h3: [3, 12], h12: [12, 21], h21: [21, 30], h30: [30] },
 };
+export const OWNER_SEGMENTS = ['h1', 'h2', 'h3', 'h4', 'h5']; // 持有 1、2、3、4 戶、5 戶以上
 export const SOCIAL_STAGES = ['done', 'building', 'planned']; // 已完工、興建中（含已決標待開工）、規劃中
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
@@ -55,7 +56,7 @@ export const SOURCES = {
   'ntpc-dbas': { org: '新北市政府主計處', title: '新北市營造工程物價指數', cadence: 'monthly', host: 'data.gov.tw', also: ['data.ntpc.gov.tw'] },
   'dgbas-fies': { org: '行政院主計總處', title: '家庭收支調查', cadence: 'yearly', host: 'www.stat.gov.tw' },
   'dgbas-labour': { org: '行政院主計總處', title: '人力資源調查縣市別失業率', cadence: 'every 6 months', host: 'data.gov.tw' },
-  'fia-tax': { org: '財政部財政資訊中心', title: '綜合所得稅各區所得統計', cadence: 'yearly', host: 'data.gov.tw' },
+  'fia-tax': { org: '財政部財政資訊中心', title: '綜合所得稅各區所得統計、非自住房屋歸戶統計', cadence: 'yearly', host: 'data.gov.tw', also: ['www.fia.gov.tw'] },
   'moi-land': { org: '內政部地政司', title: '歷年公告土地現值與公告地價調幅', cadence: 'yearly', host: 'opdadm.moi.gov.tw' },
   'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：低度使用住宅與待售新成屋', cadence: 'every 6 months', host: 'ws.moi.gov.tw' },
@@ -136,6 +137,9 @@ export const METRICS = {
   // 所得與就業。household_income 是每戶可支配所得；district_income 是每個申報戶的綜合所得總額，兩者定義不同，不可相接。
   household_income: { source: 'dgbas-fies', unit: '元', period: YEAR, areas: [...CITIES, '全國'], segments: ['median', 'mean'], integer: true, complete: true, min: 100000 },
   district_income: { source: 'fia-tax', unit: '千元', period: YEAR, areas: DISTRICTS, segments: ['median', 'mean'], integer: true, complete: true, min: 1 },
+  // 非自住住家用房屋的持有人數，依在該市持有的戶數。年度 N 是 N-1 年 7 月到 N 年 6 月。不含法人與共有房屋；戶數不含自住的房子。
+  // 兩市各自歸戶，同一人在兩市都有就各算一次，不可相加。2025 年度起來源不分縣市。
+  extra_home_owners: { source: 'fia-tax', unit: '人', period: YEAR, areas: CITIES, segments: OWNER_SEGMENTS, integer: true, complete: true, min: 0 },
   unemployment_rate: { source: 'dgbas-labour', unit: '%', period: HALF, areas: [...CITIES, '全國'], segments: ['all'], complete: true, min: 0.1, max: 30 },
   // 供給量：來源只到縣市層級，不拆行政區。build 建照（核准興建）、use 使照（完工），只取住宿類（H類）住宅。
   home_permit_floor: { source: 'moi-permit', unit: '平方公尺', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },
