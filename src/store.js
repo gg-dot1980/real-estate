@@ -1,5 +1,5 @@
 // Housing D1 data access. All SQL is fixed and parameterised.
-import { METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, HOME_SEGMENTS } from './registry.js';
+import { METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, HOME_SEGMENTS, RENT_SEGMENTS } from './registry.js';
 import { sha256hex, b64url, b64decode } from './auth.js';
 
 export class InputError extends Error {
@@ -305,5 +305,46 @@ export async function prices(db, env = {}) {
   }
   for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]]) for (const s of HOME_SEGMENTS)
     cell(city, s).n = periods.map((_, i) => { const v = list.map(a => areas[a]?.[s]?.n[i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); });
+  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas };
+}
+
+// Housing supply, both cities, whole history: monthly permits (建照 build, 使照 use; ㎡ and cases) and quarterly unsold new homes.
+// Missing periods stay null.
+export async function supply(db, env = {}) {
+  const seq = await headSeq(db), out = {};
+  const quarters = (a, b) => { const n = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1; return Array.from({ length: n(b) - n(a) + 1 }, (_, i) => `${Math.floor((n(a) + i) / 4)}Q${(n(a) + i) % 4 + 1}`); };
+  for (const metric of ['home_permit_floor', 'home_permit_cases', 'unsold_new_homes']) {
+    // Ordered by revision, so the latest verified revision of each key wins.
+    const rows = (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,b.source_url,b.published_at FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+      WHERE o.metric=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, seq).all()).results;
+    if (!rows.length) continue;
+    const all = rows.map(r => r.period).sort(), first = all[0], last = all[all.length - 1], periods = (last.includes('Q') ? quarters : periodRange)(first, last);
+    const at = new Map(periods.map((p, i) => [p, i])), values = {};
+    for (const r of rows) ((values[r.area] ||= {})[r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
+    const newest = rows.filter(r => r.period === last).pop();
+    out[metric] = { unit: METRICS[metric].unit, periods, values, source_url: newest.source_url, published_at: newest.published_at };
+  }
+  return { complete: !!(out.home_permit_floor || out.unsold_new_homes), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+}
+
+// Rents and gross yield (實價登錄租賃), by quarter of contract. r/rn rent per ping and its sample, t/tn monthly rent and its sample,
+// y/yn gross yield and the smaller of its two samples, p the existing-home price used for it; market/social/sublet contract counts.
+const RENT = { home_rent_unit: ['r', 'rn'], home_rent_total: ['t', 'tn'], home_rent_yield: ['y', 'yn'], home_rent_yield_price: ['p'] };
+export async function rents(db, env = {}) {
+  const seq = await headSeq(db);
+  const last = (await db.prepare("SELECT MAX(period) p FROM batches WHERE metric='home_rentals' AND status='verified' AND seq<=?").bind(seq).first()).p;
+  if (!last) return { complete: false, batch_seq: seq };
+  const read = async metric => (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,m.sample FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+    WHERE o.metric=? AND o.period>=? AND o.period<=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, +last.slice(0, 4) - 5 + last.slice(4), last, seq).all()).results;
+  const counts = await read('home_rentals'), q = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1;
+  const first = Math.min(...counts.map(r => q(r.period))), periods = Array.from({ length: q(last) - first + 1 }, (_, i) => Math.floor((first + i) / 4) + 'Q' + ((first + i) % 4 + 1)), areas = {};
+  const cell = a => areas[a] ||= Object.fromEntries([...Object.values(RENT).flat(), ...RENT_SEGMENTS].map(k => [k, periods.map(() => null)]));
+  for (const r of counts) cell(r.area)[r.segment][q(r.period) - first] = r.value;
+  for (const [metric, [v, n]] of Object.entries(RENT)) for (const r of await read(metric)) {
+    const i = q(r.period) - first; if (i < 0) continue;
+    cell(r.area)[v][i] = r.value; if (n) cell(r.area)[n][i] = r.sample;
+  }
+  for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]]) for (const s of RENT_SEGMENTS)
+    cell(city)[s] = periods.map((_, i) => { const v = list.map(a => areas[a]?.[s][i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); });
   return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas };
 }
