@@ -69,3 +69,4 @@ nav{display:flex;gap:4px;overflow-x:auto}nav button{border:0;background:none;col
 .names td:first-child{white-space:normal}.names th:first-child{width:23%}@media(max-width:560px){.names table{font-size:13px}.names th{font-size:12px}.names td,.names th{padding-inline:2px}}
 .r.age{grid-template-columns:4.2em minmax(0,1fr) 5.2em 5.6em;min-height:32px;cursor:default}.agebar{display:flex;height:16px;border-radius:3px;overflow:hidden}.agebar i{display:block;height:100%}
 @media(max-width:560px){.r.age{grid-template-columns:3.4em minmax(0,1fr) 4.6em 4.8em}}
+.r.age.buyer{grid-template-columns:4.2em minmax(0,1fr) 6em 5.6em}.r.buyer.h span{white-space:nowrap}.bands th:first-child{width:37%}@media(max-width:560px){.r.age.buyer{grid-template-columns:3.4em minmax(0,1fr) 5.4em 4.6em}}
