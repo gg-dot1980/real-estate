@@ -254,3 +254,33 @@ export async function snapshot(db, env = {}) {
     districts, taipei, taipeiKpi: kpi, loans, totals: { ntpc: await Promise.all(np.map(async p => (await db.prepare(
       "SELECT expected_total t FROM batches WHERE metric='building_transfers' AND period=? AND status='verified' AND seq<=? ORDER BY seq DESC LIMIT 1").bind(p, seq).first()).t)) } };
 }
+
+// Time series for the overview page: every period in the window is listed, and a period
+// without a verified value stays null so that gaps are visible (never zero filled).
+const SERIES = ['building_transfers', 'taipei_transactions', 'taipei_transaction_amount', 'housing_price_index', 'taipei_building_transfers'];
+const WINDOW = { month: 60, year: 10 };
+function periodRange(first, last) {
+  if (/^\d{4}$/.test(last)) return Array.from({ length: +last - +first + 1 }, (_, i) => String(+first + i));
+  const n = p => +p.slice(0, 4) * 12 + +p.slice(5) - 1;
+  return Array.from({ length: n(last) - n(first) + 1 }, (_, i) => { const t = n(first) + i; return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0'); });
+}
+function windowStart(last) {
+  if (/^\d{4}$/.test(last)) return String(+last - WINDOW.year + 1);
+  const t = +last.slice(0, 4) * 12 + +last.slice(5) - WINDOW.month;
+  return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0');
+}
+export async function series(db, env = {}) {
+  const seq = await headSeq(db), out = {};
+  for (const metric of SERIES) {
+    const last = (await db.prepare("SELECT MAX(period) p FROM batches WHERE metric=? AND status='verified' AND seq<=?").bind(metric, seq).first()).p;
+    if (!last) continue;
+    // Ordered by revision, so the latest verified revision of each key wins.
+    const rows = (await db.prepare(`SELECT o.area,o.period,o.segment,o.unit,o.value FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+      WHERE o.metric=? AND o.period>=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, windowStart(last), seq).all()).results;
+    if (!rows.length) continue;
+    const periods = periodRange(rows.reduce((a, r) => r.period < a ? r.period : a, last), last), at = new Map(periods.map((p, i) => [p, i])), values = {};
+    for (const r of rows) (values[r.segment === 'all' ? r.area : r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
+    out[metric] = { unit: rows[0].unit, periods, values };
+  }
+  return { complete: !!out.building_transfers, batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+}
