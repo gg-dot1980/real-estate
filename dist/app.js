@@ -1,7 +1,7 @@
 'use strict';
 // 市場總覽：地圖、時間軸與各區熱度共用同一組狀態 S。數列取自 /api/v1/series，頁面快照取自 /api/v1/snapshot。
 const $ = id => document.getElementById(id);
-const PAGES = [['overview', '市場總覽'], ['supply', '供給量'], ['causes', '繼承與法拍'], ['credit', '房貸與資金'], ['quality', '資料查核']];
+const PAGES = [['overview', '市場總覽'], ['supply', '供給量'], ['renewal', '都市更新'], ['causes', '繼承與法拍'], ['credit', '房貸與資金'], ['quality', '資料查核']];
 const CITY = ['新北市', '台北市'];
 let data = snapshot, origin = '內建快照', L = fromSnapshot(snapshot), H = null; // H：實價登錄房價，取自 /api/v1/prices
 const S = { city: 0, topic: 'deal', kind: 'existing', what: 'hu', rent: 'ru', level: 'qty', met: 'tx', at: {}, wide: false, area: null, mode: 'yoy', sort: 'v', find: '', zoom: 0 };
@@ -335,7 +335,7 @@ function quality() {
     + group('期別與缺漏', table(['指標', '期間', '缺全市值', '各區齊全'], cover) + '<p>缺漏期別在圖上以斜線表示，不補零也不推估。</p>')
     + group('公開資料來源', data.sources.map((_, i) => '<div class="line">' + source(i) + '</div>').join(''))
     + (td ? group('已接入分區統計', `<div class="line"><b>台北市 12 區交易件數與總額</b>　<span class="tag">已接入</span><p>${td.periods.map(ym).join('、')}，取自臺北市地政局新聞稿附件，12 區加總與全市一致。</p></div>` + table(['行政區', ym(td.period) + ' 件數', '總額（億元）'], td.rows.map(([n, a, b]) => [n, f(a), b == null ? '—' : b.toFixed(2)]))) : '')
-    + has + rentQuality() + sup + (T ? moveQuality() : '') + (M ? loanQuality() : '') + group('資料缺口', data.gaps.map((_, i) => i || !H ? gap(i) : '').join(''));
+    + has + rentQuality() + sup + (W ? renewQuality() : '') + (T ? moveQuality() : '') + (M ? loanQuality() : '') + group('資料缺口', data.gaps.map((_, i) => i || !H ? gap(i) : '').join(''));
 }
 
 // ---------- 組頁 ----------
@@ -352,15 +352,15 @@ function draw() {
   head(); timeline(); map(); side(); heat(); index();
 }
 function render() {
-  const h = location.hash.slice(1), pages = PAGES.filter(p => (p[0] !== 'supply' || U) && (p[0] !== 'causes' || T)), page = pages.some(p => p[0] === h) ? h : 'overview', over = page === 'overview';
+  const h = location.hash.slice(1), pages = PAGES.filter(p => (p[0] !== 'supply' || U) && (p[0] !== 'causes' || T) && (p[0] !== 'renewal' || W)), page = pages.some(p => p[0] === h) ? h : 'overview', over = page === 'overview';
   document.querySelector('nav').innerHTML = pages.map(([k, t]) => `<button ${k === page ? 'aria-current="page"' : ''} onclick="location.hash='${k}'">${t}</button>`).join('');
   if (data.version) $('ver').textContent = 'v' + data.version.replace(/\.0$/, '');
   document.querySelector('.stamp').textContent = (data.origin === 'd1' ? 'D1 已驗證　' : '資料快照　') + data.date + (data.origin === 'd1' ? '' : '　·　' + origin);
   $('overview').hidden = $('ctl').hidden = !over; $('page').hidden = over;
   if (over) return draw();
-  tip(); title(PAGES.find(p => p[0] === page)[1]); $('why').textContent = page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
-  $('page').innerHTML = page === 'supply' ? supplyPage() : page === 'causes' ? movePage() : page === 'credit' ? credit() : quality();
-  if (page === 'supply') supplyDraw(); else if (page === 'causes') moveDraw(); else if (page === 'credit' && M) loanDraw();
+  tip(); title(PAGES.find(p => p[0] === page)[1]); $('why').textContent = page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'renewal' ? renewWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
+  $('page').innerHTML = page === 'supply' ? supplyPage() : page === 'causes' ? movePage() : page === 'renewal' ? renewPage() : page === 'credit' ? credit() : quality();
+  if (page === 'supply') supplyDraw(); else if (page === 'causes') moveDraw(); else if (page === 'renewal') renewDraw(); else if (page === 'credit' && M) loanDraw();
 }
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
 $('sort').onchange = e => { S.sort = e.target.value; heat(); };
@@ -373,9 +373,9 @@ render();
 // 伺服器版：D1 有完整已驗證批次才換掉內建快照，失敗時保留內建快照與原期別並標示原因。
 if (location.protocol !== 'file:') {
   const get = p => fetch(p, { cache: 'no-store', credentials: 'same-origin' }).then(r => r.ok ? r.json() : Promise.reject(r.status));
-  Promise.all([get('api/v1/snapshot'), get('api/v1/series').catch(() => null), get('api/v1/prices').catch(() => null), get('api/v1/supply').catch(() => null), get('api/v1/rents').catch(() => null), get('api/v1/mortgage').catch(() => null), get('api/v1/transfers').catch(() => null)]).then(([d, s, h, u, r, m, t]) => {
+  Promise.all([get('api/v1/snapshot'), get('api/v1/series').catch(() => null), get('api/v1/prices').catch(() => null), get('api/v1/supply').catch(() => null), get('api/v1/rents').catch(() => null), get('api/v1/mortgage').catch(() => null), get('api/v1/transfers').catch(() => null), get('api/v1/renewal').catch(() => null)]).then(([d, s, h, u, r, m, t, w]) => {
     if (!d.complete) { origin = 'D1 尚無完整已驗證批次'; return render(); }
     data = { ...snapshot, ...d, sources: [...d.sources, ...snapshot.sources.slice(3)] }; origin = 'D1';
-    L = s?.complete ? s.series : fromSnapshot(data); H = h?.complete ? h : null; U = u?.complete ? u.series : null; R = r?.complete ? r : null; M = m?.complete ? m.series : null; T = t?.complete ? t : null; S.at = {}; render();
+    L = s?.complete ? s.series : fromSnapshot(data); H = h?.complete ? h : null; U = u?.complete ? u.series : null; R = r?.complete ? r : null; M = m?.complete ? m.series : null; T = t?.complete ? t : null; W = w?.complete ? w : null; S.at = {}; render();
   }).catch(() => { origin = '資料介面受阻'; render(); });
 }

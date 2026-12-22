@@ -366,6 +366,14 @@ export async function transfers(db, env = {}) {
   return { complete: !!c, batch_seq: seq, version: env.RE_APP_VERSION || null, ...(c ? { periods: c.periods, cities: c.values, ...src(c) } : {}), districts };
 }
 
+// Approved urban renewal plans per district and year. through: the last approval date the list covers, so the last year may be partial.
+export async function renewal(db, env = {}) {
+  const seq = await headSeq(db), { renewal_cases: n, renewal_area: a } = await history(db, ['renewal_cases', 'renewal_area'], seq);
+  if (!n || !a) return { complete: false, batch_seq: seq };
+  const v = (await db.prepare("SELECT source_version v FROM batches WHERE metric='renewal_cases' AND status='verified' AND seq<=? AND source_version IS NOT NULL ORDER BY period DESC,seq DESC LIMIT 1").bind(seq).first())?.v;
+  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, years: n.periods, through: v?.match(/^through-(\d{4}-\d{2}-\d{2})$/)?.[1] ?? null, cases: n.values, area: a.values };
+}
+
 // Rents and gross yield (實價登錄租賃), by quarter of contract. r/rn rent per ping and its sample, t/tn monthly rent and its sample,
 // y/yn gross yield and the smaller of its two samples, p the existing-home price used for it; market/social/sublet contract counts.
 const RENT = { home_rent_unit: ['r', 'rn'], home_rent_total: ['t', 'tn'], home_rent_yield: ['y', 'yn'], home_rent_yield_price: ['p'] };

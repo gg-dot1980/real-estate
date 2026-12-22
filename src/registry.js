@@ -13,6 +13,7 @@ export const RENT_SEGMENTS = ['market','social','sublet']; // 一般（房東直
 export const CAUSES = ['sale','auction','inherit','gift','spouse'];
 const causeStart = (first, gift = first) => ({ sale: first, auction: first, inherit: first, gift, spouse: gift });
 export const causesFrom = { city: causeStart('2003-01'), ntpc: causeStart('2015-01', '2022-01'), taipei: causeStart('2003') };
+export const RENEWAL_KINDS = ['rebuild', 'upkeep']; // 重建、整建維護
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
@@ -25,6 +26,7 @@ export const SOURCES = {
   'moi-landreg': { org: '內政部統計處', title: '建物所有權登記', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：低度使用住宅與待售新成屋', cadence: 'every 6 months', host: 'ws.moi.gov.tw' },
+  'nlma-renewal': { org: '內政部國土管理署', title: '民間都更事業', cadence: 'irregular', host: 'opdadm.moi.gov.tw' },
 };
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, QUARTER = /^\d{4}Q[1-4]$/, HALF = /^\d{4}H[12]$/, YEAR = /^\d{4}$/;
@@ -66,6 +68,9 @@ export const METRICS = {
   unsold_new_homes: { source: 'moi-bulletin', unit: '宅', period: QUARTER, areas: CITIES, segments: ['all'], integer: true, complete: true, min: 1 },
   // 低度使用（用電）住宅，每半年。low 是平均每月用電 60 度以下的宅數，all 是同一張表的房屋稅籍住宅總數；比率由兩者相除。
   low_use_homes: { source: 'moi-bulletin', unit: '宅', period: HALF, areas: CITIES, segments: ['low', 'all'], integer: true, complete: true, min: 1 },
+  // 都市更新事業計畫，依核定年。一案算在核定那一年，不代表開工或完工；最後一年只到清單的截止日（批次的 source_version）。
+  renewal_cases: { source: 'nlma-renewal', unit: '件', period: YEAR, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: RENEWAL_KINDS, integer: true, complete: true, total: true, min: 0 },
+  renewal_area: { source: 'nlma-renewal', unit: '平方公尺', period: YEAR, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: RENEWAL_KINDS, integer: true, complete: true, total: true, min: 0 },
   // 整戶住宅租賃，依訂約季。租金只取一般市場案件；件數另列社會住宅與包租轉租，看得出排除了多少。
   home_rentals: { source: 'moi-lvr', unit: '件', period: QUARTER, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: RENT_SEGMENTS, integer: true, complete: true, total: true, min: 0 },
   home_rent_unit: { source: 'moi-lvr', unit: '元/坪', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 200, max: 6000 },
