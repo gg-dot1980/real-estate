@@ -10,7 +10,7 @@ export const SOURCES = {
   'jcic-cbc': { org: '聯徵中心・央行轉載', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.cbc.gov.tw' },
 };
 
-const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, QUARTER = /^\d{4}Q[1-4]$/;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, QUARTER = /^\d{4}Q[1-4]$/, YEAR = /^\d{4}$/;
 
 // complete: every listed area×segment must be present (no zero filling).
 // total: batch must carry expect.total and the sum of rows must equal it.
@@ -19,6 +19,8 @@ export const METRICS = {
   taipei_transactions: { source: 'taipei-land', unit: '件', period: MONTH, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['all'], integer: true, min: 0 },
   taipei_transaction_amount: { source: 'taipei-land', unit: '億元', period: MONTH, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['all'], min: 0 },
   taipei_district_change: { source: 'taipei-land', unit: '區', period: MONTH, areas: ['台北市'], segments: ['up','down','flat'], integer: true, min: 0, max: 12 },
+  // Taipei yearbook table 10: building ownership transfers by sale (買賣), per district per year. Not the same as taipei_transactions (實價登錄件數).
+  taipei_building_transfers: { source: 'taipei-land', unit: '棟', period: YEAR, areas: TAIPEI_DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 0 },
   housing_price_index: { source: 'taipei-land', unit: '點', period: MONTH, areas: ['台北市'], segments: ['全市','大樓','公寓','小宅'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },

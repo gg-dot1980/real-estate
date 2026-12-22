@@ -4,6 +4,9 @@ import { createHash } from 'node:crypto';
 import { NTPC_DISTRICTS, TAIPEI_DISTRICTS } from '../src/registry.js';
 
 export const NTPC_PDF = ym => `https://i.land.ntpc.gov.tw/iland/images/${ym.replace('-', '')}.pdf`;
+// The same monthly file has lived under three folders; tried in this order.
+export const NTPC_PDFS = ym => [NTPC_PDF(ym), `https://i.land.ntpc.gov.tw/iland/images/NEW/${ym.replace('-', '')}.pdf`,
+  `https://i.land.ntpc.gov.tw/iland/images/${encodeURIComponent('地價科')}/${ym.replace('-', '')}.pdf`];
 export const NTPC_HOME = 'https://i.land.ntpc.gov.tw/iland/';
 export const TAIPEI_LIST = 'https://land.gov.taipei/News.aspx?n=0ABE9F8A3E5B75C2&sms=72544237BBE4C5F6';
 export const TAIPEI_ITEM = s => `https://land.gov.taipei/News_Content.aspx?n=0ABE9F8A3E5B75C2&sms=72544237BBE4C5F6&s=${s}`;
@@ -34,17 +37,23 @@ export function finalize(b) {
 
 // ---------- New Taipei: monthly PDF "買賣移轉棟數統計表" (pdftotext -layout output) ----------
 // Each PDF for month M has two columns: M-1 and M. Both are emitted so a silently revised M-1 becomes a revision.
-export function parseNtpcPdfText(text, { ym, source_url, raw_sha256, published_at, fetched_at }) {
-  const start = text.indexOf('買賣移轉棟數統計表');
-  need(start >= 0, 'ntpc: 棟數統計表 not found');
-  const title = text.slice(Math.max(0, start - 20), start).match(/(\d{2,3})年(\d{1,2})月\s*$/);
-  need(title && roc(title[1], title[2]) === ym, `ntpc: title period ${title && roc(title[1], title[2])} != ${ym}`);
-  const end = text.indexOf('統計表', start + 10);
-  const lines = text.slice(start, end > 0 ? end : undefined).split('\n');
-  const head = lines.join(' ').match(/(\d{2,3})年(\d{1,2})月\s+(\d{2,3})年(\d{1,2})月/);
-  need(head, 'ntpc: column header not found');
-  const prev = roc(head[1], head[2]), cur = roc(head[3], head[4]);
-  need(cur === ym && prev === addMonths(ym, -1), `ntpc: columns ${prev}/${cur} do not match ${ym}`);
+export function parseNtpcPdfText(text, { ym, source_url, raw_sha256, published_at, fetched_at, file }) {
+  // Layouts seen 2021-2026: titled "N年M月買賣移轉棟數統計表" (sometimes letter-spaced), untitled (2022 and earlier),
+  // and a column header broken over lines (2023-10..12). The 棟數 table always comes first, before the 件數 table.
+  const all = String(text).normalize('NFKC').split('\n');
+  const label = all.findIndex(l => /棟數\s+棟數/.test(l));
+  need(label >= 0, 'ntpc: 棟數 table not found');
+  const above = all.slice(Math.max(0, label - 5), label).join('').replace(/\s+/g, '');
+  const title = above.match(/(\d{2,3})年(\d{1,2})月買賣移轉棟數統計表/);
+  const head = above.replace(/.*統計表/, '').match(/^(\d{2,3})年(\d{1,2})月(\d{2,3})年(\d{1,2})月$/);
+  need(title || head, 'ntpc: period not found');
+  const cur = title ? roc(title[1], title[2]) : roc(head[3], head[4]);
+  need(cur === ym, `ntpc: title period ${cur} != ${ym}`);
+  need(!head || roc(head[1], head[2]) === addMonths(ym, -1), 'ntpc: previous-month column mismatch');
+  const prev = addMonths(ym, -1);
+  const stop = all.findIndex((l, i) => i > label && /^\s*全市\s/.test(l));
+  need(stop > label, 'ntpc: 全市 total row not found');
+  const lines = all.slice(label + 1, stop + 1);
   const rows = new Map(); let totals = null;
   for (const line of lines) {
     const m = line.trim().match(/^(\S+?區|全市)\s+(-?[\d,]+)\s+(-?[\d,]+)(\s|$)/);
@@ -56,10 +65,10 @@ export function parseNtpcPdfText(text, { ym, source_url, raw_sha256, published_a
   need(totals, 'ntpc: 全市 total row not found');
   for (const a of rows.keys()) need(NTPC_DISTRICTS.includes(a), 'ntpc: unknown district ' + a);
   const common = { metric: 'building_transfers', source_id: 'ntpc-land', source_url, quality: 'official', fetched_at, published_at,
-    raw_sha256, source_version: `ntpc-${ym.replace('-', '')}.pdf-${raw_sha256.slice(0, 12)}` };
+    raw_sha256, source_version: `ntpc-${file || ym.replace('-', '') + '.pdf'}-${raw_sha256.slice(0, 12)}` };
   // Districts absent from the PDF stay absent (no zero filling); the site then rejects the batch as incomplete.
   return [prev, cur].map((period, i) => finalize({ ...common, period,
-    raw_summary: `新北市地政局 ${ym.replace('-', '')}.pdf 買賣移轉棟數統計表 ${i ? '當月' : '前月'}欄；全市 ${totals[i]} 棟；${rows.size} 區`,
+    raw_summary: `新北市地政局 ${file || ym.replace('-', '') + '.pdf'} 買賣移轉棟數統計表 ${i ? '當月' : '前月'}欄；全市 ${totals[i]} 棟；${rows.size} 區`,
     expect: { areas: 29, total: totals[i] },
     rows: [...rows].map(([area, v]) => ({ area, value: v[i] })) }));
 }
@@ -126,7 +135,9 @@ export function parseTaipeiRelease(html, { period, source_url, fetched_at }) {
 // ---------- release calendar (estimates from observed history; refined by actual publish dates) ----------
 // ntpc: PDF for month M appears on the 1st-2nd of M+1 (202608: 09-01, 202609: 10-01, 202512: 2026-01-02).
 // taipei: release for month M appears in M+3 (2026-07: 10-22, 2026-08: 11-27, 2026-09: 12-17).
+// taipei yearbook for year Y: published May-June of Y+1 (2023: 2024-05-21, 2024: 2025-05-22, 2025: 2026-06-24).
 export function expectedAt(source_id, period) {
+  if (source_id === 'taipei-land' && /^\d{4}$/.test(period)) return `${+period + 1}-06-30T09:30:00Z`;
   if (source_id === 'ntpc-land') return `${addMonths(period, 1)}-03T09:30:00Z`;
   if (source_id === 'taipei-land') return `${addMonths(period, 3)}-28T09:30:00Z`;
   throw new Error('no calendar for ' + source_id);
@@ -159,4 +170,37 @@ export function parseTaipeiKeyPdfText(text, period) {
   const order = d => TAIPEI_DISTRICTS.indexOf(d);
   const rows = map => [...map].sort((x, y) => order(x[0]) - order(y[0])).map(([area, value]) => ({ area, value }));
   return { transactions: rows(tx), amount: rows(amt) };
+}
+
+// ---------- Taipei: annual "地政統計" yearbook, table 10 建物所有權登記棟數 (買賣 column per district) ----------
+export const TAIPEI_YEARBOOK_LIST = 'https://land.gov.taipei/News.aspx?n=DC087D79B431BF9C&sms=3BF17838A8B847ED';
+// Returns [{ year, url }] for the yearbook PDFs on the list page (ROC year in the link text).
+export function parseTaipeiYearbookList(html) {
+  const out = [];
+  for (const m of String(html).matchAll(/<a href="(https:\/\/www-ws\.gov\.taipei\/[^"]+)"[^>]*>\s*(\d{2,3})年地政統計\s*<\/a>/g))
+    out.push({ year: String(+m[2] + 1911), url: m[1].replace(/&amp;/g, '&') });
+  return out;
+}
+
+// Table 10 lists, per district, a "棟 數" line (總計, 建物總登記, 變更合計, 買賣, 拍賣, ...) followed by the district name.
+// Only 買賣 is taken; 拍賣 and other causes are different transfer types.
+export function parseTaipeiYearbookText(text, year) {
+  const all = String(text).split('\n');
+  // The title may be split across the two halves of a spread ("十、臺北市辦理建物" | "所有權登記棟數及面積").
+  const start = all.findIndex(l => /十、臺北市辦理建物(\s*所有權登記棟數及面積)?\s*$/.test(l) && !l.includes('.')) + 1;
+  need(start > 0, 'taipei-yearbook: table 10 not found');
+  const period = all.slice(start, start + 6).join('').replace(/\s+/g, '').match(/中華民國(\d{2,3})年1月/);
+  const rows = new Map(); let total = null;
+  for (let i = start; i < all.length && rows.size < 12; i++) {
+    const m = all[i].trim().match(/^棟\s*數\s+([\d,\s-]+)$/);
+    if (!m) continue;
+    const nums = m[1].trim().split(/\s+/).map(v => v === '-' ? 0 : num(v));
+    const name = (all.slice(i + 1, i + 3).find(l => l.trim()) || '').trim().replace(/\s+/g, '');
+    need(nums.length >= 5, 'taipei-yearbook: short row for ' + name);
+    if (name === '總計') total = nums[3];
+    else { need(TAIPEI_DISTRICTS.includes(name), 'taipei-yearbook: unknown district ' + name); rows.set(name, nums[3]); }
+  }
+  need(total != null && rows.size === 12, `taipei-yearbook: ${rows.size}/12 districts, total ${total}`);
+  if (period) need(String(+period[1] + 1911) === year, `taipei-yearbook: year ${+period[1] + 1911} != ${year}`);
+  return { total, rows: TAIPEI_DISTRICTS.map(area => ({ area, value: rows.get(area) })) };
 }
