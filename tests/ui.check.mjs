@@ -111,6 +111,29 @@ for (const [name, viewport] of [['supply-wide', { width: 1280, height: 900 }], [
   const [d2] = await Promise.all([p.waitForEvent('download'), p.click('#supcsv')]); assert.equal(d2.suggestedFilename(), 'home-permits-200601-202610.csv');
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /住宅供給量/); await fits(p);
 }
+// Transfer causes (synthetic API response): hidden without data, one missing month, gifts missing in early years, a district with few sales.
+const kinds = { sale: 4000, auction: 40, inherit: 1200, gift: 500, spouse: 300 }, moved = k => Object.fromEntries(Object.entries(kinds).map(([s, v]) => [s, pm.map((_, i) => i === 200 && s === 'inherit' ? null : v * k)]));
+const yearOf = (k, early) => Object.fromEntries(Object.entries(kinds).map(([s, v]) => [s, [early && (s === 'gift' || s === 'spouse') ? null : v * k, v * k]]));
+const last12 = k => Object.fromEntries(Object.entries(kinds).map(([s, v]) => [s, v * k + 1]));
+const moveRoute = r => r.fulfill({ json: { complete: true, periods: pm, cities: { 台北市: moved(.5), 新北市: moved(1) }, source_url: 'https://statis.moi.gov.tw/', districts: {
+  新北市: { years: ['2021', '2025'], values: { 板橋區: yearOf(1, true), 平溪區: yearOf(.01, true) }, recent: { from: '2025-12', to: '2026-11', values: { 板橋區: last12(1), 平溪區: last12(.01) } }, source_url: 'https://i.land.ntpc.gov.tw/' },
+  台北市: { years: ['2025'], values: { 大安區: yearOf(.5) }, source_url: 'https://land.gov.taipei/' } } } });
+assert.equal(await p.evaluate(() => /繼承與法拍/.test(document.querySelector('nav').textContent)), false);
+for (const [name, viewport] of [['causes-wide', { width: 1280, height: 900 }], ['causes-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/transfers', moveRoute); await p.goto(S + '#causes'); await p.waitForFunction(() => document.querySelector('svg.sup path'));
+  assert.match(await text(p, '#why'), /台北市 30\.0 棟，新北市 30\.0 棟/); assert.match(await text(p, '#page'), /贈與9,600持平20\.0/);
+  assert.match(await p.$eval('svg.sup path', e => e.getAttribute('d')), /M.*M/); // the gap breaks the line
+  const tight = () => p.$$eval('.scroll', l => l.every(e => e.scrollWidth <= e.clientWidth)); assert.equal(await tight(), true); await fits(p); await shot(p, name);
+  await p.click('#mper [data-k="1"]'); await p.click('#mrange [data-k="0"]'); assert.match(await p.$eval('svg.sup', e => e.textContent), /2007/);
+  assert.match(await text(p, '#page'), /平溪區401280\.4—/);
+  await p.selectOption('#mat', '2021'); assert.match(await text(p, '#page'), /板橋區4,0001,200—4030\.0/); assert.match(await text(p, '#page'), /從 2022 年才有資料/);
+  await p.selectOption('#mat', 'recent'); assert.match(await text(p, '#page'), /2025 年 12 月到 2026 年 11 月/); assert.equal(await p.evaluate(() => document.activeElement.id), 'mat');
+  const [d4] = await Promise.all([p.waitForEvent('download'), p.click('#movetab')]); assert.equal(d4.suggestedFilename(), 'transfer-causes-newtaipei-last12.csv');
+  await p.click('#mcity [data-k="1"]'); assert.match(await text(p, '#page'), /大安區2,00060040020 ?30\.0/); assert.equal(await tight(), true); await fits(p);
+  const [d5] = await Promise.all([p.waitForEvent('download'), p.click('#movecsv')]); assert.match(readFileSync(await d5.path(), 'utf8'), /2022-09,2000,20,,250,150,4000,40,,500,300/);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /繼承、贈與與法拍移轉/); await fits(p);
+}
 // Mortgages (synthetic API response): two areas by quarter, a national monthly rate and one gap.
 const line = (n, f) => ({ all: Array.from({ length: n }, (_, i) => f(i)) });
 const loanRoute = r => r.fulfill({ json: { complete: true, series: {

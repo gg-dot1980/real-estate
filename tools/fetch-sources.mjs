@@ -8,8 +8,8 @@
 //   RE_BASE=https://<site> RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs [options]
 //   options: --dry-run          parse and print, no writes (no key needed; RE_BASE optional)
 //            --since YYYY-MM    backfill from this period (yearbook: from that year; default: latest verified period on the site)
-//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|jcic|afford   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋,
-//                                loan = 五大銀行購屋貸款利率, jcic = 聯徵中心新承做房貸, afford = 房價負擔能力, only with --since)
+//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|jcic|afford|landreg|causes   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋,
+//                                loan = 五大銀行購屋貸款利率, jcic = 聯徵中心新承做房貸, afford = 房價負擔能力, only with --since, landreg = 內政部 全市移轉原因, causes = 新北各區移轉原因)
 //            --out DIR          also write built batches to DIR
 //            --report FILE      write the run report (JSON, no secrets) to FILE
 // Needs pdftotext (poppler-utils) for the PDFs and unzip for 實價登錄.
@@ -23,6 +23,7 @@ import { LVR_FIRST, LVR_LIST, LVR_SEASON, LVR_HISTORY, LVR_CURRENT, LVR_FILES, p
 import { PERMIT_KINDS, PERMIT_URL, parsePermitCsv, buildPermitBatches, BULLETIN_LIST, BULLETIN_ARCHIVE, parseBulletinList, findBulletinPdf, parseUnsoldText, buildUnsoldBatches } from './supply.mjs';
 import { TAIPEI_DISTRICTS } from '../src/registry.js';
 import { LOAN_RATE_URL, LOAN_RATE_FIRST, parseLoanRateCsv, buildLoanRateBatches, buildAffordBatches, JCIC_PAGE, JCIC_FIRST, findJcicTable, parseJcicOds, buildJcicBatches } from './mortgage.mjs';
+import { CITY_FIRST, CITY_URL, parseCityCsv, buildCityBatches, NTPC_REPORT, NTPC_REPORT_OLD, NTPC_REPORT_FIRST, NTPC_REPORT_XLS, parseNtpcReport, parseNtpcOldReport, buildNtpcBatches, taipeiReadRows, parseTaipeiYearbookCauses, buildTaipeiBatch } from './transfers.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
 const TPE_OFFSET = 8 * 3600e3;
@@ -38,6 +39,7 @@ export function nextSlot(now) {
   return isoZ(d.getTime() - TPE_OFFSET);
 }
 
+export const backoff = { ms: 1000 }; // first wait between tries; tests shorten it
 async function get(fetchImpl, url, tries = 3, timeout = 45e3) {
   let last;
   for (let i = 0; i < tries; i++) {
@@ -46,7 +48,7 @@ async function get(fetchImpl, url, tries = 3, timeout = 45e3) {
       const buf = Buffer.from(await res.arrayBuffer());
       if (res.status >= 500 && res.status !== 500) throw new Error('HTTP ' + res.status); // 502-504: transient
       return { status: res.status, buf, type: res.headers.get('content-type') || '', lastModified: res.headers.get('last-modified') };
-    } catch (e) { last = e; await new Promise(r => setTimeout(r, 1000 * 2 ** i)); }
+    } catch (e) { last = e; if (i < tries - 1) await new Promise(r => setTimeout(r, backoff.ms * 2 ** i)); }
   }
   return { status: 0, error: String(last?.message || last) };
 }
@@ -159,13 +161,14 @@ async function taipeiPass({ fetchImpl, pdfToText, from, now, districtAmount }) {
 }
 
 // Taipei yearbook (地政統計年刊): per-district building transfers by sale for each year newer than `from`.
-async function yearbookPass({ fetchImpl, pdfToText, from, now, enabled }) {
+async function yearbookPass({ fetchImpl, pdfToText, from, now, enabled, causes }) {
   const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now), metric = 'taipei_building_transfers';
   if (!enabled) { out.notes.push('站台尚未提供 taipei_building_transfers 指標，年刊略過'); return out; }
   const base = { metric, source_id: 'taipei-land', source_url: TAIPEI_YEARBOOK_LIST, quality: 'official', fetched_at };
   for (const [period, y] of Object.entries(TAIPEI_YEARBOOK_READ)) if (period >= from) {
     out.batches.push(finalize({ ...base, period, published_at: null, raw_sha256: y.sha256, source_version: `taipei-yearbook-${period}-${y.sha256.slice(0, 12)}`, expect: { areas: 12, total: y.total },
       raw_summary: `臺北市地政局「${y.file}」PDF 第 ${y.page} 頁 建物所有權登記「買賣」棟數，逐頁讀表；全市 ${y.total} 棟`, rows: TAIPEI_DISTRICTS.map((area, i) => ({ area, value: y.values[i] })) }));
+    if (causes) out.batches.push(buildTaipeiBatch(period, taipeiReadRows(period, y.values), { ...base, published_at: null, raw_sha256: y.sha256, source_version: `taipei-yearbook-${period}-${y.sha256.slice(0, 12)}` }));
     out.notes.push(`${period} 年刊（讀表），買賣 ${y.total} 棟`);
   }
   const list = await get(fetchImpl, TAIPEI_YEARBOOK_LIST);
@@ -174,13 +177,14 @@ async function yearbookPass({ fetchImpl, pdfToText, from, now, enabled }) {
     const r = await get(fetchImpl, it.url);
     try {
       if (!isPdf(r)) throw new Error(r.error || 'HTTP ' + r.status + ' not a PDF');
-      const d = parseTaipeiYearbookText(pdfToText(r.buf), it.year), raw_sha256 = sha256(r.buf);
-      out.batches.push(finalize({ ...base, period: it.year,
-        published_at: r.lastModified ? tpe(r.lastModified).toISOString().slice(0, 10) : null, raw_sha256,
-        source_version: `taipei-yearbook-${it.year}-${raw_sha256.slice(0, 12)}`, expect: { areas: 12, total: d.total },
+      const text = pdfToText(r.buf), d = parseTaipeiYearbookText(text, it.year), raw_sha256 = sha256(r.buf);
+      const file = { published_at: r.lastModified ? tpe(r.lastModified).toISOString().slice(0, 10) : null, raw_sha256, source_version: `taipei-yearbook-${it.year}-${raw_sha256.slice(0, 12)}` };
+      out.batches.push(finalize({ ...base, period: it.year, ...file, expect: { areas: 12, total: d.total },
         raw_summary: `臺北市地政局 ${+it.year - 1911}年地政統計 表十 建物所有權登記「買賣」棟數；全市 ${d.total} 棟（${it.url.slice(0, 160)}）`, rows: d.rows }));
       out.releases.push({ source_id: 'taipei-land', metric, period: it.year, expected_at: expectedAt('taipei-land', it.year), note: 'expected_at 為估計（次年 5–6 月）' });
       out.notes.push(`${it.year} 年刊取得，買賣 ${d.total} 棟`);
+      if (causes) try { out.batches.push(buildTaipeiBatch(it.year, parseTaipeiYearbookCauses(text, it.year), { ...base, ...file })); }
+      catch (e) { out.checks.push({ metric: 'taipei_transfer_causes', area: '_batch', period: it.year, status: 'unavailable', reason: 'parse_failed: ' + e.message }); out.notes.push(`${it.year} 年刊移轉原因失敗：${e.message}`); }
     } catch (e) {
       out.checks.push({ metric, area: '_batch', period: it.year, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message });
       out.notes.push(`${it.year} 年刊失敗：${e.message}`);
@@ -192,6 +196,54 @@ async function yearbookPass({ fetchImpl, pdfToText, from, now, enabled }) {
   if (list.status !== 200 || isoZ(now) >= `${+next + 1}-05-01`) out.checks.push({ metric, area: '_batch', period: next,
     status: list.status !== 200 ? 'unavailable' : new Date(exp) <= now ? 'missing' : 'pending', reason: list.status !== 200 ? 'source_unreachable' : 'not_published' });
   out.notes.push(`${next} 年刊未取得（預計 ${exp.slice(0, 10)}）`);
+  return out;
+}
+
+// 全市移轉原因 (內政部): one CSV with every month. The last 12 published months are rebuilt by default to pick up revisions.
+async function landregPass({ fetchImpl, since, now, enabled, actual }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, metric = 'city_transfer_causes', last = addMonths(tpeMonth(now), -1), note = 'expected_at 為估計（資料月後第 2 個月上旬）';
+  if (!enabled) { out.notes.push('站台尚未提供 city_transfer_causes 指標，全市移轉原因略過'); return out; }
+  const from = since ? (since > CITY_FIRST ? since : CITY_FIRST) : addMonths(actual || last, -11);
+  let next = actual ? addMonths(actual, 1) : last;
+  try {
+    const r = await get(fetchImpl, CITY_URL(from, last), 3, 180e3);
+    if (r.status !== 200) throw new Error(r.error || 'HTTP ' + r.status);
+    out.batches.push(...buildCityBatches(parseCityCsv(r.buf.toString('utf8')), { from, fetched_at: isoZ(now) }));
+    const got = out.batches.map(b => b.period); if (!got.length) throw new Error('no month in range');
+    next = addMonths(got.at(-1), 1); out.notes.push(`全市移轉原因 ${got[0]} 至 ${got.at(-1)}，${got.length} 個月`);
+    for (const period of [got.at(-1), next]) out.releases.push({ source_id: 'moi-landreg', metric, period, expected_at: expectedAt('moi-landreg', period), note });
+    if (new Date(expectedAt('moi-landreg', next)) <= now) out.checks.push({ metric, area: '_batch', period: next, status: 'missing', reason: 'not_published' });
+  } catch (e) {
+    out.checks.push({ metric, area: '_batch', period: next, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message.slice(0, 200) });
+    out.notes.push(`全市移轉原因失敗：${e.message}`);
+  }
+  return out;
+}
+
+// 新北各區移轉原因: one workbook per month from 2022, one file for 2015-2021. The newest imported month is read again for corrections.
+async function causesPass({ fetchImpl, unzip, since, now, enabled, actual }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, metric = 'ntpc_transfer_causes', last = addMonths(tpeMonth(now), -1), fetched_at = isoZ(now);
+  if (!enabled) { out.notes.push('站台尚未提供 ntpc_transfer_causes 指標，新北移轉原因略過'); return out; }
+  const from = [since || actual || addMonths(last, -1), NTPC_REPORT_FIRST].sort().at(-1), due = p => `${addMonths(p, 1)}-15T09:30:00Z`, note = 'expected_at 為估計（次月上旬，表定次月 15 日前）';
+  const file = (r, source_url) => ({ source_url, raw_sha256: sha256(r.buf), published_at: r.lastModified ? tpe(r.lastModified).toISOString().slice(0, 10) : null, fetched_at });
+  const failed = (period, e) => { out.checks.push({ metric, area: '_batch', period, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message.slice(0, 200) }); out.notes.push(`${period} 新北移轉原因失敗：${e.message}`); };
+  if (from < NTPC_REPORT_XLS) try {
+    const r = await get(fetchImpl, NTPC_REPORT_OLD, 3, 120e3); if (r.status !== 200) throw new Error(r.error || 'HTTP ' + r.status);
+    const x = unzip(r.buf, ['xl/worksheets/sheet1.xml', 'xl/sharedStrings.xml']), old = parseNtpcOldReport(x['xl/worksheets/sheet1.xml'], x['xl/sharedStrings.xml']);
+    for (const [period, v] of old) if (period >= from) out.batches.push(...buildNtpcBatches(period, v, file(r, NTPC_REPORT_OLD)));
+    out.notes.push(`新北移轉原因舊檔 ${[...old.keys()].filter(p => p >= from).length} 個月`);
+  } catch (e) { failed(from, e); }
+  const got = [];
+  const months = []; for (let ym = from > NTPC_REPORT_XLS ? from : NTPC_REPORT_XLS; ym <= last; ym = addMonths(ym, 1)) months.push(ym);
+  const files = new Map(), queue = [...months];
+  await Promise.all(Array.from({ length: 4 }, async () => { for (let ym; (ym = queue.shift());) files.set(ym, await get(fetchImpl, NTPC_REPORT(ym), 3, 90e3)); }));
+  for (const ym of months) {
+    const r = files.get(ym);
+    out.releases.push({ source_id: 'ntpc-land', metric, period: ym, expected_at: due(ym), ...(r.status === 200 && r.lastModified ? { published_at: tpe(r.lastModified).toISOString().slice(0, 10) } : {}), note });
+    if (r.status === 404) { out.checks.push({ metric, area: '_batch', period: ym, status: new Date(due(ym)) <= now ? 'missing' : 'pending', reason: 'not_published' }); out.notes.push(`${ym} 新北登記報表未公布`); continue; }
+    try { if (r.status !== 200) throw new Error(r.error || 'HTTP ' + r.status); out.batches.push(...buildNtpcBatches(ym, parseNtpcReport(r.buf, ym), file(r, NTPC_REPORT(ym)))); got.push(ym); } catch (e) { failed(ym, e); }
+  }
+  if (got.length) out.notes.push(`新北移轉原因 ${got[0]} 至 ${got.at(-1)}，${got.length} 個月`);
   return out;
 }
 
@@ -401,8 +453,8 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
-const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'jcic', 'afford'];
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, loan, jcic, afford }) {
+const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'jcic', 'afford', 'landreg', 'causes'];
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, loan, jcic, afford, landreg, causes }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -413,8 +465,10 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
     ntpc: () => ntpcPass({ fetchImpl, pdfToText, now, from: since || actual('building_transfers') || fallback }),
     taipei: () => taipeiPass({ fetchImpl, pdfToText, now, districtAmount: districtAmount ?? versionAtLeast(status?.version, '0.3.0'), from: since || actual('housing_price_index') || addMonths(fallback, -2) }),
   };
+  const lists = m => !!status?.metrics?.some(x => x.metric === m);
   const latestYear = actual('taipei_building_transfers');
   passes.yearbook = () => yearbookPass({ fetchImpl, pdfToText, now, enabled: yearbook ?? !!status?.metrics?.some(m => m.metric === 'taipei_building_transfers'),
+    causes: causes ?? lists('taipei_transfer_causes'),
     from: since ? since.slice(0, 4) : latestYear ? String(+latestYear + 1) : String(+tpeMonth(now).slice(0, 4) - 1) });
   const home = status?.metrics?.find(m => m.metric === 'home_sales');
   passes.lvr = () => lvrPass({ fetchImpl, unzip, now, since, enabled: lvr ?? !!home, rent: rent ?? !!status?.metrics?.some(m => m.metric === 'home_rentals'), verifiedAt: home?.verified_at });
@@ -424,7 +478,9 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
   // The site has listed new_mortgage_ltv since v0.2, but accepts this source only together with house_loan_rate (v0.7).
   passes.jcic = () => jcicPass({ fetchImpl, unzip, now, since, enabled: jcic ?? !!status?.metrics?.some(m => m.metric === 'house_loan_rate'), actual: actual('new_mortgage_ltv') });
   passes.afford = () => affordPass({ now, since, enabled: afford ?? !!status?.metrics?.some(m => m.metric === 'housing_loan_burden') });
-  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', jcic: 'jcic-cbc', afford: 'moi-afford' };
+  passes.landreg = () => landregPass({ fetchImpl, now, since, enabled: landreg ?? lists('city_transfer_causes'), actual: actual('city_transfer_causes') });
+  passes.causes = () => causesPass({ fetchImpl, unzip, now, since, enabled: causes ?? lists('ntpc_transfer_causes'), actual: actual('ntpc_transfer_causes') });
+  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', jcic: 'jcic-cbc', afford: 'moi-afford', landreg: 'moi-landreg', causes: 'ntpc-land' };
   for (const name of sources) {
     const p = await passes[name](), rep = { notes: p.notes, batches: [], checks: p.checks.length };
     report.sources[name] = rep;
@@ -462,7 +518,7 @@ async function main() {
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
   const only = dryRun && arg('--source');
-  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : ['yearbook', 'unsold', 'loan', 'jcic', 'afford'].includes(only) ? { [only]: true } : {}) });
+  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : ['unsold', 'loan', 'jcic', 'afford', 'landreg', 'causes'].includes(only) ? { [only]: true } : {}) });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');

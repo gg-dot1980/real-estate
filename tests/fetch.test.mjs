@@ -9,7 +9,7 @@ import { signHeaders } from '../src/auth.js';
 import { signer } from '../tools/dev-client.mjs';
 import { parseNtpcPdfText, parseTaipeiRelease, parseTaipeiList, parseTaipeiKeyPdfText, findTaipeiKeyPdf, parseTaipeiYearbookText, parseTaipeiYearbookList, TAIPEI_YEARBOOK_LIST, TAIPEI_YEARBOOK_READ, NTPC_PDF, NTPC_PDFS, TAIPEI_LIST, TAIPEI_ITEM, addMonths } from '../tools/sources.mjs';
 import { TAIPEI_DISTRICTS } from '../src/registry.js';
-import { runFetch, nextSlot } from '../tools/fetch-sources.mjs';
+import { runFetch, nextSlot, backoff } from '../tools/fetch-sources.mjs';
 
 const fx = f => readFileSync(new URL('fixtures/' + f, import.meta.url), 'utf8');
 const KEY_09 = fx('taipei-key-2026-09.txt'), NTPC_TXT = fx('ntpc-202611.txt'), TPE_09 = fx('taipei-2026-09.html'), TPE_07 = fx('taipei-2026-07.html'), LIST = fx('taipei-list.html');
@@ -83,6 +83,7 @@ function web(docs, { down = false } = {}) {
 const PDF = '%PDF-1.7 fixture';
 const fakePdf = text => buf => { assert.ok(buf.toString().startsWith('%PDF-')); return text; };
 const docs = () => ({ [NTPC_PDF('2026-11')]: PDF, [TAIPEI_LIST]: LIST, [TAIPEI_ITEM('7076D7CDB4509AAC')]: TPE_09 });
+backoff.ms = 1;
 const NOW = new Date('2026-12-21T09:30:00Z');
 
 async function seeded() {
@@ -216,11 +217,11 @@ test('taipei yearbook table 10: 買賣 per district, spread-split title (2021) a
   for (const [y, d] of Object.entries(TAIPEI_YEARBOOK_READ)) { assert.equal(d.values.length, 12, y); assert.equal(d.values.reduce((a, b) => a + b, 0), d.total, y); }
   const s = await seeded(), docs3 = { [TAIPEI_YEARBOOK_LIST]: LIST_HTML, 'https://www-ws.gov.taipei/001/Upload/305/relfile/11487/1/a.pdf': PDF };
   const r = await runFetch({ api: s.api, fetchImpl: web(docs3), pdfToText: () => fx('taipei-yearbook-113.txt'), now: NOW, sources: ['yearbook'], since: '2024-01' });
-  assert.deepEqual(r.sources.yearbook.batches.map(b => [b.period, b.status, b.new_revisions]), [['2024', 'verified', 12]], JSON.stringify(r.sources.yearbook));
+  assert.deepEqual(r.sources.yearbook.batches.map(b => [b.period, b.status, b.new_revisions]), [['2024', 'verified', 12], ['2024', 'verified', 60]], JSON.stringify(r.sources.yearbook));
   const obs = (await s.api('GET', '/api/v1/observations?metric=taipei_building_transfers&period=2024')).body;
   assert.equal(obs.count, 12); assert.equal(obs.unit, '棟');
   const early = await runFetch({ api: s.api, fetchImpl: web(docs3), pdfToText: () => fx('taipei-yearbook-113.txt'), now: NOW, sources: ['yearbook'], since: '2012-01' });
-  assert.deepEqual(early.sources.yearbook.batches.map(b => [b.period, b.status]), [['2012', 'verified'], ['2013', 'verified'], ['2024', 'verified']]);
+  assert.deepEqual(early.sources.yearbook.batches.map(b => [b.period, b.status]), ['2012', '2013', '2024'].flatMap(y => [[y, 'verified'], [y, 'verified']]));
   // Gate: without the metric on the site the yearbook pass is skipped.
   const r2 = await runFetch({ api: s.api, fetchImpl: web(docs3), pdfToText: () => '', now: NOW, sources: ['yearbook'], yearbook: false });
   assert.equal(r2.sources.yearbook.batches.length, 0);

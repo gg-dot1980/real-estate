@@ -1,5 +1,5 @@
 // Housing D1 data access. All SQL is fixed and parameterised.
-import { METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, HOME_SEGMENTS, RENT_SEGMENTS } from './registry.js';
+import { METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, HOME_SEGMENTS, RENT_SEGMENTS, CAUSES } from './registry.js';
 import { sha256hex, b64url, b64decode } from './auth.js';
 
 export class InputError extends Error {
@@ -342,6 +342,20 @@ export async function supply(db, env = {}) {
 export async function mortgage(db, env = {}) {
   const seq = await headSeq(db), out = await history(db, ['new_mortgage_ltv', 'new_mortgage_rate', 'house_loan_rate', 'housing_loan_burden', 'housing_price_income'], seq);
   return { complete: !!(out.house_loan_rate || out.housing_loan_burden), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+}
+
+// Building ownership transfers by cause (sale, auction, inherit, gift, spouse). cities: every month for both cities. districts: calendar years
+// (新北 adds up twelve months, and a year with a missing month stays null) plus, for 新北, the latest twelve months.
+export async function transfers(db, env = {}) {
+  const seq = await headSeq(db), { city_transfer_causes: c, ntpc_transfer_causes: n, taipei_transfer_causes: t } = await history(db, ['city_transfer_causes', 'ntpc_transfer_causes', 'taipei_transfer_causes'], seq);
+  const districts = {}, src = d => ({ source_url: d.source_url }), add = v => v.length === 12 && !v.includes(null) ? v.reduce((a, b) => a + b, 0) : null;
+  const each = (d, fn) => Object.fromEntries(Object.entries(d.values).map(([a, v]) => [a, Object.fromEntries(CAUSES.map(s => [s, fn(v[s] || d.periods.map(() => null))]))]));
+  if (t) districts['台北市'] = { years: t.periods, values: each(t, v => v), ...src(t) };
+  if (n) {
+    const P = n.periods, years = [...new Set(P.map(p => p.slice(0, 4)))].filter(y => P.includes(y + '-12') && P.includes(y + '-01'));
+    districts['新北市'] = { years, values: each(n, v => years.map(y => add(v.filter((_, i) => P[i].startsWith(y))))), recent: P.length < 12 ? null : { from: P[P.length - 12], to: P[P.length - 1], values: each(n, v => add(v.slice(-12))) }, ...src(n) };
+  }
+  return { complete: !!c, batch_seq: seq, version: env.RE_APP_VERSION || null, ...(c ? { periods: c.periods, cities: c.values, ...src(c) } : {}), districts };
 }
 
 // Rents and gross yield (實價登錄租賃), by quarter of contract. r/rn rent per ping and its sample, t/tn monthly rent and its sample,

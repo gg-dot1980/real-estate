@@ -144,6 +144,7 @@ export function expectedAt(source_id, period) {
   if (source_id === 'ntpc-land') return `${addMonths(period, 1)}-03T09:30:00Z`;
   if (source_id === 'taipei-land') return `${addMonths(period, 3)}-28T09:30:00Z`;
   if (source_id === 'moi-lvr') return `${addMonths(period, 4)}-21T09:30:00Z`;
+  if (source_id === 'moi-landreg') return `${addMonths(period, 2)}-10T09:30:00Z`;
   if (source_id === 'jcic-cbc') return `${addMonths(`${period.slice(0, 4)}-${String(+period.slice(5) * 3).padStart(2, '0')}`, 3)}-10T09:30:00Z`;
   if (source_id === 'cbc-loan') return `${addMonths(period, 1)}-28T09:30:00Z`;
   if (source_id === 'moi-permit') return `${addMonths(period, 2)}-28T09:30:00Z`;
@@ -218,14 +219,21 @@ export const TAIPEI_YEARBOOK_READ = {
     values: [2349, 1817, 6416, 2630, 3517, 2575, 2673, 2899, 3231, 5827, 1787, 3775] },
 };
 
-// The table (numbered 8, 10 or 12 depending on the year) lists, per district, a "棟 數" line (總計, 建物總登記, 變更合計, 買賣, 拍賣, ...) followed by the district name.
-// Only 買賣 is taken; 拍賣 and other causes are different transfer types.
-export function parseTaipeiYearbookText(text, year) {
+// Lines of the yearbook, the line after the table's title, and the line where the next numbered table starts.
+export function findOwnershipTable(text) {
   const all = String(text).normalize('NFKC').split('\n');
   // The title may be split across the two halves of a spread ("十、臺北市辦理建物" | "所有權登記棟數及面積"); other tables start the same way.
   const titles = all.flatMap((l, i) => /、\s*臺北市辦理建物(\s*所有權登記棟數及面積)?\s*$/.test(l) && !l.includes('..') ? [i] : []);
   const start = (titles.find((t, k) => all.slice(t, titles[k + 1] ?? t + 120).some(l => /所有權登記棟數及面積\s*$/.test(l))) ?? -1) + 1;
   need(start > 0, 'taipei-yearbook: table of building ownership transfers not found');
+  const end = all.findIndex((l, i) => i >= start && /、\s*臺北市辦理/.test(l));
+  return { all, start, end: end < 0 ? all.length : end };
+}
+
+// The table (numbered 8, 10 or 12 depending on the year) lists, per district, a "棟 數" line (總計, 建物總登記, 變更合計, 買賣, 拍賣, ...) followed by the district name.
+// Only 買賣 is taken; 拍賣 and other causes are different transfer types.
+export function parseTaipeiYearbookText(text, year) {
+  const { all, start } = findOwnershipTable(text);
   const period = all.slice(start, start + 6).join('').replace(/\s+/g, '').match(/中華民國(\d{2,3})年1月/);
   const rows = new Map(); let total = null;
   for (let i = start; i < all.length && rows.size < 12; i++) {

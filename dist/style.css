@@ -4,7 +4,7 @@
 --up:light-dark(#a83a17,#ff9f78);--down:light-dark(#1f56a8,#8ebcff);
 --d0:light-dark(#1f56a8,#5b9bf0);--d1:light-dark(#6f9ad6,#3f6fb2);--d2:light-dark(#bdd2ee,#2b4a74);--d3:light-dark(#dfe2df,#3a4d53);--d4:light-dark(#f6cdb9,#6d3c29);--d5:light-dark(#e58a62,#b45a34);--d6:light-dark(#b8431c,#f28a5c);
 --s0:light-dark(#dcecec,#1c3f46);--s1:light-dark(#a9d0d2,#28606a);--s2:light-dark(#68acb1,#378a93);--s3:light-dark(#26828a,#5cbac0);--s4:light-dark(#0b535c,#a9e6e6)}
-svg.sup{height:210px;margin-top:10px;touch-action:pan-y}:root{--k0:light-dark(#c2571f,#d9713f);--k1:light-dark(#007c99,#14a3ae)}
+svg.sup{height:210px;margin-top:10px;touch-action:pan-y}:root{--k0:light-dark(#c2571f,#d9713f);--k1:light-dark(#007c99,#14a3ae);--k2:light-dark(#6b4fb3,#a08be8)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,"PingFang TC","Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
 .w{width:min(1240px,100%);margin:auto;padding-inline:max(16px,3vw)}
@@ -64,3 +64,4 @@ nav{display:flex;gap:4px;overflow-x:auto}nav button{border:0;background:none;col
 .sw{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:7px;vertical-align:middle}.block{padding-block:28px;border-bottom:1px solid var(--line)}.block:last-child{border:0}.block small{color:var(--mute);font-size:14px}.line{padding:14px 0;border-bottom:1px solid var(--line)}.line:last-child{border:0}.line p,.block>p{margin-top:5px;color:var(--mute)}.block a{color:var(--on);font-weight:600}
 .tag{display:inline-block;border-radius:6px;padding:2px 8px;font-size:13px;background:light-dark(#dcecec,#1c3f46)}.wait{background:light-dark(#fbe3d6,#5a3222)}.scroll{overflow-x:auto;margin:10px 0}.scroll table{white-space:nowrap}
 .sec a{color:var(--on);font-weight:600}
+.fit table{table-layout:fixed;white-space:normal}.fit td:first-child{white-space:nowrap}.fit th{vertical-align:bottom}@media(max-width:560px){.fit table{font-size:14px}.fit td,.fit th{padding:8px 3px}}

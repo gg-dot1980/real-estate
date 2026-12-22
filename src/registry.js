@@ -9,6 +9,10 @@ export const HOME_FROM = { existing: '2012-08', new: '2020-07', presale: '2021-0
 export const homeSegments = period => HOME_SEGMENTS.filter(s => HOME_FROM[s] <= period);
 const PERMIT_KINDS = ['build','use'];
 export const RENT_SEGMENTS = ['market','social','sublet']; // 一般（房東直租與一般代管）、社會住宅包租代管、一般包租與轉租
+// 建物移轉的登記原因：買賣、拍賣（法拍）、繼承、贈與、夫妻（配偶）贈與。信託、交換、判決等另有項目，不收錄。
+export const CAUSES = ['sale','auction','inherit','gift','spouse'];
+const causeStart = (first, gift = first) => ({ sale: first, auction: first, inherit: first, gift, spouse: gift });
+export const causesFrom = { city: causeStart('2003-01'), ntpc: causeStart('2015-01', '2022-01'), taipei: causeStart('2003') };
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
@@ -18,6 +22,7 @@ export const SOURCES = {
   'cbc-loan': { org: '中央銀行', title: '五大銀行新承做購屋貸款利率', cadence: 'monthly', host: 'www.cbc.gov.tw' },
   'moi-afford': { org: '內政部地政司', title: '房價負擔能力指標', cadence: 'quarterly', host: 'www.moi.gov.tw', also: ['www.land.moi.gov.tw', 'pip.moi.gov.tw'] },
   'moi-lvr': { org: '內政部', title: '不動產成交案件實際資訊', cadence: 'every 10 days', host: 'plvr.land.moi.gov.tw' },
+  'moi-landreg': { org: '內政部統計處', title: '建物所有權登記', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：待售新成屋', cadence: 'every 6 months, 2 quarters', host: 'ws.moi.gov.tw' },
 };
@@ -34,6 +39,10 @@ export const METRICS = {
   taipei_district_change: { source: 'taipei-land', unit: '區', period: MONTH, areas: ['台北市'], segments: ['up','down','flat'], integer: true, min: 0, max: 12 },
   // Taipei yearbook table 10: building ownership transfers by sale (買賣), per district per year. Not the same as taipei_transactions (實價登錄件數).
   taipei_building_transfers: { source: 'taipei-land', unit: '棟', period: YEAR, areas: TAIPEI_DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 0 },
+  // 建物移轉棟數，按登記原因。三個指標口徑相同：全市每月（內政部）、新北各區每月、台北各區每年。
+  city_transfer_causes: { source: 'moi-landreg', unit: '棟', period: MONTH, areas: CITIES, segments: CAUSES, from: causesFrom.city, integer: true, complete: true, min: 0 },
+  ntpc_transfer_causes: { source: 'ntpc-land', unit: '棟', period: MONTH, areas: NTPC_DISTRICTS, segments: CAUSES, from: causesFrom.ntpc, integer: true, complete: true, total: true, min: 0 },
+  taipei_transfer_causes: { source: 'taipei-land', unit: '棟', period: YEAR, areas: TAIPEI_DISTRICTS, segments: CAUSES, from: causesFrom.taipei, integer: true, complete: true, total: true, min: 0 },
   housing_price_index: { source: 'taipei-land', unit: '點', period: MONTH, areas: ['台北市'], segments: ['全市','大樓','公寓','小宅'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
