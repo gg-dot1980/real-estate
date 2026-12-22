@@ -4,6 +4,8 @@ export const NTPC_DISTRICTS = ['板橋區','土城區','中和區','永和區','
 export const TAIPEI_DISTRICTS = ['中正區','大同區','中山區','松山區','大安區','萬華區','信義區','士林區','北投區','內湖區','南港區','文山區'];
 export const CITIES = ['台北市','新北市'];
 export const HOME_SEGMENTS = ['presale','new','existing']; // 預售屋、新成屋（完工不滿 2 年）、中古屋
+const PERMIT_KINDS = ['build','use'];
+export const RENT_SEGMENTS = ['market','social','sublet']; // 一般（房東直租與一般代管）、社會住宅包租代管、一般包租與轉租
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
@@ -11,6 +13,8 @@ export const SOURCES = {
   'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei' },
   'jcic-cbc': { org: '聯徵中心・央行轉載', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.cbc.gov.tw' },
   'moi-lvr': { org: '內政部', title: '不動產成交案件實際資訊', cadence: 'every 10 days', host: 'plvr.land.moi.gov.tw' },
+  'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
+  'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：待售新成屋', cadence: 'every 6 months, 2 quarters', host: 'ws.moi.gov.tw' },
 };
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, QUARTER = /^\d{4}Q[1-4]$/, YEAR = /^\d{4}$/;
@@ -32,6 +36,17 @@ export const METRICS = {
   home_unit_price: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 5, max: 500 },
   home_unit_price_mean: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 5, max: 500 },
   home_total_price: { source: 'moi-lvr', unit: '萬元', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, min: 1 },
+  // 供給量：來源只到縣市層級，不拆行政區。build 建照（核准興建）、use 使照（完工），只取住宿類（H類）住宅。
+  home_permit_floor: { source: 'moi-permit', unit: '平方公尺', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },
+  home_permit_cases: { source: 'moi-permit', unit: '件', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },
+  unsold_new_homes: { source: 'moi-bulletin', unit: '宅', period: QUARTER, areas: CITIES, segments: ['all'], integer: true, complete: true, min: 1 },
+  // 整戶住宅租賃，依訂約季。租金只取一般市場案件；件數另列社會住宅與包租轉租，看得出排除了多少。
+  home_rentals: { source: 'moi-lvr', unit: '件', period: QUARTER, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: RENT_SEGMENTS, integer: true, complete: true, total: true, min: 0 },
+  home_rent_unit: { source: 'moi-lvr', unit: '元/坪', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 200, max: 6000 },
+  home_rent_total: { source: 'moi-lvr', unit: '元', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 1000 },
+  // 毛投報率＝租金單價中位 × 12 ÷ 同季中古屋單價中位。兩邊都滿 10 件才有；樣本數記較少的一邊。
+  home_rent_yield: { source: 'moi-lvr', unit: '%', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 0.1, max: 20 },
+  home_rent_yield_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 5, max: 500 },
 };
 
 export const LIMITS = { bodyBytes: 256 * 1024, rows: 2000, pageSize: 500, clockSkewSec: 300 };
