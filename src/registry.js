@@ -22,6 +22,7 @@ export const NTPC_INDEX_SEGMENTS = ['全市','大樓','公寓','板橋土城','�
 export const NTPC_INDEX_QUARTER_SEGMENTS = ['新成屋','北大特區','淡海新市鎮','林口新市鎮','副都心及頭前重劃區','板南線(板橋段)','板南線(土城段)','中和永和線','三重新莊線','三重蘆洲線','新店線','淡水線','環狀線'];
 // 屋齡（年）：不到 10、10～19、20～29、30～39、40～49、50 以上。
 export const AGE_BANDS = ['lt10','y10','y20','y30','y40','y50'];
+export const SOCIAL_STAGES = ['done', 'building', 'planned']; // 已完工、興建中（含已決標待開工）、規劃中
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
@@ -39,6 +40,12 @@ export const SOURCES = {
   'moi-land': { org: '內政部地政司', title: '歷年公告土地現值與公告地價調幅', cadence: 'yearly', host: 'opdadm.moi.gov.tw' },
   'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：低度使用住宅與待售新成屋', cadence: 'every 6 months', host: 'ws.moi.gov.tw' },
+  'taipei-uro': { org: '臺北市都市更新處', title: '核定之都市更新案清冊', cadence: 'monthly', host: 'uro.gov.taipei' },
+  'taipei-cmo': { org: '臺北市建築管理工程處', title: '危老重建計畫核准案件', cadence: 'monthly', host: 'cmo.gov.taipei' },
+  'ntpc-uro': { org: '新北市政府都市更新處', title: '都市更新與危老重建核准案件', cadence: 'irregular', host: 'www.uro.ntpc.gov.tw', also: ['data.ntpc.gov.tw'] },
+  'taipei-social': { org: '臺北市政府都市發展局', title: '社會住宅興建工程戰情中心', cadence: 'irregular', host: 'hms.udd.gov.taipei' },
+  'ntpc-social': { org: '新北市政府城鄉發展局', title: '社會住宅推動統計表', cadence: 'irregular', host: 'www.planning.ntpc.gov.tw' },
+  'hurc-social': { org: '國家住宅及都市更新中心', title: '中央興辦社會住宅進度', cadence: 'irregular', host: 'sh.hurc.org.tw' },
 };
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, QUARTER = /^\d{4}Q[1-4]$/, HALF = /^\d{4}H[12]$/, YEAR = /^\d{4}$/;
@@ -105,6 +112,16 @@ export const METRICS = {
   unsold_new_homes: { source: 'moi-bulletin', unit: '宅', period: QUARTER, areas: CITIES, segments: ['all'], integer: true, complete: true, min: 1 },
   // 低度使用（用電）住宅，每半年。low 是平均每月用電 60 度以下的宅數，all 是同一張表的房屋稅籍住宅總數；比率由兩者相除。
   low_use_homes: { source: 'moi-bulletin', unit: '宅', period: HALF, areas: CITIES, segments: ['low', 'all'], integer: true, complete: true, min: 1 },
+  // 都市更新與危老重建，依核定（核准）年，件數。一案算在核定那一年，不代表開工；最後一年只到清冊的截止日（批次的 source_version）。
+  // 台北都更分成核定未開工 approved、施工中 building、已完工 done；台北危老分成有效 valid、核准已失效 void。新北的清冊沒有這些欄位。
+  taipei_renewal_cases: { source: 'taipei-uro', unit: '件', period: YEAR, areas: TAIPEI_DISTRICTS, segments: ['approved', 'building', 'done'], integer: true, complete: true, total: true, min: 0 },
+  ntpc_renewal_cases: { source: 'ntpc-uro', unit: '件', period: YEAR, areas: NTPC_DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 0 },
+  taipei_unsafe_cases: { source: 'taipei-cmo', unit: '件', period: YEAR, areas: TAIPEI_DISTRICTS, segments: ['valid', 'void'], integer: true, complete: true, total: true, min: 0 },
+  ntpc_unsafe_cases: { source: 'ntpc-uro', unit: '件', period: YEAR, areas: NTPC_DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 0 },
+  // 社會住宅戶數現況，每月一次。樣本數為案件數。分不出行政區的記在全市那一列（不是全市合計）。shared：台北的都更、聯開分回，來源不分進度。
+  taipei_social_homes: { source: 'taipei-social', unit: '戶', period: MONTH, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: [...SOCIAL_STAGES, 'shared'], integer: true, complete: true, total: true, min: 0 },
+  ntpc_social_homes: { source: 'ntpc-social', unit: '戶', period: MONTH, areas: [...NTPC_DISTRICTS, '新北市'], segments: SOCIAL_STAGES, integer: true, complete: true, total: true, min: 0 },
+  central_social_homes: { source: 'hurc-social', unit: '戶', period: MONTH, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: SOCIAL_STAGES, integer: true, complete: true, total: true, min: 0 },
   // 整戶住宅租賃，依訂約季。租金只取一般市場案件；件數另列社會住宅與包租轉租，看得出排除了多少。
   home_rentals: { source: 'moi-lvr', unit: '件', period: QUARTER, areas: [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], segments: RENT_SEGMENTS, integer: true, complete: true, total: true, min: 0 },
   home_rent_unit: { source: 'moi-lvr', unit: '元/坪', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 200, max: 6000 },
