@@ -1,5 +1,5 @@
 // Housing D1 data access. All SQL is fixed and parameterised.
-import { METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, CITIES, HOME_SEGMENTS, HOME_TYPES, RENT_SEGMENTS, CAUSES, AGES } from './registry.js';
+import { BUYER_GROUPS, METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, CITIES, HOME_SEGMENTS, HOME_TYPES, RENT_SEGMENTS, CAUSES, AGES } from './registry.js';
 import { sha256hex, b64url, b64decode } from './auth.js';
 
 export class InputError extends Error {
@@ -351,6 +351,12 @@ export async function supply(db, env = {}) {
 export async function mortgage(db, env = {}) {
   const seq = await headSeq(db), out = await history(db, ['new_mortgage_ltv', 'new_mortgage_rate', 'house_loan_rate', 'housing_loan_burden', 'housing_price_income', 'house_loan_amount', 'house_loan_balance', 'construction_loan_balance'], seq);
   return { complete: !!(out.house_loan_rate || out.housing_loan_burden), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+}
+
+// Who takes out new home loans: borrower age, yearly income and the age of the home, loans per group and quarter, for both cities and Taiwan.
+export async function buyers(db, env = {}) {
+  const seq = await headSeq(db), out = await history(db, Object.keys(BUYER_GROUPS), seq);
+  return { complete: Object.keys(BUYER_GROUPS).every(m => out[m]), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
 }
 
 // 公告土地現值 and 公告地價, by year: official changes for both cities and the districts, and the average 公告土地現值 per ㎡. 公告地價 is null in the years it was not announced.

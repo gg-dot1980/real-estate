@@ -271,6 +271,21 @@ for (const [name, viewport] of [['loan-wide', { width: 1280, height: 900 }], ['l
   const [d3] = await Promise.all([p.waitForEvent('download'), p.click('#loancsv')]); assert.match(readFileSync(await d3.path(), 'utf8'), /2025Q3,台北市,房價所得比,15\.41,倍/); assert.match(readFileSync(await d3.path(), 'utf8'), /2026-10,全國,建築貸款餘額,3374780,百萬元/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /2021 年第 1 季/); await fits(p);
 }
+// Buyers (synthetic API response): three areas by quarter, hidden without data.
+const loans = (n, shares) => Object.fromEntries(Object.entries(shares).map(([g, s]) => [g, Array.from({ length: 71 }, (_, i) => n * (s + (g === Object.keys(shares)[0] ? i : g === Object.keys(shares).at(-1) ? 70 - i : 0) / 10) / 100)]));
+const buyQs = Array.from({ length: 71 }, (_, i) => `${2009 + Math.floor(i / 4)}Q${i % 4 + 1}`), buyers = (...g) => ({ unit: '筆', periods: buyQs, source_url: 'https://member.jcic.org.tw/main_member/MorgageQuery.aspx', values: Object.fromEntries([['台北市', 3000], ['新北市', 9000], ['全國', 40000]].map(([a, n], k) => [a, loans(n, Object.fromEntries(g.map((x, j) => [x, [10 + k, 30, 25, 18, 10 - k][j]])))])) });
+const buyData = { complete: true, series: { buyer_age: buyers('a20', 'a30', 'a40', 'a50', 'a60'), buyer_income: buyers('i0', 'i60', 'i100', 'i200', 'i300'), buyer_home_age: buyers('h0', 'h3', 'h12', 'h21', 'h30') } };
+assert.equal(await p.evaluate(() => /買方輪廓/.test(document.querySelector('nav').textContent)), false);
+for (const [name, viewport] of [['buyers-wide', { width: 1280, height: 900 }], ['buyers-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/buyers', r => r.fulfill({ json: buyData })); await p.goto(S + '#buyers'); await p.waitForFunction(() => document.querySelectorAll('svg.buy path').length === 9);
+  assert.match(await text(p, '#why'), /2026 年第 3 季新辦房貸的人，不到 40 歲的比例：台北市 47\.0%，新北市 48\.0%，全國 49\.0%/);
+  assert.match(await text(p, '#page'), /台北市47\.0%3,000/); assert.match(await text(p, '#page'), /台北市47\.0%\+0\.4\+2\.0/); await fits(p); await shot(p, name);
+  assert.equal(await p.$$eval('.bands td:first-child, .r.buyer.h span', l => l.every(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width <= e.clientWidth; })), true); // labels do not run into the numbers
+  await p.click('#buyrange [data-k="0"]'); assert.match(await p.$eval('svg.buy', e => e.textContent), /2009/); await fits(p);
+  const [d] = await Promise.all([p.waitForEvent('download'), p.click('#buycsv')]); assert.equal(d.suggestedFilename(), 'home-loan-buyers-2009Q1-2026Q3.csv'); assert.match(readFileSync(await d.path(), 'utf8'), /2026Q3,台北市,買方年齡,30 到 39 歲,900,30\.00/);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /新承做房貸的借款人年齡、年收入與房屋屋齡/); await fits(p);
+}
 // Population and income (synthetic API responses): 41 districts, one without a rate, income years overlapping the price years.
 const NT = '板橋區 土城區 中和區 永和區 新莊區 泰山區 五股區 林口區 三重區 蘆洲區 新店區 深坑區 石碇區 坪林區 烏來區 樹林區 三峽區 鶯歌區 汐止區 金山區 萬里區 淡水區 三芝區 石門區 八里區 瑞芳區 平溪區 雙溪區 貢寮區'.split(' '), TP = '中正區 大同區 中山區 松山區 大安區 萬華區 信義區 士林區 北投區 內湖區 南港區 文山區'.split(' ');
 const both = [...TP, ...NT], byArea = fn => Object.fromEntries(both.map((a, i) => [a, fn(a, i)])), rates = k => ({ ...byArea((a, i) => a === '平溪區' ? null : [100 * k + i, 5000, +(20 * k + i / 5).toFixed(2)]), 台北市: [3000, 100000, 21.4 * k], 新北市: [6000, 200000, 26.9 * k] });
