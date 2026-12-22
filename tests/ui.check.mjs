@@ -227,6 +227,28 @@ for (const [name, viewport] of [['renewal-wide', { width: 1280, height: 900 }], 
   const [d7] = await Promise.all([p.waitForEvent('download'), p.click('#socialcsv')]); assert.match(readFileSync(await d7.path(), 'utf8'), /新北市,不分區,市府,規劃中,7,1,2026-12/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /都更、危老與社會住宅/); await fits(p);
 }
+// Home types (synthetic API response): hidden without data, a district below 10 deals, one district's history on request.
+const tq = Array.from({ length: 21 }, (_, i) => `${2021 + Math.floor((i + 1) / 4)}Q${(i + 1) % 4 + 1}`), tkeys = ['all', 'lift', 'tower', 'mid', 'walkup', 'house', ...['all', 'lift', 'walkup'].flatMap(t => ['lt15', 's15', 's25', 's35', 's50', 'lt10', 'y10', 'y20', 'y30', 'y40', 'y50'].map(b => t + '-' + b))];
+const tcell = (v, n = 50) => Object.fromEntries(tkeys.map(k => [k, { v: [k.startsWith('walkup') ? v / 2 : v, v * .8, v * .5], n: [n, n, n] }])), tline = v => Object.fromEntries(tkeys.map(k => [k, { v: tq.map((_, i) => v + i), n: tq.map(() => 50) }]));
+const typeData = { complete: true, periods: tq, at: ['2026Q2', '2025Q2', '2021Q2'], areas: { 台北市: tcell(80), 新北市: tcell(50), 大安區: tcell(100), 板橋區: tcell(60), 平溪區: tcell(9, 3) },
+  sales: Object.fromEntries(['台北市', '新北市'].map(c => [c, { tower: [60, 60, 60], mid: [20, 20, 20], walkup: [15, 15, 15], house: [5, 5, 5] }])), series: { 台北市: tline(60), 新北市: tline(30) } };
+assert.equal(await p.evaluate(() => /房型價格/.test(document.querySelector('nav').textContent)), false);
+for (const [name, viewport] of [['types-wide', { width: 1280, height: 900 }], ['types-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message)); let fail = true;
+  await p.route('**/api/v1/types*', r => !/area=/.test(r.request().url()) ? r.fulfill({ json: typeData }) : fail ? r.fulfill({ status: 503, body: '' }) : r.fulfill({ json: { complete: true, periods: tq, series: { 大安區: tline(90) } } }));
+  await p.goto(S + '#types'); await p.waitForSelector('#tymap path[data-a]');
+  assert.match(await text(p, '#why'), /2025 年 7 月到 2026 年 6 月的每坪中位數：台北市電梯大樓 80\.0 萬元（比一年前高 25\.0%），公寓 40\.0 萬元（比一年前低 37\.5%）/);
+  assert.match(await text(p, '#page'), /公寓40\.0−37\.5%持平15%/); assert.match(await text(p, '#tylist'), /大安區100\.0\+25\.0%\+100\.0%50板橋區60\.0/); assert.match(await text(p, '#tylist'), /不列價格：.*平溪區/); await fits(p); await shot(p, name);
+  assert.equal(await p.$$eval('#tyline path', l => l.length), 2);
+  // The history of a district fails once, then loads on the next try.
+  await p.click('#tylist [data-a="大安區"]'); await p.waitForFunction(() => /暫時讀不到/.test(document.querySelector('#tykey').textContent)); assert.equal(await p.$$eval('#tyline path', l => l.filter(e => e.getAttribute('d')).length), 1);
+  fail = false; await p.click('#tyback'); await p.click('#tylist [data-a="大安區"]'); await p.waitForFunction(() => [...document.querySelectorAll('#tyline path')].filter(e => e.getAttribute('d')).length === 2);
+  await p.selectOption('#tycond', 's25'); assert.match(await text(p, '#page'), /各行政區　電梯大樓，25 到 34 坪/); assert.equal(await p.evaluate(() => document.activeElement.id), 'tycond');
+  const [d9] = await Promise.all([p.waitForEvent('download'), p.click('#tycsv')]); assert.equal(d9.suggestedFilename(), 'home-price-lift-s25-2026Q2.csv'); assert.match(readFileSync(await d9.path(), 'utf8'), /台北市,大安區,電梯大樓 25 到 34 坪,2025 年 7 月到 2026 年 6 月,100,50,80,50,50,50/);
+  await p.click('#tytype [data-k="house"]'); assert.equal(await p.$eval('#tycond', e => e.disabled), true); assert.match(await text(p, '#page'), /透天厝成交太少/);
+  await p.click('#tycity [data-k="0"]'); assert.equal(await p.$('#tylist [data-a="大安區"]'), null); assert.equal(await p.$('#tyback'), null); await fits(p);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /房型、坪數與屋齡/); await fits(p);
+}
 // Mortgages (synthetic API response): two areas by quarter, a national monthly rate and one gap.
 const line = (n, f) => ({ all: Array.from({ length: n }, (_, i) => f(i)) });
 const loanRoute = r => r.fulfill({ json: { complete: true, series: {
@@ -248,6 +270,21 @@ for (const [name, viewport] of [['loan-wide', { width: 1280, height: 900 }], ['l
   await p.click('#lrange [data-k="0"]'); assert.match(await p.$eval('svg[data-m="bank"]', e => e.textContent), /2006/); assert.equal((await p.$$eval('svg[data-m="fresh"] path', l => l[1].getAttribute('d').split('M').length - 1)), 2); await fits(p);
   const [d3] = await Promise.all([p.waitForEvent('download'), p.click('#loancsv')]); assert.match(readFileSync(await d3.path(), 'utf8'), /2025Q3,台北市,房價所得比,15\.41,倍/); assert.match(readFileSync(await d3.path(), 'utf8'), /2026-10,全國,建築貸款餘額,3374780,百萬元/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /2021 年第 1 季/); await fits(p);
+}
+// Buyers (synthetic API response): three areas by quarter, hidden without data.
+const loans = (n, shares) => Object.fromEntries(Object.entries(shares).map(([g, s]) => [g, Array.from({ length: 71 }, (_, i) => n * (s + (g === Object.keys(shares)[0] ? i : g === Object.keys(shares).at(-1) ? 70 - i : 0) / 10) / 100)]));
+const buyQs = Array.from({ length: 71 }, (_, i) => `${2009 + Math.floor(i / 4)}Q${i % 4 + 1}`), buyers = (...g) => ({ unit: '筆', periods: buyQs, source_url: 'https://member.jcic.org.tw/main_member/MorgageQuery.aspx', values: Object.fromEntries([['台北市', 3000], ['新北市', 9000], ['全國', 40000]].map(([a, n], k) => [a, loans(n, Object.fromEntries(g.map((x, j) => [x, [10 + k, 30, 25, 18, 10 - k][j]])))])) });
+const buyData = { complete: true, series: { buyer_age: buyers('a20', 'a30', 'a40', 'a50', 'a60'), buyer_income: buyers('i0', 'i60', 'i100', 'i200', 'i300'), buyer_home_age: buyers('h0', 'h3', 'h12', 'h21', 'h30') } };
+assert.equal(await p.evaluate(() => /買方輪廓/.test(document.querySelector('nav').textContent)), false);
+for (const [name, viewport] of [['buyers-wide', { width: 1280, height: 900 }], ['buyers-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/buyers', r => r.fulfill({ json: buyData })); await p.goto(S + '#buyers'); await p.waitForFunction(() => document.querySelectorAll('svg.buy path').length === 9);
+  assert.match(await text(p, '#why'), /2026 年第 3 季新辦房貸的人，不到 40 歲的比例：台北市 47\.0%，新北市 48\.0%，全國 49\.0%/);
+  assert.match(await text(p, '#page'), /台北市47\.0%3,000/); assert.match(await text(p, '#page'), /台北市47\.0%\+0\.4\+2\.0/); await fits(p); await shot(p, name);
+  assert.equal(await p.$$eval('.bands td:first-child, .r.buyer.h span', l => l.every(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width <= e.clientWidth; })), true); // labels do not run into the numbers
+  await p.click('#buyrange [data-k="0"]'); assert.match(await p.$eval('svg.buy', e => e.textContent), /2009/); await fits(p);
+  const [d] = await Promise.all([p.waitForEvent('download'), p.click('#buycsv')]); assert.equal(d.suggestedFilename(), 'home-loan-buyers-2009Q1-2026Q3.csv'); assert.match(readFileSync(await d.path(), 'utf8'), /2026Q3,台北市,買方年齡,30 到 39 歲,900,30\.00/);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /新承做房貸的借款人年齡、年收入與房屋屋齡/); await fits(p);
 }
 // Population and income (synthetic API responses): 41 districts, one without a rate, income years overlapping the price years.
 const NT = '板橋區 土城區 中和區 永和區 新莊區 泰山區 五股區 林口區 三重區 蘆洲區 新店區 深坑區 石碇區 坪林區 烏來區 樹林區 三峽區 鶯歌區 汐止區 金山區 萬里區 淡水區 三芝區 石門區 八里區 瑞芳區 平溪區 雙溪區 貢寮區'.split(' '), TP = '中正區 大同區 中山區 松山區 大安區 萬華區 信義區 士林區 北投區 內湖區 南港區 文山區'.split(' ');

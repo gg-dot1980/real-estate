@@ -108,7 +108,7 @@ export function findJcicTable(html) {
   const m = String(html).match(/<a title='表四 房貸統計分析表-縣市別\(流量\)\.ods[^']*' href='(fileRename\/fileRename\.aspx\?[\w=&;%]+)'/);
   return m ? 'https://www.jcic.org.tw/main_ch/' + m[1].replace(/&amp;/g, '&') : null;
 }
-function odsRows(xml) {
+export function odsRows(xml) {
   return [...String(xml).matchAll(/<table:table-row\b[^>]*?(?:\/>|>([\s\S]*?)<\/table:table-row>)/g)].map(([, row]) => {
     const cells = [];
     for (const [, attr, body] of (row || '').matchAll(/<table:(?:covered-)?table-cell\b([^>]*?)(?:\/>|>([\s\S]*?)<\/table:(?:covered-)?table-cell>)/g)) {

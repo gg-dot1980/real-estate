@@ -24,13 +24,27 @@ export const NTPC_INDEX_QUARTER_SEGMENTS = ['新成屋','北大特區','淡海�
 export const COST_SEGMENTS = ['總指數','材料類','水泥及其製品類','砂石及級配類','磚瓦瓷類','金屬製品類','木材及其製品類','塑膠製品類','油漆塗裝類','機電設備類','瀝青及其製品類','雜項類','勞務類','工資類','機具設備租金類'];
 // 屋齡（年）：不到 10、10～19、20～29、30～39、40～49、50 以上。
 export const AGE_BANDS = ['lt10','y10','y20','y30','y40','y50'];
+// 中古屋房型：lift 電梯大樓（tower 11 樓以上＋mid 華廈，10 樓以下有電梯）、walkup 公寓（5 樓以下無電梯）、house 透天厝。all 為全部中古屋。
+export const HOME_TYPES = ['tower','mid','walkup','house'];
+export const TYPE_SEGMENTS = ['all','lift',...HOME_TYPES];
+// 坪數（權狀坪數，已扣車位）：不到 15、15～24、25～34、35～49、50 以上。坪數與屋齡都分全部、電梯大樓、公寓三組，避免把房型差異當成坪數或屋齡差異。
+export const SIZE_BANDS = ['lt15','s15','s25','s35','s50'];
+export const CROSS_TYPES = ['all','lift','walkup'];
+const cross = bands => CROSS_TYPES.flatMap(t => bands.map(b => t + '-' + b));
+export const SIZE_SEGMENTS = cross(SIZE_BANDS), HOME_AGE_SEGMENTS = cross(AGE_BANDS);
+// 新承做購屋貸款的借款人年齡（歲）、年收入（萬元）與房屋屋齡（年）：[下限, 上限)，沒有上限的省略。分界是來源組距的倍數。
+export const BUYER_GROUPS = {
+  buyer_age: { a20: [20, 30], a30: [30, 40], a40: [40, 50], a50: [50, 60], a60: [60] },
+  buyer_income: { i0: [0, 60], i60: [60, 100], i100: [100, 200], i200: [200, 300], i300: [300] },
+  buyer_home_age: { h0: [0, 3], h3: [3, 12], h12: [12, 21], h21: [21, 30], h30: [30] },
+};
 export const SOCIAL_STAGES = ['done', 'building', 'planned']; // 已完工、興建中（含已決標待開工）、規劃中
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
   'ntpc-land': { org: '新北市地政局', title: '買賣移轉棟數', cadence: 'monthly', host: 'i.land.ntpc.gov.tw', also: ['data.ntpc.gov.tw'] },
   'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei', also: ['data.taipei', 'maps.land.gov.taipei'] },
-  'jcic-cbc': { org: '聯徵中心', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.jcic.org.tw', also: ['www.cbc.gov.tw'] },
+  'jcic-cbc': { org: '聯徵中心', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.jcic.org.tw', also: ['www.cbc.gov.tw', 'member.jcic.org.tw'] },
   'cbc-loan': { org: '中央銀行', title: '五大銀行新承做購屋貸款、房貸與建築貸款餘額', cadence: 'monthly', host: 'www.cbc.gov.tw' },
   'moi-afford': { org: '內政部地政司', title: '房價負擔能力指標', cadence: 'quarterly', host: 'www.moi.gov.tw', also: ['www.land.moi.gov.tw', 'pip.moi.gov.tw'] },
   'moi-lvr': { org: '內政部', title: '不動產成交案件實際資訊', cadence: 'every 10 days', host: 'plvr.land.moi.gov.tw' },
@@ -94,6 +108,8 @@ export const METRICS = {
   national_construction_cost: { source: 'dgbas-cost', unit: '點', period: MONTH, areas: ['全國'], segments: [...COST_SEGMENTS, '建築工程'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
+  // 買方輪廓：新承做購屋貸款的筆數，只含有貸款的買方。各組相加等於該地區全部筆數，來源進階查詢查不到的個位數筆數除外。
+  ...Object.fromEntries(Object.entries(BUYER_GROUPS).map(([m, g]) => [m, { source: 'jcic-cbc', unit: '筆', period: QUARTER, areas: [...CITIES, '全國'], segments: Object.keys(g), integer: true, complete: true, min: 0 }])),
   // 全國數字，沒有縣市別。五大銀行：台銀、合庫、土銀、華銀、一銀。
   house_loan_rate: { source: 'cbc-loan', unit: '%', period: MONTH, areas: ['全國'], segments: ['all'], complete: true, min: 0.01, max: 30 },
   // 資金面，全國。餘額為月底未償還總額；金額為五大銀行當月新承做，2008-11 起銀行名單由彰銀換成土銀。
@@ -108,6 +124,11 @@ export const METRICS = {
   home_unit_price: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 5, max: 500 },
   home_unit_price_mean: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 5, max: 500 },
   home_total_price: { source: 'moi-lvr', unit: '萬元', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 1 },
+  // 中古屋依房型、坪數、屋齡，期別為季，但每期都是到該季為止的近 4 季合計，各區樣本才夠。2021Q2 是第一期：2020 年 7 月起不再另列「套房」，更早的分類不同。
+  home_type_sales: { source: 'moi-lvr', unit: '件', period: QUARTER, areas: DISTRICTS, segments: HOME_TYPES, integer: true, complete: true, total: true, min: 0 },
+  home_type_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: TYPE_SEGMENTS, min: 5, max: 500 },
+  home_size_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: SIZE_SEGMENTS, min: 5, max: 500 },
+  home_age_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: HOME_AGE_SEGMENTS, min: 5, max: 500 },
   // 戶籍統計，月底數，41 區。遷入遷出是當月人數，含同市其他區，不含同一區內搬家。
   households: { source: 'moi-ris', unit: '戶', period: MONTH, areas: DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 1 },
   population: { source: 'moi-ris', unit: '人', period: MONTH, areas: DISTRICTS, segments: AGES, integer: true, complete: true, total: true, min: 0 },

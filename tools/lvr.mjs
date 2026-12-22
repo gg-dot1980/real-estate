@@ -1,6 +1,6 @@
 // 內政部實價登錄批次檔（plvr.land.moi.gov.tw）→ 雙北 41 區住宅成交件數、單價與總價。
 // Pure functions (text in, batches out). Downloading and unzipping live in fetch-sources.mjs.
-import { NTPC_DISTRICTS, TAIPEI_DISTRICTS, RENT_SEGMENTS, HOME_FROM, homeSegments } from '../src/registry.js';
+import { NTPC_DISTRICTS, TAIPEI_DISTRICTS, RENT_SEGMENTS, HOME_FROM, homeSegments, HOME_TYPES, TYPE_SEGMENTS, SIZE_BANDS, SIZE_SEGMENTS, AGE_BANDS, HOME_AGE_SEGMENTS } from '../src/registry.js';
 import { addMonths, finalize, ParseError } from './sources.mjs';
 
 export const LVR_BASE = 'https://plvr.land.moi.gov.tw/';
@@ -23,6 +23,7 @@ const SANE = [5, 500];       // 萬元/坪；範圍外視為登錄錯誤，不�
 // 不代表市場行情的交易，件數與價格都不計。
 const SPECIAL = /特殊關係|二親等|債權債務|債務抵償|急買急賣|標讓售|協議價購|地清|標售|合建案|瑕疵|凶宅|民情風俗|地上權|持分買賣/;
 const HOME_TYPE = /^(住宅大樓|華廈|公寓|透天厝|套房)/;
+const TYPES = { 住宅大樓: 'tower', 華廈: 'mid', 公寓: 'walkup', 透天厝: 'house', 套房: 'studio' };
 const HANDOVER = /預售屋、或土地及建物分件登記/;
 
 const need = (c, msg) => { if (!c) throw new ParseError('lvr: ' + msg); };
@@ -82,18 +83,20 @@ export function parseLvrCsv(text, file, pub = '') {
     if (+d['建物移轉總面積平方公尺'] < MIN_AREA) continue;
     need(districts.includes(d['鄉鎮市區']), `${file} unknown district ${d['鄉鎮市區']}`);
     const sold = day(d['交易年月日']); if (!sold) continue;
-    let segment = 'presale';
+    let segment = 'presale', age = null;
     if (!presale) {
       const built = day(d['建築完成年月']);
       // 預售屋交屋：價格是當年簽約價，且已計入預售屋，不重複算。
       if (HANDOVER.test(d['備註']) || (built && sold.t < built.t)) continue;
       // 沒有完工日的多為早年公寓與透天，歸中古屋。
       segment = built && sold.t - built.t < NEW_MAX_AGE * 365.25 * 86400e3 ? 'new' : 'existing';
+      if (built) age = (sold.t - built.t) / (365.25 * 86400e3);
     }
     const single = /建物1車位/.test(d['交易筆棟數']), price = +d['總價元'], pa = +d['車位移轉總面積平方公尺'], pp = +d['車位總價元'], area = +d['建物移轉總面積平方公尺'];
     const split = !d['交易標的'].includes('車位') || (pa > 0 && pp > 0);
     const u = single && split && area > pa ? (price - pp) / 1e4 / ((area - pa) / PING) : null;
-    out.push({ id: d['編號'], pub, city, area: d['鄉鎮市區'], ym: sold.ym, segment, unit: u >= SANE[0] && u <= SANE[1] ? u : null, total: single && price > 0 ? price / 1e4 : null });
+    out.push({ id: d['編號'], pub, city, area: d['鄉鎮市區'], ym: sold.ym, segment, unit: u >= SANE[0] && u <= SANE[1] ? u : null, total: single && price > 0 ? price / 1e4 : null,
+      type: TYPES[HOME_TYPE.exec(d['建物型態'])[0]], size: single && split && area > pa ? (area - pa) / PING : null, age });
   }
   return out;
 }
@@ -134,6 +137,44 @@ export function buildLvrBatches(deals, { from, to, fetched_at }) {
     mk('home_unit_price', rows(all, c => c?.unit.length && { value: round(median(c.unit), 2), sample: c.unit.length }), {}, '單價中位數，已拆車位');
     mk('home_unit_price_mean', rows(all, c => c?.unit.length && { value: round(c.unit.reduce((a, b) => a + b, 0) / c.unit.length, 2), sample: c.unit.length }), {}, '單價平均數，已拆車位');
     mk('home_total_price', rows(all, c => c?.total.length && { value: round(median(c.total), 1), sample: c.total.length }), {}, '總價中位數，含車位');
+  }
+  return out;
+}
+
+// ---------- 房型、坪數、屋齡 ----------
+export const TYPE_FIRST = '2021Q2'; // 近 4 季都在 2020 年 7 月之後；那個月起「套房」併入大樓、華廈等，之前的分類不同
+const SIZE_FROM = [0, 15, 25, 35, 50], MAX_ROWS = 200; // 一批的列數上限，避免單次請求寫入過多
+export const windowStart = q => addMonths(quarterStart(q), -9); // 近 4 季的第一個月
+const sizeBand = v => SIZE_BANDS[SIZE_FROM.filter(x => v >= x).length - 1];
+const ageBand = v => AGE_BANDS[Math.min(5, Math.floor(v / 10))];
+
+// Existing homes → batches per quarter; each covers the four quarters that end there. Counts include every deal, prices only those with a unit price.
+// Deals without a completion date are left out of the age bands.
+export function buildTypeBatches(deals, { from, to, fetched_at }) {
+  const districts = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS], all = [...districts, CITY.a[0], CITY.f[0]], out = [];
+  const homes = newest(deals).filter(d => d.segment === 'existing');
+  for (let q = from; q <= to; q = nextQuarter(q)) {
+    const start = windowStart(q), end = addMonths(quarterStart(q), 2), count = new Map(), price = new Map(); let seen = 0, other = 0;
+    const add = (area, seg, v) => { const k = area + '|' + seg; if (!price.has(k)) price.set(k, []); price.get(k).push(v); };
+    for (const d of homes) {
+      if (d.ym < start || d.ym > end) continue;
+      seen++; if (!HOME_TYPES.includes(d.type)) { other++; continue; } // 2020 年 7 月後仍寫「套房」的極少數舊格式
+      count.set(d.area + '|' + d.type, (count.get(d.area + '|' + d.type) || 0) + 1);
+      if (d.unit == null) continue;
+      const lift = d.type === 'tower' || d.type === 'mid', groups = ['all', ...(lift ? ['lift'] : d.type === 'walkup' ? ['walkup'] : [])];
+      const segs = [...new Set([...groups, d.type]), ...groups.map(g => g + '-' + sizeBand(d.size)), ...(d.age == null ? [] : groups.map(g => g + '-' + ageBand(d.age)))];
+      for (const area of [d.area, d.city]) for (const s of segs) add(area, s, d.unit);
+    }
+    need(other <= seen / 100, `${q}: ${other} of ${seen} deals have no comparable type`);
+    const common = { source_id: 'moi-lvr', period: q, source_url: LVR_BASE, quality: 'official', fetched_at };
+    const note = `內政部實價登錄批次檔，${start} 至 ${end} 交易的中古屋（近 4 季）`;
+    const counts = districts.flatMap(area => HOME_TYPES.map(segment => ({ area, segment, value: count.get(area + '|' + segment) || 0 }))), total = [...count.values()].reduce((a, b) => a + b, 0);
+    out.push(finalize({ ...common, metric: 'home_type_sales', raw_summary: `${note}；雙北 ${total} 件`, expect: { areas: districts.length, total }, rows: counts }));
+    for (const [metric, segments, what] of [['home_type_price', TYPE_SEGMENTS, '房型'], ['home_size_price', SIZE_SEGMENTS, '坪數'], ['home_age_price', HOME_AGE_SEGMENTS, '屋齡']])
+      for (let i = 0, n = Math.floor(MAX_ROWS / segments.length); i < all.length; i += n) {
+        const rows = all.slice(i, i + n).flatMap(area => segments.map(segment => { const v = price.get(area + '|' + segment); return v && { area, segment, value: round(median(v), 2), sample: v.length }; })).filter(Boolean);
+        if (rows.length) out.push(finalize({ ...common, metric, raw_summary: `${note}；依${what}的單價中位數，已拆車位`, rows }));
+      }
   }
   return out;
 }

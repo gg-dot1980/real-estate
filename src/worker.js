@@ -1,7 +1,7 @@
 // 雙北房市觀測站 server. Bindings: HOUSING_DB (D1), ASSETS (static dist/),
 // RE_DEV_PUBLIC_KEY (secret, Slime DEV Ed25519 public key), optional RE_SITE_HOST, RE_READ_TOKEN, RE_APP_VERSION.
 import { verifyRequest, AuthError } from './auth.js';
-import { importBatch, recordChecks, upsertReleases, listObservations, status, snapshot, series, prices, supply, rents, mortgage, transfers, people, income, land, priceIndex, ages, renewal, InputError } from './store.js';
+import { importBatch, recordChecks, upsertReleases, listObservations, status, snapshot, series, prices, supply, rents, mortgage, buyers, transfers, people, income, land, priceIndex, ages, renewal, types, InputError } from './store.js';
 import { LIMITS } from './registry.js';
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
@@ -12,9 +12,11 @@ const READ = { '/api/v1/status': (db, q, env) => status(db, env), '/api/v1/obser
   '/api/v1/series': (db, q, env) => series(db, env), '/api/v1/prices': (db, q, env) => prices(db, env, q),
   '/api/v1/supply': (db, q, env) => supply(db, env), '/api/v1/rents': (db, q, env) => rents(db, env),
   '/api/v1/mortgage': (db, q, env) => mortgage(db, env), '/api/v1/transfers': (db, q, env) => transfers(db, env), '/api/v1/people': (db, q, env) => people(db, env), '/api/v1/income': (db, q, env) => income(db, env),
+  '/api/v1/buyers': (db, q, env) => buyers(db, env),
   '/api/v1/land': (db, q, env) => land(db, env),
   '/api/v1/index': (db, q, env) => priceIndex(db, env),
   '/api/v1/ages': (db, q, env) => ages(db, env),
+  '/api/v1/types': (db, q, env) => types(db, env, q),
   '/api/v1/renewal': (db, q, env) => renewal(db, env) };
 const WRITE = { 'POST /api/v1/dev/batches': importBatch, 'POST /api/v1/dev/checks': recordChecks, 'POST /api/v1/dev/releases': upsertReleases,
   'GET /api/v1/dev/whoami': async () => ({ ok: true }),
