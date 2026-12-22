@@ -136,6 +136,28 @@ for (const [name, viewport] of [['causes-wide', { width: 1280, height: 900 }], [
   const [d5] = await Promise.all([p.waitForEvent('download'), p.click('#movecsv')]); assert.match(readFileSync(await d5.path(), 'utf8'), /2022-09,2000,20,,250,150,4000,40,,500,300/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /繼承、贈與與法拍移轉/); await fits(p);
 }
+// Land values (synthetic API response): hidden without data, two cities, districts, a year without 公告地價.
+const ly = Array.from({ length: 16 }, (_, i) => String(2011 + i)), chg = (v, p) => ({ value: ly.map(() => v), price: ly.map(y => y >= '2016' && y % 2 === 0 ? p : null) }), avg = v => ({ urban: ly.map(() => v) });
+const landRoute = r => r.fulfill({ json: { complete: true, series: {
+  city_land_change: { unit: '%', periods: ly, values: { 台北市: chg(-.31, 3.9), 新北市: chg(4.76, 10.05) }, source_url: 'https://opdadm.moi.gov.tw/' },
+  taipei_land_change: { unit: '%', periods: ly, values: { 台北市: chg(-.31, 3.9), 大安區: chg(-.5, 3) }, source_url: 'https://land.gov.taipei/' },
+  ntpc_land_change: { unit: '%', periods: ly, values: { 新北市: chg(4.76, 10.05), 板橋區: chg(10, 8), 平溪區: chg(2, 1) }, source_url: 'https://data.ntpc.gov.tw/' },
+  taipei_land_avg: { unit: '元/平方公尺', periods: ly, values: { 台北市: avg(130102), 大安區: avg(500000) }, source_url: 'https://data.taipei/' },
+  ntpc_land_avg: { unit: '元/平方公尺', periods: ly, values: { 新北市: avg(18944), 板橋區: avg(193422), 平溪區: avg(1507) }, source_url: 'https://i.land.ntpc.gov.tw/' } } } });
+assert.equal(await p.evaluate(() => /公告地價/.test(document.querySelector('nav').textContent)), false);
+for (const [name, viewport] of [['land-wide', { width: 1280, height: 900 }], ['land-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/land', landRoute); await p.goto(S + '#land'); await p.waitForFunction(() => document.querySelector('svg.sup rect'));
+  assert.match(await text(p, '#why'), /2026 年公告土地現值調幅：台北市 −0\.31%，新北市 \+4\.76%。2026 年公告地價調幅：台北市 \+3\.90%/);
+  assert.equal(await p.$$eval('svg[data-g="price"] rect', l => l.length), 12);
+  assert.match(await text(p, '#page'), /全市\+4\.76%.*板橋區\+10\.00%\+61\.1%\+8\.00%63\.9平溪區\+2\.00%/); await shot(p, name);
+  const tight = () => p.$$eval('.scroll', l => l.every(e => e.scrollWidth <= e.clientWidth)); assert.equal(await tight(), true); await fits(p);
+  await p.selectOption('#lyear', '2013'); assert.match(await text(p, '#page'), /2013 年沒有公告新的公告地價/); assert.match(await text(p, '#page'), /板橋區\+10\.00%——63\.9/); assert.equal(await p.evaluate(() => document.activeElement.id), 'lyear');
+  await p.click('#lcity [data-k="1"]'); assert.match(await text(p, '#page'), /大安區−0\.50%/); assert.equal(await tight(), true); await fits(p);
+  const [d6] = await Promise.all([p.waitForEvent('download'), p.click('#landtab')]); assert.equal(d6.suggestedFilename(), 'land-value-taipei-2013.csv');
+  const [d7] = await Promise.all([p.waitForEvent('download'), p.click('#landcsv')]); assert.match(readFileSync(await d7.path(), 'utf8'), /2026,-0\.31,3\.9,4\.76,10\.05/);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /公告土地現值與公告地價/); await fits(p);
+}
 // Mortgages (synthetic API response): two areas by quarter, a national monthly rate and one gap.
 const line = (n, f) => ({ all: Array.from({ length: n }, (_, i) => f(i)) });
 const loanRoute = r => r.fulfill({ json: { complete: true, series: {

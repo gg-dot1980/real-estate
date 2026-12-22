@@ -352,6 +352,12 @@ export async function mortgage(db, env = {}) {
   return { complete: !!(out.house_loan_rate || out.housing_loan_burden), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
 }
 
+// 公告土地現值 and 公告地價, by year: official changes for both cities and the districts, and the average 公告土地現值 per ㎡. 公告地價 is null in the years it was not announced.
+export async function land(db, env = {}) {
+  const seq = await headSeq(db), out = await history(db, ['city_land_change', 'taipei_land_change', 'ntpc_land_change', 'taipei_land_avg', 'ntpc_land_avg'], seq);
+  return { complete: !!out.city_land_change, batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+}
+
 // Building ownership transfers by cause (sale, auction, inherit, gift, spouse). cities: every month for both cities. districts: calendar years
 // (新北 adds up twelve months, and a year with a missing month stays null) plus, for 新北, the latest twelve months.
 export async function transfers(db, env = {}) {

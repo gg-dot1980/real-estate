@@ -13,16 +13,18 @@ export const RENT_SEGMENTS = ['market','social','sublet']; // 一般（房東直
 export const CAUSES = ['sale','auction','inherit','gift','spouse'];
 const causeStart = (first, gift = first) => ({ sale: first, auction: first, inherit: first, gift, spouse: gift });
 export const causesFrom = { city: causeStart('2003-01'), ntpc: causeStart('2015-01', '2022-01'), taipei: causeStart('2003') };
+export const LAND_SEGMENTS = ['value', 'price']; // 公告土地現值、公告地價
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
-  'ntpc-land': { org: '新北市地政局', title: '買賣移轉棟數', cadence: 'monthly', host: 'i.land.ntpc.gov.tw' },
-  'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei' },
+  'ntpc-land': { org: '新北市地政局', title: '買賣移轉棟數', cadence: 'monthly', host: 'i.land.ntpc.gov.tw', also: ['data.ntpc.gov.tw'] },
+  'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei', also: ['data.taipei'] },
   'jcic-cbc': { org: '聯徵中心', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.jcic.org.tw', also: ['www.cbc.gov.tw'] },
   'cbc-loan': { org: '中央銀行', title: '五大銀行新承做購屋貸款、房貸與建築貸款餘額', cadence: 'monthly', host: 'www.cbc.gov.tw' },
   'moi-afford': { org: '內政部地政司', title: '房價負擔能力指標', cadence: 'quarterly', host: 'www.moi.gov.tw', also: ['www.land.moi.gov.tw', 'pip.moi.gov.tw'] },
   'moi-lvr': { org: '內政部', title: '不動產成交案件實際資訊', cadence: 'every 10 days', host: 'plvr.land.moi.gov.tw' },
   'moi-landreg': { org: '內政部統計處', title: '建物所有權登記', cadence: 'monthly', host: 'statis.moi.gov.tw' },
+  'moi-land': { org: '內政部地政司', title: '歷年公告土地現值與公告地價調幅', cadence: 'yearly', host: 'opdadm.moi.gov.tw' },
   'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：低度使用住宅與待售新成屋', cadence: 'every 6 months', host: 'ws.moi.gov.tw' },
 };
@@ -43,6 +45,13 @@ export const METRICS = {
   city_transfer_causes: { source: 'moi-landreg', unit: '棟', period: MONTH, areas: CITIES, segments: CAUSES, from: causesFrom.city, integer: true, complete: true, min: 0 },
   ntpc_transfer_causes: { source: 'ntpc-land', unit: '棟', period: MONTH, areas: NTPC_DISTRICTS, segments: CAUSES, from: causesFrom.ntpc, integer: true, complete: true, total: true, min: 0 },
   taipei_transfer_causes: { source: 'taipei-land', unit: '棟', period: YEAR, areas: TAIPEI_DISTRICTS, segments: CAUSES, from: causesFrom.taipei, integer: true, complete: true, total: true, min: 0 },
+  // 公告土地現值（value，每年）與公告地價（price，重新規定地價的年份才有）的調幅，和上一次公告比。官方公布值，不由總額推算。
+  city_land_change: { source: 'moi-land', unit: '%', period: YEAR, areas: CITIES, segments: LAND_SEGMENTS, min: -50, max: 150 },
+  taipei_land_change: { source: 'taipei-land', unit: '%', period: YEAR, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: LAND_SEGMENTS, min: -50, max: 150 },
+  ntpc_land_change: { source: 'ntpc-land', unit: '%', period: YEAR, areas: [...NTPC_DISTRICTS, '新北市'], segments: LAND_SEGMENTS, min: -50, max: 150 },
+  // 公告土地現值總額 ÷ 土地面積。all 全部土地、urban 都市土地；台北全市都是都市土地，兩者相同，只存 urban。
+  taipei_land_avg: { source: 'taipei-land', unit: '元/平方公尺', period: YEAR, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['urban'], integer: true, complete: true, min: 1 },
+  ntpc_land_avg: { source: 'ntpc-land', unit: '元/平方公尺', period: YEAR, areas: [...NTPC_DISTRICTS, '新北市'], segments: ['all', 'urban'], integer: true, min: 1 },
   housing_price_index: { source: 'taipei-land', unit: '點', period: MONTH, areas: ['台北市'], segments: ['全市','大樓','公寓','小宅'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
