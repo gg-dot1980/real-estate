@@ -340,11 +340,12 @@ async function history(db, metrics, seq) {
   return out;
 }
 
-// Housing supply, both cities, whole history: monthly permits (建照 build, 使照 use; ㎡ and cases) quarterly unsold new homes and half-yearly low-use homes.
-// Missing periods stay null.
+// Housing supply, both cities, whole history: monthly permits (建照 build, 使照 use; ㎡ and cases) quarterly unsold new homes and half-yearly low-use homes,
+// and the presale projects filed each quarter, by district (newcases: the page adds up the districts). Missing periods stay null.
 export async function supply(db, env = {}) {
   const seq = await headSeq(db), out = await history(db, ['home_permit_floor', 'home_permit_cases', 'unsold_new_homes', 'low_use_homes'], seq);
-  return { complete: !!(out.home_permit_floor || out.unsold_new_homes || out.low_use_homes), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+  const newcases = await history(db, ['taipei_presale_cases', 'taipei_presale_homes', 'ntpc_presale_cases', 'ntpc_presale_homes', 'ntpc_presale_list_cases', 'ntpc_presale_list_homes'], seq);
+  return { complete: !!(out.home_permit_floor || out.unsold_new_homes || out.low_use_homes), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out, newcases };
 }
 
 // Mortgages and affordability: new-loan ratio and rate per city (聯徵中心), the national house-loan rate, new lending and loan balances (央行), burden and price-to-income (內政部).

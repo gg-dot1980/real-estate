@@ -87,6 +87,14 @@ export const METRICS = {
   // 台北市預售屋解約，依申報季。行政區從 2025Q1 起，更早只有全市。filings 是同季預售屋買賣申報總件數，用來算占比。
   presale_cancellations: { source: 'taipei-land', unit: '件', period: QUARTER, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['all'], integer: true, min: 0 },
   presale_filings: { source: 'taipei-land', unit: '件', period: QUARTER, areas: ['台北市'], segments: ['all'], integer: true, complete: true, min: 1 },
+  // 預售新案：銷售前向地政局申報備查的建案數與總戶數，依申報季。台北的戶數只有全市。新北季報到 2025Q2 為止，
+  // list 是內政部「預售備查建案」清冊逐案歸季，會漏掉後來撤銷或沒有日期的案子，比季報略少，所以分開存，不接成同一列數字。
+  taipei_presale_cases: { source: 'taipei-land', unit: '案', period: QUARTER, areas: TAIPEI_DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 0 },
+  taipei_presale_homes: { source: 'taipei-land', unit: '戶', period: QUARTER, areas: ['台北市'], segments: ['all'], integer: true, complete: true, min: 0 },
+  ntpc_presale_cases: { source: 'ntpc-land', unit: '案', period: QUARTER, areas: NTPC_DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 0 },
+  ntpc_presale_homes: { source: 'ntpc-land', unit: '戶', period: QUARTER, areas: NTPC_DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 0 },
+  ntpc_presale_list_cases: { source: 'moi-lvr', unit: '案', period: QUARTER, areas: NTPC_DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 0 },
+  ntpc_presale_list_homes: { source: 'moi-lvr', unit: '戶', period: QUARTER, areas: NTPC_DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 0 },
   // 公告土地現值（value，每年）與公告地價（price，重新規定地價的年份才有）的調幅，和上一次公告比。官方公布值，不由總額推算。
   city_land_change: { source: 'moi-land', unit: '%', period: YEAR, areas: CITIES, segments: LAND_SEGMENTS, min: -50, max: 150 },
   taipei_land_change: { source: 'taipei-land', unit: '%', period: YEAR, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: LAND_SEGMENTS, min: -50, max: 150 },

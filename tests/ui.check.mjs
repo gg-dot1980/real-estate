@@ -127,6 +127,21 @@ for (const [name, viewport] of [['supply-wide', { width: 1280, height: 900 }], [
   const [d2] = await Promise.all([p.waitForEvent('download'), p.click('#supcsv')]); assert.equal(d2.suggestedFilename(), 'home-permits-200601-202610.csv');
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /住宅供給量[\s\S]*2020 年下半年到2025 年下半年/); await fits(p);
 }
+// New presale projects (synthetic): Taipei has no homes per district, New Taipei switches from the city report to the case list.
+const nq = Array.from({ length: 12 }, (_, i) => `${2023 + Math.floor((i + 3) / 4)}Q${(i + 3) % 4 + 1}`), nc = (periods, values) => ({ unit: '', periods, values: Object.fromEntries(Object.entries(values).map(([a, v]) => [a, { all: periods.map((_, i) => v + i) }])), source_url: 'https://land.gov.taipei/' });
+const newRoute = async r => r.fulfill({ json: { complete: true, series: { unsold_new_homes: { unit: '宅', periods: qs, values: { 台北市: { all: qs.map(() => 3000) }, 新北市: { all: qs.map(() => 20000) } }, source_url: 'https://www.moi.gov.tw/' } }, newcases: {
+  taipei_presale_cases: nc(nq, { 大安區: 2, 中正區: 4 }), taipei_presale_homes: nc(nq.slice(4), { 台北市: 1500 }), ntpc_presale_cases: nc(nq.slice(0, 7), { 板橋區: 10, 林口區: 20 }), ntpc_presale_homes: nc(nq.slice(0, 7), { 板橋區: 1000, 林口區: 2000 }),
+  ntpc_presale_list_cases: nc(nq, { 板橋區: 9, 林口區: 19 }), ntpc_presale_list_homes: nc(nq, { 板橋區: 900, 林口區: 1900 }) } } });
+for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 }]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/supply', newRoute); await p.goto(S + '#supply'); await p.waitForSelector('svg.nc rect[rx]');
+  const body = await text(p, '#page'); assert.match(body, /台北市　2026 年第 3 季\s*1,507戶/); assert.match(body, /新北市　2026 年第 3 季\s*2,822戶/); assert.match(body, /只出到 2025 年第 2 季/); assert.match(body, /最近 7 季，清冊的案數少 6%、戶數少 7%/); await fits(p);
+  const drawn = c => p.$eval(`svg.nc[data-c="${c}"]`, s => [s.querySelectorAll('rect[rx]').length, s.querySelectorAll('rect[opacity=".45"]').length, s.querySelectorAll('rect[fill="url(#nchatch)"]').length]);
+  assert.deepEqual(await drawn('台北市'), [8, 0, 4]); assert.deepEqual(await drawn('新北市'), [12, 5, 0]);
+  await p.click('#ncshow [data-k="cases"]'); assert.deepEqual(await drawn('台北市'), [12, 0, 0]); assert.match(await text(p, '#page'), /新北市　2026 年第 3 季\s*50案/); await fits(p);
+  const [csv] = await Promise.all([p.waitForEvent('download'), p.click('#nccsv')]); assert.equal(csv.suggestedFilename(), 'presale-new-projects.csv');
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /預售新案　新北市清冊/); await fits(p);
+}
 // Transfer causes (synthetic API response): hidden without data, one missing month, gifts missing in early years, a district with few sales.
 const kinds = { sale: 4000, auction: 40, inherit: 1200, gift: 500, spouse: 300 }, moved = k => Object.fromEntries(Object.entries(kinds).map(([s, v]) => [s, pm.map((_, i) => i === 200 && s === 'inherit' ? null : v * k)]));
 const yearOf = (k, early) => Object.fromEntries(Object.entries(kinds).map(([s, v]) => [s, [early && (s === 'gift' || s === 'spouse') ? null : v * k, v * k]]));
