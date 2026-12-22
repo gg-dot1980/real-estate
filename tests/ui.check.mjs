@@ -72,6 +72,28 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 
   await p.click('#what [data-k="hn"]'); assert.match(await text(p, '#h1'), /成交件數 20 件/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /實價登錄房價/); await fits(p);
 }
+// Long history: five years by default, the rest is fetched once on demand; annual metrics have no switch.
+const old = Array.from({ length: 170 }, (_, i) => `${2012 + Math.floor((i + 9) / 12)}-${String((i + 9) % 12 + 1).padStart(2, '0')}`), first = { existing: '2012-10', new: '2020-07', presale: '2021-09' };
+const cells = (l, v, from) => { const g = x => l.map(m => m < from ? null : x); return { n: g(20), u: l.map((m, i) => m < from ? null : v + (m === old[0] ? 0 : 5)), un: g(20), m: g(v), t: g(v * 30), tn: g(20) }; };
+const history = l => ({ complete: true, range: l === old ? 'all' : 'recent', first, periods: l, areas: Object.fromEntries(['新北市', '台北市', '板橋區'].map(a => [a, { existing: cells(l, 50, first.existing), new: cells(l, 60, first.new), presale: cells(l, 70, first.presale) }])) });
+for (const [name, viewport] of [['history-wide', { width: 1280, height: 900 }], ['history-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  let calls = 0, fail = true;
+  await p.route('**/api/v1/prices*', r => { if (!/range=all/.test(r.request().url())) return r.fulfill({ json: history(old.slice(-60)) }); calls++; return fail ? r.fulfill({ status: 503, body: '' }) : r.fulfill({ json: history(old) }); });
+  await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
+  await p.click('#topic [data-k="price"]');
+  const bars = () => p.$eval('#tl', e => +e.getAttribute('aria-valuemax') + 1);
+  assert.equal(await bars(), 60); assert.equal(calls, 0); assert.match(await text(p, '#range'), /近 5 年2012 年起/);
+  // The extra download fails: say so, keep the five years, and let the reader try again.
+  await p.click('#range [data-k="1"]'); await p.waitForFunction(() => /暫時讀不到/.test(document.querySelector('#tln').textContent)); assert.equal(await bars(), 60);
+  fail = false; await p.click('#range [data-k="1"]'); await p.waitForFunction(() => +document.querySelector('#tl').getAttribute('aria-valuemax') === 169);
+  assert.equal(calls, 2); await fits(p);
+  await p.focus('#tl'); for (let i = 0; i < 12; i++) await p.keyboard.press('ArrowDown');
+  assert.match(await text(p, '#h1'), /2014 年 11 月中古屋/); assert.match(await text(p, '#side'), /新成屋無資料/); await shot(p, name);
+  await p.click('#kind [data-k="new"]'); assert.match(await text(p, '#range'), /2020 年起/); assert.equal(await bars(), 77);
+  await p.click('#kind [data-k="presale"]'); assert.equal(await bars(), 63);
+  await p.click('#kind [data-k="existing"]'); await p.click('#range [data-k="0"]'); assert.equal(await bars(), 60); assert.equal(calls, 2); await fits(p);
+}
 // Supply page (synthetic API response): hidden without data, city level only, gaps kept.
 const pm = Array.from({ length: 250 }, (_, i) => `${2006 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`), qs = Array.from({ length: 40 }, (_, i) => `${2016 + Math.floor(i / 4)}Q${i % 4 + 1}`);
 const permitCell = k => ({ build: pm.map((_, i) => k * (300000 + 90000 * Math.sin(i / 14))), use: pm.map((_, i) => i === 200 ? null : k * (260000 + 80000 * Math.sin(i / 14 - 2))) });

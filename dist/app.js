@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const PAGES = [['overview', '市場總覽'], ['supply', '供給量'], ['credit', '房貸與資金'], ['quality', '資料查核']];
 const CITY = ['新北市', '台北市'];
 let data = snapshot, origin = '內建快照', L = fromSnapshot(snapshot), H = null; // H：實價登錄房價，取自 /api/v1/prices
-const S = { city: 0, topic: 'deal', kind: 'existing', what: 'hu', rent: 'ru', level: 'qty', met: 'tx', at: {}, area: null, mode: 'yoy', sort: 'v', find: '', zoom: 0 };
+const S = { city: 0, topic: 'deal', kind: 'existing', what: 'hu', rent: 'ru', level: 'qty', met: 'tx', at: {}, wide: false, area: null, mode: 'yoy', sort: 'v', find: '', zoom: 0 };
 
 // ---------- 期別與數字 ----------
 const f = n => n == null ? '—' : n.toLocaleString('zh-TW', { maximumFractionDigits: 2 });
@@ -31,7 +31,7 @@ const SPEC = {
   nt: { src: 'building_transfers', name: '買賣移轉棟數', short: '買賣移轉', unit: '棟', back: 12, vs: '比去年同月', min: 10, cuts: [20, 100, 250, 450] },
   tx: { src: 'taipei_transactions', name: '交易件數', short: '交易', tab: '件數', unit: '件', back: 1, vs: '比上月', min: 10, cuts: [20, 30, 40, 55] },
   amt: { src: 'taipei_transaction_amount', name: '交易總額', short: '交易總額', tab: '總額', unit: '億元', back: 1, vs: '比上月', min: 0, cuts: [6, 10, 15, 20] },
-  ann: { src: 'taipei_building_transfers', name: '全年買賣移轉棟數', short: '買賣移轉', tab: '全年移轉', unit: '棟', back: 1, vs: '比前一年', min: 10, cuts: [1800, 2200, 2600, 3200] },
+  ann: { src: 'taipei_building_transfers', name: '全年買賣移轉棟數', short: '買賣移轉', tab: '全年移轉', unit: '棟', back: 1, vs: '比前一年', min: 10, cuts: [1500, 2500, 3500, 5000] },
 };
 // 實價登錄：兩市同一口徑，可用同一個色階。cuts 前者用於中古屋，後者用於預售屋與新成屋。
 const KIND = { existing: '中古屋', new: '新成屋', presale: '預售屋' }, FEW = 10;
@@ -44,7 +44,7 @@ const HOME = {
 function home(k, kind = S.kind, city = S.city) {
   const s = HOME[k], all = CITY[city], at = a => H.areas[a]?.[kind];
   const n = (a, i) => i < 0 || i >= H.periods.length ? null : s.n ? at(a)?.[s.n][i] ?? 0 : null;
-  return { min: 0, ...s, cuts: s.cuts[kind === 'existing' ? 0 : 1], name: KIND[kind] + s.name, short: KIND[kind] + s.name, back: 12, vs: '比去年同月', long: true, home: true, k, at: 'home', periods: H.periods, all, list: areas(city), n,
+  return { min: 0, ...s, cuts: s.cuts[kind === 'existing' ? 0 : 1], name: KIND[kind] + s.name, short: KIND[kind] + s.name, back: 12, vs: '比去年同月', long: true, home: true, k, kind, at: 'home', periods: H.periods, all, list: areas(city), n,
     get: (a, i) => i < 0 || i >= H.periods.length || (s.n && n(a, i) < FEW) ? null : at(a)?.[s.f][i] ?? null };
 }
 const key = () => R && S.topic === 'rent' ? S.rent : H && S.topic === 'price' ? S.what : S.city ? S.met : 'nt';
@@ -59,10 +59,28 @@ function metric(k = key()) {
   return { ...s, k, at: k, long: k === 'nt', periods: d.periods, all, list, get: (a, i) => i < 0 || i >= d.periods.length ? null : (a === all ? total : d.values[a])?.[i] ?? null };
 }
 let X, I; // 目前指標與所選期別的位置
+// 月資料預設只看近 5 年（SHORT 期），「全部」才攤開。X.wide 表示還有更早的資料可看；兩種長度共用同一組函式，off 是位移。
+const SHORT = 60, monthly = m => m.periods[0]?.[4] === '-';
+const gapOf = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + +b.slice(5) - +a.slice(5) + 1; // 兩個月份之間含頭尾的期數
+function windowed(m) {
+  if (!m || !monthly(m)) return m;
+  const last = m.periods.at(-1), first = m.home && H.first?.[m.kind] || m.periods[0], wide = gapOf(first, last) > SHORT;
+  const off = Math.max(0, wide && S.wide ? m.periods.indexOf(first) : m.periods.length - SHORT);
+  return { ...m, wide, first, off, periods: m.periods.slice(off), get: (a, i) => m.get(a, i + off), ...(m.n && { n: (a, i) => m.n(a, i + off) }) };
+}
+// 房價的完整歷史較大，按「全部」才讀取一次。
+let older = '';
+function loadAll() {
+  if (older === 'busy') return;
+  older = 'busy';
+  fetch('api/v1/prices?range=all', { cache: 'no-store', credentials: 'same-origin' }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(h => { if (!h.complete || h.range !== 'all') throw 0; H = h; older = ''; })
+    .catch(() => { older = 'failed'; S.wide = false; }).then(render);
+}
+const partial = () => S.wide && X.wide && X.home && H.range !== 'all';
 function sync() {
   if (key() === S.met && !metric()) S.met = 'tx';
-  X = metric(); const n = X.periods.length;
-  I = S.at[X.at] = Math.max(0, Math.min(n - 1, S.at[X.at] ?? n - 1));
+  X = windowed(metric()); const i = X.periods.indexOf(S.at[X.at]);
+  I = i < 0 ? X.periods.length - 1 : i;
 }
 const val = (a, i = I) => X.get(a, i);
 const rate = (a, b, min) => a == null || b == null ? null : a === 0 || a < min ? NaN : (b - a) / a * 100;
@@ -97,8 +115,8 @@ function tip(e, html) {
   t.style.top = (e.clientY + 16 + t.offsetHeight > innerHeight ? e.clientY - t.offsetHeight - 12 : e.clientY + 16) + 'px';
 }
 const pick = a => { S.area = S.area === a ? null : a; draw(); };
-const go = d => { S.at[X.at] = I + d; draw(); };
-const bar = (l, v, max, on) => `<div class="hb ${on ? 'on' : ''}"><span>${l}</span><i ${v == null ? 'class="hat"' : `style="width:${v / max * 100}%"`}></i><b>${v == null ? X.price ? '不足' : '缺' : f(v)}</b></div>`;
+const go = d => { S.at[X.at] = X.periods[Math.max(0, Math.min(X.periods.length - 1, I + d))]; draw(); };
+const bar = (l, v, max, on, none = X.price ? '不足' : '缺') => `<div class="hb ${on ? 'on' : ''}"><span>${l}</span><i ${v == null ? 'class="hat"' : `style="width:${v / max * 100}%"`}></i><b>${v == null ? none : f(v)}</b></div>`;
 const top0 = a => Math.max(...nums(a), 0) || 1;
 // 分區資料實際涵蓋的期別（台北早期只有全市值）。
 const covered = () => X.periods.filter((_, i) => X.list.some(a => val(a, i) != null));
@@ -127,7 +145,7 @@ function head() {
   if (X.long) {
     const same = nums(X.periods.map((q, i) => mo(q) === mo(p) ? val(a, i) : null));
     if (same.length > 2 && same.filter(x => x === v).length === 1) for (const [w, m] of [[X.price ? '低' : '少', Math.min(...same)], [X.price ? '高' : '多', Math.max(...same)]])
-      if (v === m) t.push(`這是有資料的 ${same.length} 個${isQ(p) ? '' : ' '}${span(p)}裡最${w}的一次。`);
+      if (v === m) t.push(`這是${X.wide && S.wide && !partial() ? ' ' + ym(X.first) + '以來' : X.wide ? '近 5 年' : '有資料'}的 ${same.length} 個${isQ(p) ? '' : ' '}${span(p)}裡最${w}的一次。`);
   }
   if (X.rent) t.push(...rentWhy(a));
   else if (X.price) t.push(`依 ${f(X.n(a, I))} 件成交計算。`);
@@ -142,26 +160,30 @@ function head() {
 }
 function timeline() {
   const s = $('tl'), W = Math.max(s.getBoundingClientRect().width, 280), H = 148, P = X.periods, a = S.area || X.all, v = P.map((_, i) => val(a, i));
-  const up = 20, dn = 24, lf = 54, max = top0(v), st = (W - lf) / P.length, y = n => H - dn - (H - up - dn) * n / max, gap = Math.min(st * .22, 14), dense = P.length > 18 || isQ(P[0]);
+  const up = 20, dn = 24, lf = 54, max = top0(v), st = (W - lf) / P.length, y = n => H - dn - (H - up - dn) * n / max, gap = Math.min(st * .22, 14), dense = P.length > 30 || isQ(P[0]), fine = st < 4;
+  const every = Math.ceil(38 / (isYear(P[0]) ? st : st * (isQ(P[0]) ? 4 : 12))); // 年份標籤放不下時隔年標
   let h = HATCH;
   for (const q of [0, .5, 1]) h += `<line x1="${lf}" x2="${W}" y1="${y(max * q)}" y2="${y(max * q)}" stroke="var(--line)"/><text x="${lf - 6}" y="${y(max * q) + 4}" text-anchor="end">${max < 5 ? (max * q).toFixed(1) : f(Math.round(max * q))}</text>`;
   P.forEach((p, i) => {
-    const x = lf + i * st, same = !X.long || i === I || mo(p) === mo(P[I]);
+    const x = lf + i * st, same = !X.long || fine || i === I || mo(p) === mo(P[I]);
     h += v[i] == null ? `<rect x="${x + gap / 2}" y="${up}" width="${st - gap}" height="${H - up - dn}" fill="url(#hatch)" opacity=".6"/>`
       : `<rect x="${x + gap / 2}" y="${y(v[i])}" width="${st - gap}" height="${Math.max(H - dn - y(v[i]), v[i] ? 1 : 0)}" rx="${Math.min(3, st / 5)}" fill="${i === I ? 'var(--on)' : 'var(--bar)'}" opacity="${same ? 1 : .55}"/>`;
-    if (dense ? mo(p) === 1 : W / P.length > 34 || i % 3 === 0) h += `<text x="${dense ? x : x + st / 2}" y="${H - 6}" ${dense ? '' : 'text-anchor="middle"'}>${dense ? p.slice(0, 4) : isYear(p) ? p : mo(p) + ' 月'}</text>`;
+    if (isYear(p) ? (P.length - 1 - i) % every === 0 : dense ? mo(p) === 1 && +p.slice(0, 4) % every === 0 && x < W - 30 : W / P.length > 34 || i % 3 === 0) h += `<text x="${dense ? x : x + st / 2}" y="${H - 6}" ${dense ? '' : 'text-anchor="middle"'}>${dense ? p.slice(0, 4) : isYear(p) ? p : mo(p) + ' 月'}</text>`;
   });
+  if (fine) { const w = 3, x = lf + (I + .5) * st - w / 2; h += `<rect x="${x}" y="${v[I] == null ? up : y(v[I])}" width="${w}" height="${H - dn - (v[I] == null ? up : y(v[I]))}" fill="var(--on)"/>`; }
   if (v[I] != null) h += `<text x="${Math.max(lf + 20, Math.min(W - 22, lf + (I + .5) * st))}" y="${y(v[I]) - 6}" text-anchor="middle" style="fill:var(--ink);font-weight:700">${f(v[I])}</text>`;
   s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.innerHTML = h;
   const at = e => Math.max(0, Math.min(P.length - 1, Math.floor((e.clientX - s.getBoundingClientRect().left - lf) / st)));
   s.onpointermove = e => { const i = at(e); tip(e, `${ym(P[i])}<br>${a} ${v[i] == null ? X.n ? lack(a, i) : '缺資料' : f(v[i]) + ' ' + X.unit}`); };
   s.onpointerleave = () => tip();
   s.onclick = e => go(at(e) - I);
+  $('range').hidden = !X.wide;
+  if (X.wide) seg('range', [[0, '近 5 年'], [1, older === 'busy' ? '讀取中…' : `${X.first.slice(0, 4)} 年起`]], +S.wide, k => { S.wide = !!+k; if (older === 'failed') older = ''; if (partial()) loadAll(); draw(); });
   s.onkeydown = e => { const d = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -12, ArrowUp: 12 }[e.key]; if (d) { e.preventDefault(); go(d); } };
   for (const [k, x] of [['min', 0], ['max', P.length - 1], ['now', I], ['text', ym(P[I]) + ' ' + (v[I] == null ? '缺資料' : f(v[I]) + ' ' + X.unit)]]) s.setAttribute('aria-value' + k, x);
   $('now').textContent = ym(P[I]); $('prev').disabled = I === 0; $('next').disabled = I === P.length - 1;
   $('tlh').textContent = `${a}，${X.name}（${X.unit}）`;
-  $('tln').textContent = '點任一期，整頁跟著換。' + (X.long && P.length > 12 ? `較深的柱子是各年的${isQ(P[I]) ? '' : ' '}${span(P[I])}。` : '') + (v.includes(null) ? X.price ? `斜線是${X.rent ? '樣本' : '成交'}不到 ${FEW} 件的${X.rent ? '季' : '月份'}。` : '斜線是缺資料的期別。' : '') + (X.rent ? X.pts ? `最近一期是 ${ym(P.at(-1))}，要等該季的買賣登記到齊才計算。` : `資料從 ${ym(P[0])}開始，更早的檔案分不出整戶和社會住宅。` : X.home ? `最近一期是 ${ym(P.at(-1))}，因為成交要等登記後才公布，更近的月份還不完整。` : '');
+  $('tln').textContent = (older === 'failed' && X.home && !X.rent ? '較早的資料暫時讀不到，請稍後再試。' : '') + '點任一期，整頁跟著換。' + (X.long && !fine && P.length > 12 ? `較深的柱子是各年的${isQ(P[I]) ? '' : ' '}${span(P[I])}。` : '') + (v.includes(null) ? X.price ? `斜線是${X.rent ? '樣本' : '成交'}不到 ${FEW} 件的${X.rent ? '季' : '月份'}。` : '斜線是缺資料的期別。' : '') + (X.rent ? X.pts ? `最近一期是 ${ym(P.at(-1))}，要等該季的買賣登記到齊才計算。` : `資料從 ${ym(P[0])}開始，更早的檔案分不出整戶和社會住宅。` : X.home ? `最近一期是 ${ym(P.at(-1))}，因為成交要等登記後才公布，更近的月份還不完整。` : '');
 }
 function map() {
   const s = $('map'), box = S.zoom ? (S.city ? [112, 82, 260, 250] : [70, 125, 250, 232]) : [0, 0, 640, 600], k = box[2] / (s.getBoundingClientRect().width || 600);
@@ -204,7 +226,7 @@ function movers() {
   return `<div class="mv">${col(X.pts ? '升最多' : X.price ? '漲最多' : '增加最多', d.filter(x => x[1] > 0))}${col(X.pts ? '降最多' : X.price ? '跌最多' : '減少最多', d.filter(x => x[1] < 0).reverse())}</div><p class="mute">${X.price ? `單位：${X.pts ? '百分點' : '%'}。只列兩期都有 ${FEW} 件以上${X.rent ? '樣本' : '成交'}的區。` : '單位：' + X.unit}</p>`;
 }
 function side() {
-  const a = S.area || X.all, v = val(a), P = X.periods, whole = val(X.all), d = diffs();
+  const hm = (...q) => windowed(home(...q)), a = S.area || X.all, v = val(a), P = X.periods, whole = val(X.all), d = diffs();
   const rank = S.area && v != null ? X.list.filter(x => val(x) > v).length + 1 : 0;
   const place = S.area ? ['全市排名與占比', rank && whole ? `第 ${rank}，占 ${(v / whole * 100).toFixed(1)}%` : '—'] : [X.vs + (X.price ? '高的區' : '增加的區'), d.length ? `${d.filter(x => x[1] > 0).length} / ${X.list.length} 區` : '—'];
   const facts = [[X.vs, pc(chg(a)), cl(chg(a))]];
@@ -212,12 +234,13 @@ function side() {
   if (X.rent) {
     const [fs, html] = rentSide(a); facts.splice(0, 1, ...fs); more = html;
   } else if (X.price) {
-    const u = home('hu'), t = home('ht'), hi = P.map((p, i) => [val(a, i), p]).filter(r => r[0] != null).sort((x, y) => y[0] - x[0])[0], avg = H.areas[a]?.[S.kind]?.m[I], show = (m, d) => m.get(a, I) == null ? '樣本不足' : f(m.get(a, I)) + d;
+    const u = hm('hu'), t = hm('ht'), hi = P.map((p, i) => [val(a, i), p]).filter(r => r[0] != null).sort((x, y) => y[0] - x[0])[0], avg = H.areas[a]?.[S.kind]?.m[I + X.off], show = (m, d) => m.get(a, I) == null ? '樣本不足' : f(m.get(a, I)) + d;
     const off = hi && v != null ? rate(hi[0], v, 0) : null, m3 = [0, 1, 2].map(j => val(a, I - j)), y3 = [12, 13, 14].map(j => val(a, I - j)), q = [...m3, ...y3].includes(null) ? null : rate(mean(y3), mean(m3), 0);
     facts.push(['近 3 個月平均比去年同期', q == null ? '期間有缺，不計算' : pc(q), cl(q)], X.k === 'hu' ? ['單價平均數', v == null || avg == null ? '樣本不足' : f(avg) + ' 萬元/坪'] : ['單價中位數', show(u, ' 萬元/坪')],
-      X.k === 'hu' ? ['總價中位數（含車位）', show(t, ' 萬元')] : place, ['成交件數', f(home('hn').get(a, I)) + ' 件'], ['這段期間最高', hi ? `${f(hi[0])}，${ym(hi[1])}` : '—'], ['和最高時相比', off == null ? '—' : pc(off), cl(off)]);
+      X.k === 'hu' ? ['總價中位數（含車位）', show(t, ' 萬元')] : place, ['成交件數', f(hm('hn').get(a, I)) + ' 件'], ['這段期間最高', hi ? `${f(hi[0])}，${ym(hi[1])}` : '—'], ['和最高時相比', off == null ? '—' : pc(off), cl(off)]);
     if (X.k === 'ht' && S.area) facts.splice(3, 1);
-    more = `<h3>${mo(P[I])} 月三種房屋的${HOME[X.k].name}</h3>` + (() => { const r = Object.keys(KIND).map(k => [k, home(X.k, k).get(a, I)]); return r.map(([k, x]) => bar(KIND[k], x, top0(r.map(y => y[1])), k === S.kind)).join(''); })();
+    const at = (m, k) => { const q = home(m, k); return q.get(a, q.periods.indexOf(P[I])); };
+    more = `<h3>${mo(P[I])} 月三種房屋的${HOME[X.k].name}</h3>` + (() => { const r = Object.keys(KIND).map(k => [k, at(X.k, k)]); return r.map(([k, x]) => bar(KIND[k], x, top0(r.map(y => y[1])), k === S.kind, P[I] < H.first?.[k] ? '無資料' : undefined)).join(''); })();
     const same = P.map((p, i) => [p, val(a, i), i]).filter(([p]) => mo(p) === mo(P[I]));
     if (same.length > 1) more += `<h3 style="margin-top:18px">歷年 ${mo(P[I])} 月</h3>` + same.map(([p, x, i]) => bar(p.slice(0, 4) + ' 年', x, top0(same.map(r => r[1])), i === I)).join('');
     if (!S.area) more += movers();
@@ -246,17 +269,17 @@ function heat() {
   const hit = X.list.filter(a => a.includes(S.find)), rows = strip ? hit.filter(a => X.price ? nums(V(a)).length >= P.length / 2 : mean(V(a)) >= 10) : hit, low = hit.filter(a => !rows.includes(a));
   const K = a => { const c = chg(a); return c == null || isNaN(c) ? -Infinity : c; };
   rows.sort((a, b) => S.sort === 'n' ? a.localeCompare(b, 'zh-TW') : S.sort === 'd' ? (K(b) > K(a) ? 1 : K(b) < K(a) ? -1 : 0) : (val(b) ?? -1) - (val(a) ?? -1));
-  $('heath').textContent = strip ? `各區${n === 60 ? '五年' : isQ(P[0]) ? ` ${n} 季` : ` ${n} 個月`}熱度` : `${ym(P[I])}各區比較`;
+  $('heath').textContent = strip ? `各區${n === 60 ? '五年' : X.wide ? ` ${P[0].slice(0, 4)} 年起` : isQ(P[0]) ? ` ${n} 季` : ` ${n} 個月`}熱度` : `${ym(P[I])}各區比較`;
   $('heatn').textContent = strip && X.price ? `顏色是${X.rent ? '每一季' : '每個月'}和該區自己期間平均的差距，藍色較低，橘色較高。點一列看該區。` : strip ? '顏色是每個月和該區自己期間平均的差距，大區小區都看得出冷熱。點一列看該區。' : X.list.every(a => val(a) == null) ? '這一期只有全市數字，沒有各區資料。' : '點一列看該區。';
-  const max = top0(rows.map(a => val(a)));
-  let h = strip && rows.length ? `<div class="r h"><span></span><div class="yr">${P.map((p, i) => mo(p) === 1 ? `<span style="left:${i / n * 100}%">${p.slice(0, 4)}</span>` : '').join('')}</div><span>${X.rent ? '本季' : '本月'}</span><span>比去年</span></div>` : '';
+  const max = top0(rows.map(a => val(a))), box = $('heat'), every = Math.ceil(36 / ((box.clientWidth - (innerWidth <= 560 ? 190 : 330)) / n * (isQ(P[0]) ? 4 : 12)));
+  let h = strip && rows.length ? `<div class="r h"><span></span><div class="yr">${P.map((p, i) => mo(p) === 1 && +p.slice(0, 4) % every === 0 ? `<span style="left:${i / n * 100}%">${p.slice(0, 4)}</span>` : '').join('')}</div><span>${X.rent ? '本季' : '本月'}</span><span>比去年</span></div>` : '';
   h += rows.map(a => {
     const l = V(a), m = mean(l), v = val(a), c = chg(a);
     const cells = strip ? l.map((x, i) => x == null ? `<rect x="${i + .05}" width=".9" height="1" fill="var(--none)"/><path d="M${i + .1} .95L${i + .9} .05" stroke="var(--mute)" stroke-width="1" vector-effect="non-scaling-stroke"/>` : `<rect x="${i + .05}" width=".9" height="1" fill="${tint((x - m) / m * 100)}"/>`).join('')
       : `<rect y=".15" height=".7" width="${v == null ? n : v / max * n}" fill="var(--${v == null ? 'none' : 'on'})"/>`;
     return `<button class="r ${a === S.area ? 'on' : ''}" data-a="${a}"><span>${a}</span><svg viewBox="0 0 ${n} 1" preserveAspectRatio="none">${cells}</svg><span>${f(v)}</span><span class="${cl(c)}">${c == null || isNaN(c) ? '—' : pc(c).replace(' 個百分點', '')}</span></button>`;
   }).join('') || (low.length ? '' : '<p class="note">沒有符合的行政區</p>');
-  const box = $('heat'), first = () => box.querySelector('.r[data-a] svg');
+  const first = () => box.querySelector('.r[data-a] svg');
   box.innerHTML = h + (strip && rows.length ? '<div class="cur" id="cur"></div>' : '');
   if (strip && rows.length) { const g = first().getBoundingClientRect(), b = box.getBoundingClientRect(); $('cur').style.cssText = `left:${g.left - b.left + g.width * I / n - 2}px;width:${g.width / n + 4}px`; }
   box.onpointermove = e => {
@@ -306,7 +329,7 @@ function quality() {
     const miss = m.periods.filter((_, i) => m.get(m.all, i) == null), part = m.periods.filter((_, i) => m.list.every(a => m.get(a, i) != null));
     return [CITY[m.k === 'nt' ? 0 : 1] + m.name, ym(m.periods[0]) + '到 ' + ym(m.periods.at(-1)), miss.map(ym).join('、') || '無', part.length ? `${part.length} 期` : '無'];
   });
-  const has = H ? group('實價登錄房價', `<div class="line"><b>雙北 41 區預售屋、新成屋、中古屋</b>　<span class="tag">已接入</span><p>${ym(H.periods[0])}到 ${ym(H.periods.at(-1))}，依交易月計算。只算一般住宅，排除親友等特殊交易。單價已拆車位，總價含車位。成交不到 ${FEW} 件不列價格。最近 6 個月會隨補登記的案件修訂。</p><small><a target="_blank" rel="noopener" href="https://plvr.land.moi.gov.tw/DownloadOpenData">內政部不動產成交案件實際資訊 ↗</a></small></div>`) : '';
+  const has = H ? group('實價登錄房價', `<div class="line"><b>雙北 41 區預售屋、新成屋、中古屋</b>　<span class="tag">已接入</span><p>${ym(H.first?.existing || H.periods[0])}到 ${ym(H.periods.at(-1))}，依交易月計算。${H.first?.new > H.first?.existing ? `新成屋從 ${ym(H.first.new)}開始，更早的登記分不出預售屋交屋。` : ''}${H.first?.presale > H.first?.existing ? `預售屋從 ${ym(H.first.presale)}開始，更早只有代銷業者申報，不完整。` : ''}只算一般住宅，排除親友等特殊交易。單價已拆車位，總價含車位。成交不到 ${FEW} 件不列價格。最近 6 個月會隨補登記的案件修訂。</p><small><a target="_blank" rel="noopener" href="https://plvr.land.moi.gov.tw/DownloadOpenData">內政部不動產成交案件實際資訊 ↗</a></small></div>`) : '';
   const sup = U ? group('住宅供給量', Object.values({ a: U.home_permit_floor && ['住宅建照與使照', `${ym(U.home_permit_floor.periods[0])}到 ${ym(U.home_permit_floor.periods.at(-1))}，每月，樓地板面積與件數。`, U.home_permit_floor], b: U.unsold_new_homes && ['待售新成屋', `${yq(U.unsold_new_homes.periods[0])}到${yq(U.unsold_new_homes.periods.at(-1))}，每半年公布兩季。`, U.unsold_new_homes] }).filter(Boolean).map(([n, t, d]) => `<div class="line"><b>${n}</b>　<span class="tag">已接入</span><p>${t}只有台北市與新北市的全市數字。</p><small><a target="_blank" rel="noopener" href="${d.source_url}">內政部統計處 ↗</a></small></div>`).join('')) : '';
   return group('快照核對', `<div class="line"><span class="tag ${ok ? '' : 'wait'}">${ok ? '加總一致' : '核對異常'}</span>　新北市 29 區 · ${data.periods.ntpc.map((p, i) => mo(p) + ' 月 ' + f(T[i]) + ' 棟').join('、')}</div><p>${data.origin === 'd1' ? '數據取自 D1 已驗證批次（批次序 ' + data.batch_seq + '），並於頁面再核對區數與兩月加總。' : '目前顯示內建人工核對快照' + (origin === '內建快照' ? '' : '（' + origin + '）') + '。僅檢查本機快照的區數與兩月加總。'}</p>`)
     + group('期別與缺漏', table(['指標', '期間', '缺全市值', '各區齊全'], cover) + '<p>缺漏期別在圖上以斜線表示，不補零也不推估。</p>')
@@ -325,6 +348,7 @@ function draw() {
   else if (X.home) { seg('kind', Object.entries(KIND), S.kind, x => { S.kind = x; draw(); }); seg('what', Object.entries(HOME).map(([k, h]) => [k, h.tab]), S.what, x => { S.what = x; draw(); }); }
   else if (S.city) seg('what', ['tx', 'amt', 'ann'].filter(m => L[SPEC[m].src]).map(m => [m, SPEC[m].tab]), S.met, m => { S.met = m; draw(); });
   $('sort').options[0].textContent = X.pts ? '依本期投報率排序' : X.rent ? '依本期租金排序' : X.price ? '依本期價格排序' : '依本期數量排序';
+  if (partial() && older !== 'failed') loadAll();
   head(); timeline(); map(); side(); heat(); index();
 }
 function render() {

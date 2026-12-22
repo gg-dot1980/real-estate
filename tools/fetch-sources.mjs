@@ -17,10 +17,11 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NTPC_PDFS, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, findTaipeiKeyPdf, parseTaipeiKeyPdfText, finalize, TAIPEI_YEARBOOK_LIST, parseTaipeiYearbookList, parseTaipeiYearbookText, expectedAt, addMonths, sha256 } from './sources.mjs';
-import { LVR_LIST, LVR_SEASON, LVR_HISTORY, LVR_CURRENT, LVR_FILES, parseLvrRange, parseLvrHistory, parseLvrCsv, assertContiguous, seasonsBetween, lastLvrPeriod, buildLvrBatches,
+import { NTPC_PDFS, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, findTaipeiKeyPdf, parseTaipeiKeyPdfText, finalize, TAIPEI_YEARBOOK_LIST, TAIPEI_YEARBOOK_READ, parseTaipeiYearbookList, parseTaipeiYearbookText, expectedAt, addMonths, sha256 } from './sources.mjs';
+import { LVR_FIRST, LVR_LIST, LVR_SEASON, LVR_HISTORY, LVR_CURRENT, LVR_FILES, parseLvrRange, parseLvrHistory, parseLvrCsv, assertContiguous, seasonsBetween, lastLvrPeriod, buildLvrBatches,
   LVR_RENT_FILES, RENT_FIRST, parseRentRange, parseRentCsv, quarterOf, lastFullQuarter, nextQuarter, buildRentBatches } from './lvr.mjs';
 import { PERMIT_KINDS, PERMIT_URL, parsePermitCsv, buildPermitBatches, BULLETIN_LIST, BULLETIN_ARCHIVE, parseBulletinList, findBulletinPdf, parseUnsoldText, buildUnsoldBatches } from './supply.mjs';
+import { TAIPEI_DISTRICTS } from '../src/registry.js';
 import { LOAN_RATE_URL, LOAN_RATE_FIRST, parseLoanRateCsv, buildLoanRateBatches, LOAN_BALANCE_URL, FUND_METRICS, parseLoanAmountCsv, parseLoanBalanceCsv, buildFundBatches, buildAffordBatches, JCIC_PAGE, JCIC_FIRST, findJcicTable, parseJcicOds, buildJcicBatches } from './mortgage.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
@@ -66,7 +67,10 @@ export function unzipText(buf, names) {
   try {
     writeFileSync(join(dir, 'in.zip'), buf);
     return Object.fromEntries(names.map(n => {
-      const r = spawnSync('unzip', ['-p', join(dir, 'in.zip'), n], { maxBuffer: 256 * 1024 * 1024 });
+      const read = f => spawnSync('unzip', ['-p', join(dir, 'in.zip'), f], { maxBuffer: 256 * 1024 * 1024 });
+      let r = read(n);
+      // Seasons up to 106S4 carry the same sentence in build.ttt, in Big5.
+      if (n === 'build_time.xml' && r.status !== 0) { r = read('build.ttt'); if (r.status === 0) return [n, new TextDecoder('big5').decode(r.stdout)]; }
       if (r.error || r.status !== 0) throw new Error(`unzip ${n} failed: ` + (r.error?.message || r.status));
       return [n, r.stdout.toString('utf8')];
     }));
@@ -158,14 +162,20 @@ async function taipeiPass({ fetchImpl, pdfToText, from, now, districtAmount }) {
 async function yearbookPass({ fetchImpl, pdfToText, from, now, enabled }) {
   const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now), metric = 'taipei_building_transfers';
   if (!enabled) { out.notes.push('站台尚未提供 taipei_building_transfers 指標，年刊略過'); return out; }
+  const base = { metric, source_id: 'taipei-land', source_url: TAIPEI_YEARBOOK_LIST, quality: 'official', fetched_at };
+  for (const [period, y] of Object.entries(TAIPEI_YEARBOOK_READ)) if (period >= from) {
+    out.batches.push(finalize({ ...base, period, published_at: null, raw_sha256: y.sha256, source_version: `taipei-yearbook-${period}-${y.sha256.slice(0, 12)}`, expect: { areas: 12, total: y.total },
+      raw_summary: `臺北市地政局「${y.file}」PDF 第 ${y.page} 頁 建物所有權登記「買賣」棟數，逐頁讀表；全市 ${y.total} 棟`, rows: TAIPEI_DISTRICTS.map((area, i) => ({ area, value: y.values[i] })) }));
+    out.notes.push(`${period} 年刊（讀表），買賣 ${y.total} 棟`);
+  }
   const list = await get(fetchImpl, TAIPEI_YEARBOOK_LIST);
   const items = list.status === 200 ? parseTaipeiYearbookList(list.buf.toString('utf8')) : [];
-  for (const it of items.filter(i => i.year >= from).sort((a, b) => a.year < b.year ? -1 : 1)) {
+  for (const it of items.filter(i => i.year >= from && !TAIPEI_YEARBOOK_READ[i.year]).sort((a, b) => a.year < b.year ? -1 : 1)) {
     const r = await get(fetchImpl, it.url);
     try {
       if (!isPdf(r)) throw new Error(r.error || 'HTTP ' + r.status + ' not a PDF');
       const d = parseTaipeiYearbookText(pdfToText(r.buf), it.year), raw_sha256 = sha256(r.buf);
-      out.batches.push(finalize({ metric, source_id: 'taipei-land', period: it.year, source_url: TAIPEI_YEARBOOK_LIST, quality: 'official', fetched_at,
+      out.batches.push(finalize({ ...base, period: it.year,
         published_at: r.lastModified ? tpe(r.lastModified).toISOString().slice(0, 10) : null, raw_sha256,
         source_version: `taipei-yearbook-${it.year}-${raw_sha256.slice(0, 12)}`, expect: { areas: 12, total: d.total },
         raw_summary: `臺北市地政局 ${+it.year - 1911}年地政統計 表十 建物所有權登記「買賣」棟數；全市 ${d.total} 棟（${it.url.slice(0, 160)}）`, rows: d.rows }));
@@ -209,7 +219,7 @@ async function lvrPass({ fetchImpl, unzip, since, now, enabled, rent, verifiedAt
     };
     const current = await load(LVR_CURRENT);
     to = lastLvrPeriod(current.to);
-    const from = since || addMonths(to, 1 - LVR_REBUILD);
+    const from = !since ? addMonths(to, 1 - LVR_REBUILD) : since < LVR_FIRST ? LVR_FIRST : since;
     const list = await get(fetchImpl, LVR_LIST);
     if (list.status !== 200) throw new Error('history list: ' + (list.error || 'HTTP ' + list.status));
     let first = current.from;
@@ -479,7 +489,7 @@ async function main() {
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
   const only = dryRun && arg('--source');
-  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : ['unsold', 'loan', 'funds', 'jcic', 'afford'].includes(only) ? { [only]: true } : {}) });
+  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : ['yearbook', 'unsold', 'loan', 'funds', 'jcic', 'afford'].includes(only) ? { [only]: true } : {}) });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');

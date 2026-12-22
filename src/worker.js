@@ -9,7 +9,7 @@ const json = (body, code = 200) => new Response(JSON.stringify(body), { status: 
 const fail = (code, error, detail) => json({ error, ...(detail != null ? { detail } : {}) }, code);
 
 const READ = { '/api/v1/status': (db, q, env) => status(db, env), '/api/v1/observations': (db, q) => listObservations(db, q), '/api/v1/snapshot': (db, q, env) => snapshot(db, env),
-  '/api/v1/series': (db, q, env) => series(db, env), '/api/v1/prices': (db, q, env) => prices(db, env),
+  '/api/v1/series': (db, q, env) => series(db, env), '/api/v1/prices': (db, q, env) => prices(db, env, q),
   '/api/v1/supply': (db, q, env) => supply(db, env), '/api/v1/rents': (db, q, env) => rents(db, env),
   '/api/v1/mortgage': (db, q, env) => mortgage(db, env) };
 const WRITE = { 'POST /api/v1/dev/batches': importBatch, 'POST /api/v1/dev/checks': recordChecks, 'POST /api/v1/dev/releases': upsertReleases,

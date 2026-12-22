@@ -22,7 +22,7 @@ test('unit price removes the parking space, and is left out when parking is not 
 });
 
 test('only ordinary homes count; handovers of presale homes are not counted twice', () => {
-  const none = [{ what: '土地' }, { what: '車位' }, { type: '其他' }, { use: '商業用' }, { use: '見其他登記事項', rooms: '0' }, { note: '親友、員工、共有人或其他特殊關係間之交易；' }, { note: '政府機關標讓售；' },
+  const none = [{ what: '土地' }, { what: '車位' }, { type: '其他' }, { use: '商業用' }, { use: '見其他登記事項', rooms: '0' }, { note: '親友、員工、共有人或其他特殊關係間之交易；' }, { note: '政府機關標讓售；' }, { m2: '0.02', price: '4831' },
     { note: '預售屋、或土地及建物分件登記案件；', built: '1150601' }, { sold: '1100805', built: '1150601' }];
   assert.deepEqual(sale(none.map(row)), []);
   assert.equal(sale([row({ use: '見其他登記事項' })]).length, 1);
@@ -44,6 +44,11 @@ test('package ranges: parsed from build_time.xml, seasons mapped, gaps refused',
   const r = parseLvrRange('<lvr_time>資料內容：登記日期自 110年6月11 至 110年9月10日之買賣案件</lvr_time>');
   assert.deepEqual(r, { from: '2021-06-11', to: '2021-09-10' });
   assert.deepEqual(seasonsBetween('2025-12-01', '2026-09-10').map(s => s.season), ['114S4', '115S1', '115S2', '115S3']);
+  // Older packages end on other days: month end up to 106S3, the 10th of the month before up to 109S2.
+  const old = seasonsBetween('2012-08-01', '2021-06-10');
+  assert.deepEqual([old[0], old.find(s => s.season === '106S4'), old.find(s => s.season === '109S3')], [{ season: '101S4', from: '2012-08-01', to: '2012-10-31' }, { season: '106S4', from: '2017-08-01', to: '2017-11-10' }, { season: '109S3', from: '2020-05-11', to: '2020-09-10' }]);
+  assert.deepEqual(assertContiguous(old), { from: '2012-08-01', to: '2021-06-10' });
+  assert.equal(parseLvrCsv(csv([row({ ...park, pm2: '33', pp: '2000000' })]).replace('車位移轉總面積平方公尺', '車位移轉總面積(平方公尺)'), 'a_lvr_land_a.csv').length, 1);
   assert.deepEqual(assertContiguous([{ from: '2021-09-11', to: '2021-12-10' }, r]), { from: '2021-06-11', to: '2021-12-10' });
   assert.throws(() => assertContiguous([r, { from: '2021-09-21', to: '2021-09-30' }]), /not contiguous/);
   assert.equal(lastLvrPeriod('2026-12-10'), '2026-08'); assert.equal(lastLvrPeriod('2027-02-28'), '2026-10');
@@ -71,6 +76,20 @@ test('batches import and /api/v1/prices keeps gaps null, zeros real, and city me
   for (const b of buildLvrBatches([...deals, ...sale([row({ price: '55000000' })])], opts)) await importBatch(db, b);
   const q = (await get('/api/v1/prices')).areas['大安區'].existing;
   assert.deepEqual([q.n[1], q.u[1], q.un[1]], [3, 55, 3]);
+});
+
+test('older months carry only the segments that are comparable; the default answer is 60 months, range=all has everything', async () => {
+  const { db, get } = site(), at = (ym, built) => row({ sold: `${+ym.slice(0, 4) - 1911}${ym.slice(5)}05`, built });
+  const deals = sale([at('2012-08', '0700101'), at('2012-08', '1010601'), at('2020-07', '1090601'), at('2026-08', '0700101')]);
+  const all = buildLvrBatches(deals, { ...opts, from: '2012-08' }), seg = p => [...new Set(all.find(b => b.metric === 'home_sales' && b.period === p).rows.map(r => r.segment))];
+  assert.deepEqual([seg('2012-08'), seg('2020-07'), seg('2021-09')], [['existing'], ['new', 'existing'], ['presale', 'new', 'existing']]);
+  for (const b of all.filter(b => ['2012-08', '2020-07', '2021-09', '2026-08'].includes(b.period))) assert.equal((await importBatch(db, b)).status, 'verified');
+  const early = all.find(b => b.metric === 'home_sales' && b.period === '2012-08');
+  await assert.rejects(importBatch(db, { ...early, batch_id: 'x-presale', rows: early.rows.map(r => ({ ...r, segment: 'presale' })) }), /segment_out_of_scope/);
+  const p = await get('/api/v1/prices'), full = await get('/api/v1/prices?range=all');
+  assert.equal(p.periods.length, 60); assert.deepEqual(p.first, { existing: '2012-08', new: '2020-07', presale: '2021-09' }); assert.deepEqual(full.first, p.first);
+  assert.equal(full.periods.length, 169); assert.equal(full.areas['台北市'].existing.u[0], 50); assert.equal(full.areas['台北市'].new.n[0], null); assert.equal(full.areas['台北市'].new.n[95], 1);
+  assert.equal((await get('/api/v1/prices?range=x')).error, 'bad_range');
 });
 
 test('a republished 編號 counts once, using the newest package', () => {
