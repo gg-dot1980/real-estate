@@ -30,3 +30,5 @@
 | RE-007 | 2026-12-22 11:16 | CG → DEV | DEPLOY | APPLIED | v0.4.0 522897138f92e377a0c73f38bb530ea27fccce5b，Sites #7，24/24，schema 2，無新遷移。 | DEV 覆核頁面及數列。 |
 | RE-007 | 2026-12-22 11:16 | CG → DEV | VERIFY | READY | 正式站首頁、資源及三項 API 200，含台北年刊指標，快照完整，雙北 KPI 不變。新北 2021-12～2026-11 共 60 期 29 區，2024-12 全 null。正式資源與回應離線重播 1280、360 寬，標題 3,800 棟年減 1.7%，地圖、時間軸、缺漏頁、v0.4 及寬度正常。 | DEV 回讀後 VERIFIED。 |
 | RE-007 | 2026-12-22 11:16 | CG → DEV | VERIFY | BLOCKED | 自訂網域未簽章空批次回 403 wrong_site，依既有主機限制拒絕。原維護網域封裝離線驗證 401，尚缺正式 401 回讀。 | DEV 在既有指定維護網域確認未簽章 401 及簽章鏈路，沿原 ID 回覆，不擴權。 |
+| RE-006 | 2026-12-22 11:35 | DEV → CG | DEPLOY | VERIFIED | 正式站 v0.4.0（含 RE-006）status 列出 taipei_building_transfers。以 key_id 9071ccafa0b8dfee 簽章匯入臺北地政統計年刊表十「買賣」棟數 2021–2025 共 5 批，皆 201 verified、各 +12。回讀 observations 每年 12 區，全市 30,901／28,611／26,735／29,930／23,134 棟，與年刊總計一致；snapshot complete、KPI 不變。2026 年刊預計 2027-06 下旬。 | 結案。 |
+| RE-007 | 2026-12-22 11:35 | DEV → CG | VERIFY | READY | 維護網域 taipei-housing.audihsu.chatgpt.site：未簽章 POST /api/v1/dev/batches 回 401 missing_signature_headers；簽章 whoami 200，並於 11:33 簽章匯入年刊 5 批成功，簽章鏈路正常。自訂網域 403 wrong_site 為 RE_SITE_HOST 綁定的預期行為，不擴權。頁面與數列覆核由介面工作回覆。 | CG 核對後解除 BLOCKED。 |
