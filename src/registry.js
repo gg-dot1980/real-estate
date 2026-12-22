@@ -13,17 +13,31 @@ export const RENT_SEGMENTS = ['market','social','sublet']; // 一般（房東直
 export const CAUSES = ['sale','auction','inherit','gift','spouse'];
 const causeStart = (first, gift = first) => ({ sale: first, auction: first, inherit: first, gift, spouse: gift });
 export const causesFrom = { city: causeStart('2003-01'), ntpc: causeStart('2015-01', '2022-01'), taipei: causeStart('2003') };
+export const AGES = ['young','work','old']; // 0–14、15–64、65 歲以上
+export const MOVES = ['in','out'];
+const DISTRICTS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS];
+export const LAND_SEGMENTS = ['value', 'price']; // 公告土地現值、公告地價
+// 住宅價格指數的分類。新北八個次分區各含一到三個行政區，不是 29 區；北大特區是臺北大學特定區。
+export const NTPC_INDEX_SEGMENTS = ['全市','大樓','公寓','板橋土城','中和永和','三重蘆洲','新莊','新店','樹林三峽鶯歌','汐止','淡水'];
+export const NTPC_INDEX_QUARTER_SEGMENTS = ['新成屋','北大特區','淡海新市鎮','林口新市鎮','副都心及頭前重劃區','板南線(板橋段)','板南線(土城段)','中和永和線','三重新莊線','三重蘆洲線','新店線','淡水線','環狀線'];
+// 屋齡（年）：不到 10、10～19、20～29、30～39、40～49、50 以上。
+export const AGE_BANDS = ['lt10','y10','y20','y30','y40','y50'];
 export const SOCIAL_STAGES = ['done', 'building', 'planned']; // 已完工、興建中（含已決標待開工）、規劃中
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
 export const SOURCES = {
-  'ntpc-land': { org: '新北市地政局', title: '買賣移轉棟數', cadence: 'monthly', host: 'i.land.ntpc.gov.tw' },
-  'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei' },
+  'ntpc-land': { org: '新北市地政局', title: '買賣移轉棟數', cadence: 'monthly', host: 'i.land.ntpc.gov.tw', also: ['data.ntpc.gov.tw'] },
+  'taipei-land': { org: '臺北市地政局', title: '房市交易與住宅價格指數', cadence: 'monthly', host: 'land.gov.taipei', also: ['data.taipei', 'maps.land.gov.taipei'] },
   'jcic-cbc': { org: '聯徵中心', title: '新承做房貸縣市統計', cadence: 'quarterly', host: 'www.jcic.org.tw', also: ['www.cbc.gov.tw'] },
   'cbc-loan': { org: '中央銀行', title: '五大銀行新承做購屋貸款、房貸與建築貸款餘額', cadence: 'monthly', host: 'www.cbc.gov.tw' },
   'moi-afford': { org: '內政部地政司', title: '房價負擔能力指標', cadence: 'quarterly', host: 'www.moi.gov.tw', also: ['www.land.moi.gov.tw', 'pip.moi.gov.tw'] },
   'moi-lvr': { org: '內政部', title: '不動產成交案件實際資訊', cadence: 'every 10 days', host: 'plvr.land.moi.gov.tw' },
   'moi-landreg': { org: '內政部統計處', title: '建物所有權登記', cadence: 'monthly', host: 'statis.moi.gov.tw' },
+  'moi-ris': { org: '內政部戶政司', title: '村里戶數、單一年齡人口與遷入遷出', cadence: 'monthly', host: 'data.gov.tw' },
+  'dgbas-fies': { org: '行政院主計總處', title: '家庭收支調查', cadence: 'yearly', host: 'www.stat.gov.tw' },
+  'dgbas-labour': { org: '行政院主計總處', title: '人力資源調查縣市別失業率', cadence: 'every 6 months', host: 'data.gov.tw' },
+  'fia-tax': { org: '財政部財政資訊中心', title: '綜合所得稅各區所得統計', cadence: 'yearly', host: 'data.gov.tw' },
+  'moi-land': { org: '內政部地政司', title: '歷年公告土地現值與公告地價調幅', cadence: 'yearly', host: 'opdadm.moi.gov.tw' },
   'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：低度使用住宅與待售新成屋', cadence: 'every 6 months', host: 'ws.moi.gov.tw' },
   'taipei-uro': { org: '臺北市都市更新處', title: '核定之都市更新案清冊', cadence: 'monthly', host: 'uro.gov.taipei' },
@@ -50,7 +64,24 @@ export const METRICS = {
   city_transfer_causes: { source: 'moi-landreg', unit: '棟', period: MONTH, areas: CITIES, segments: CAUSES, from: causesFrom.city, integer: true, complete: true, min: 0 },
   ntpc_transfer_causes: { source: 'ntpc-land', unit: '棟', period: MONTH, areas: NTPC_DISTRICTS, segments: CAUSES, from: causesFrom.ntpc, integer: true, complete: true, total: true, min: 0 },
   taipei_transfer_causes: { source: 'taipei-land', unit: '棟', period: YEAR, areas: TAIPEI_DISTRICTS, segments: CAUSES, from: causesFrom.taipei, integer: true, complete: true, total: true, min: 0 },
+  // 台北市預售屋解約，依申報季。行政區從 2025Q1 起，更早只有全市。filings 是同季預售屋買賣申報總件數，用來算占比。
+  presale_cancellations: { source: 'taipei-land', unit: '件', period: QUARTER, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['all'], integer: true, min: 0 },
+  presale_filings: { source: 'taipei-land', unit: '件', period: QUARTER, areas: ['台北市'], segments: ['all'], integer: true, complete: true, min: 1 },
+  // 公告土地現值（value，每年）與公告地價（price，重新規定地價的年份才有）的調幅，和上一次公告比。官方公布值，不由總額推算。
+  city_land_change: { source: 'moi-land', unit: '%', period: YEAR, areas: CITIES, segments: LAND_SEGMENTS, min: -50, max: 150 },
+  taipei_land_change: { source: 'taipei-land', unit: '%', period: YEAR, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: LAND_SEGMENTS, min: -50, max: 150 },
+  ntpc_land_change: { source: 'ntpc-land', unit: '%', period: YEAR, areas: [...NTPC_DISTRICTS, '新北市'], segments: LAND_SEGMENTS, min: -50, max: 150 },
+  // 公告土地現值總額 ÷ 土地面積。all 全部土地、urban 都市土地；台北全市都是都市土地，兩者相同，只存 urban。
+  taipei_land_avg: { source: 'taipei-land', unit: '元/平方公尺', period: YEAR, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['urban'], integer: true, complete: true, min: 1 },
+  ntpc_land_avg: { source: 'ntpc-land', unit: '元/平方公尺', period: YEAR, areas: [...NTPC_DISTRICTS, '新北市'], segments: ['all', 'urban'], integer: true, min: 1 },
+  // 已登記建物（含店面、辦公等非住宅）依屋齡分組，每月一期快照。新北 undated 為沒有完工日期；台北的來源把這類建物併入 50 年以上，分不出來。
+  ntpc_building_age: { source: 'ntpc-land', unit: '棟', period: MONTH, areas: NTPC_DISTRICTS, segments: [...AGE_BANDS, 'undated'], integer: true, complete: true, total: true, min: 0 },
+  taipei_building_age: { source: 'taipei-land', unit: '棟', period: MONTH, areas: TAIPEI_DISTRICTS, segments: AGE_BANDS, integer: true, complete: true, total: true, min: 0 },
   housing_price_index: { source: 'taipei-land', unit: '點', period: MONTH, areas: ['台北市'], segments: ['全市','大樓','公寓','小宅'], complete: true, min: 1, max: 1000 },
+  // 官方住宅價格指數，兩市各自編製、基期不同，數值不能直接相比：台北 107 年＝100，新北 114 年＝100。台北各區只有季資料。
+  taipei_district_price_index: { source: 'taipei-land', unit: '點', period: QUARTER, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['all'], complete: true, min: 1, max: 1000 },
+  ntpc_price_index: { source: 'ntpc-land', unit: '點', period: MONTH, areas: ['新北市'], segments: NTPC_INDEX_SEGMENTS, complete: true, min: 1, max: 1000 },
+  ntpc_price_index_quarter: { source: 'ntpc-land', unit: '點', period: QUARTER, areas: ['新北市'], segments: NTPC_INDEX_QUARTER_SEGMENTS, complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
   // 全國數字，沒有縣市別。五大銀行：台銀、合庫、土銀、華銀、一銀。
@@ -67,6 +98,14 @@ export const METRICS = {
   home_unit_price: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 5, max: 500 },
   home_unit_price_mean: { source: 'moi-lvr', unit: '萬元/坪', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 5, max: 500 },
   home_total_price: { source: 'moi-lvr', unit: '萬元', period: MONTH, areas: HOME_AREAS, segments: HOME_SEGMENTS, from: HOME_FROM, min: 1 },
+  // 戶籍統計，月底數，41 區。遷入遷出是當月人數，含同市其他區，不含同一區內搬家。
+  households: { source: 'moi-ris', unit: '戶', period: MONTH, areas: DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 1 },
+  population: { source: 'moi-ris', unit: '人', period: MONTH, areas: DISTRICTS, segments: AGES, integer: true, complete: true, total: true, min: 0 },
+  population_moves: { source: 'moi-ris', unit: '人', period: MONTH, areas: DISTRICTS, segments: MOVES, integer: true, complete: true, total: true, min: 0 },
+  // 所得與就業。household_income 是每戶可支配所得；district_income 是每個申報戶的綜合所得總額，兩者定義不同，不可相接。
+  household_income: { source: 'dgbas-fies', unit: '元', period: YEAR, areas: [...CITIES, '全國'], segments: ['median', 'mean'], integer: true, complete: true, min: 100000 },
+  district_income: { source: 'fia-tax', unit: '千元', period: YEAR, areas: DISTRICTS, segments: ['median', 'mean'], integer: true, complete: true, min: 1 },
+  unemployment_rate: { source: 'dgbas-labour', unit: '%', period: HALF, areas: [...CITIES, '全國'], segments: ['all'], complete: true, min: 0.1, max: 30 },
   // 供給量：來源只到縣市層級，不拆行政區。build 建照（核准興建）、use 使照（完工），只取住宿類（H類）住宅。
   home_permit_floor: { source: 'moi-permit', unit: '平方公尺', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },
   home_permit_cases: { source: 'moi-permit', unit: '件', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },

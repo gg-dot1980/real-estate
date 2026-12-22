@@ -65,3 +65,7 @@ nav{display:flex;gap:4px;overflow-x:auto}nav button{border:0;background:none;col
 .tag{display:inline-block;border-radius:6px;padding:2px 8px;font-size:13px;background:light-dark(#dcecec,#1c3f46)}.wait{background:light-dark(#fbe3d6,#5a3222)}.scroll{overflow-x:auto;margin:10px 0}.scroll table{white-space:nowrap}
 .sec a{color:var(--on);font-weight:600}
 .fit table{table-layout:fixed;white-space:normal}.fit td:first-child{white-space:nowrap}.fit th{vertical-align:bottom}@media(max-width:560px){.fit table{font-size:14px}.fit td,.fit th{padding:8px 3px}}
+@media(min-width:861px){.stick{position:sticky;top:16px;align-self:start}}@media(max-width:560px){.slim4 td:nth-child(4),.slim4 th:nth-child(4),.slim td:nth-child(2),.slim th:nth-child(2),.slim td:nth-child(3),.slim th:nth-child(3){display:none}}
+.names td:first-child{white-space:normal}.names th:first-child{width:23%}@media(max-width:560px){.names table{font-size:13px}.names th{font-size:12px}.names td,.names th{padding-inline:2px}}
+.r.age{grid-template-columns:4.2em minmax(0,1fr) 5.2em 5.6em;min-height:32px;cursor:default}.agebar{display:flex;height:16px;border-radius:3px;overflow:hidden}.agebar i{display:block;height:100%}
+@media(max-width:560px){.r.age{grid-template-columns:3.4em minmax(0,1fr) 4.6em 4.8em}}
