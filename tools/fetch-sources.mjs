@@ -8,8 +8,8 @@
 //   RE_BASE=https://<site> RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs [options]
 //   options: --dry-run          parse and print, no writes (no key needed; RE_BASE optional)
 //            --since YYYY-MM    backfill from this period (yearbook: from that year; default: latest verified period on the site)
-//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|funds|jcic|afford|landreg|causes|people|survey|tax|jobless   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋與低度使用住宅,
-//                                loan = 五大銀行購屋貸款利率, funds = 新承做房貸金額與房貸、建築貸款餘額, jcic = 聯徵中心新承做房貸, afford = 房價負擔能力, only with --since, landreg = 內政部 全市移轉原因, causes = 新北各區移轉原因, people = 41 區人口、家戶與遷入遷出, survey = 家庭可支配所得, tax = 各區申報所得, jobless = 失業率)
+//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|funds|jcic|afford|landreg|causes|people|survey|tax|jobless|presale   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋與低度使用住宅,
+//                                loan = 五大銀行購屋貸款利率, funds = 新承做房貸金額與房貸、建築貸款餘額, jcic = 聯徵中心新承做房貸, afford = 房價負擔能力, only with --since, landreg = 內政部 全市移轉原因, causes = 新北各區移轉原因, people = 41 區人口、家戶與遷入遷出, survey = 家庭可支配所得, tax = 各區申報所得, jobless = 失業率, presale = 台北預售屋解約)
 //            --out DIR          also write built batches to DIR
 //            --report FILE      write the run report (JSON, no secrets) to FILE
 // Needs pdftotext (poppler-utils) for the PDFs and unzip for 實價登錄.
@@ -26,6 +26,7 @@ import { LOAN_RATE_URL, LOAN_RATE_FIRST, parseLoanRateCsv, buildLoanRateBatches,
 import { CITY_FIRST, CITY_URL, parseCityCsv, buildCityBatches, NTPC_REPORT, NTPC_REPORT_OLD, NTPC_REPORT_FIRST, NTPC_REPORT_XLS, parseNtpcReport, parseNtpcOldReport, buildNtpcBatches, taipeiReadRows, parseTaipeiYearbookCauses, buildTaipeiBatch } from './transfers.mjs';
 import { PEOPLE_FIRST, MOVES_FIRST, PEOPLE_SETS, MOVES_SETS, DATASET_API, parseDataset, parsePeople, parseMoves, CHECKS, parseCheck, assertCity, buildPeopleBatches, buildMovesBatch } from './people.mjs';
 import { SURVEY_FIRST, SURVEY_LIST, SURVEY_PAGE, parseSurveyList, findSurveyTable, parseSurvey, buildSurveyBatch, TAX_SET, TAX_FIRST, parseTaxList, parseTax, buildTaxBatch, JOBLESS_SET, parseJoblessList, parseJobless, buildJoblessBatch } from './income.mjs';
+import { PRESALE_ARCHIVE, parsePresaleList, findPresaleFile, presaleDate, odtText, parsePresaleText, buildPresaleBatches } from './presale.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
 const TPE_OFFSET = 8 * 3600e3;
@@ -522,6 +523,36 @@ function affordPass({ since, now, enabled }) {
   return out;
 }
 
+// 台北預售屋解約: a quarterly report attached to a news release. By default the newest report on the news list; with --since also the archive.
+const PRESALE_METRICS = ['presale_cancellations', 'presale_filings'];
+async function presalePass({ fetchImpl, pdfToText, unzip, since, now, enabled, actual }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, note = 'expected_at 為估計（季後第 2 個月上旬）';
+  if (!enabled) { out.notes.push('站台尚未提供 presale_cancellations 指標，台北預售屋解約略過'); return out; }
+  let next = actual ? nextQuarter(actual) : PRESALE_ARCHIVE[0].period;
+  try {
+    const page = async u => { const r = await get(fetchImpl, u); if (r.status !== 200) throw new Error(`${u}: ${r.error || 'HTTP ' + r.status}`); return r.buf.toString('utf8'); };
+    const list = parsePresaleList(await page(TAIPEI_LIST)), all = new Map([...(since || !list.length ? PRESALE_ARCHIVE : []), ...list].map(i => [i.period, i]));
+    const items = [...all.values()].filter(i => i.period >= PRESALE_ARCHIVE[0].period).sort((a, b) => a.period < b.period ? -1 : 1), docs = [];
+    for (const it of since ? items : items.filter(i => i.period >= next || i === items.at(-1))) {
+      const html = await page(it.url), file = findPresaleFile(html); if (!file) throw new Error(`${it.period}: no report attached`);
+      const r = await get(fetchImpl, file.url, 3, 90e3); if (r.status !== 200) throw new Error(`${it.period} report: ${r.error || 'HTTP ' + r.status}`);
+      docs.push({ ...parsePresaleText(file.type === 'odt' ? odtText(unzip(r.buf, ['content.xml'])['content.xml']) : pdfToText(r.buf), it.period), url: it.url, published_at: presaleDate(html), raw_sha256: sha256(r.buf) });
+    }
+    const last = docs.at(-1); next = nextQuarter(last.period);
+    // Without --since only the quarters in the newest reports' own tables are sent, so an older total is not re-derived from fewer reports.
+    out.batches.push(...buildPresaleBatches(docs, { from: since ? quarterOf(since) : [...docs[0].districts.keys()][0], fetched_at: isoZ(now) }));
+    for (const metric of PRESALE_METRICS) {
+      out.releases.push({ source_id: 'taipei-land', metric, period: last.period, expected_at: expectedAt('taipei-land', last.period), published_at: last.published_at, note }, { source_id: 'taipei-land', metric, period: next, expected_at: expectedAt('taipei-land', next), note });
+      if (new Date(expectedAt('taipei-land', next)) <= now) out.checks.push({ metric, area: '_batch', period: next, status: 'missing', reason: 'not_published' });
+    }
+    out.notes.push(`台北預售屋解約到 ${last.period}，${docs.length} 份季報`);
+  } catch (e) {
+    for (const metric of PRESALE_METRICS) out.checks.push({ metric, area: '_batch', period: next, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message.slice(0, 200) });
+    out.notes.push(`台北預售屋解約失敗：${e.message}`);
+  }
+  return out;
+}
+
 // 租賃 from the same packages, by quarter of contract. A problem here is recorded for the rent metrics and leaves the prices intact.
 function rentPass({ out, leases, deals, rentRanges, from, to, fetched_at }) {
   let last = quarterOf(to);
@@ -564,8 +595,8 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
-const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless'];
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes, people, survey, tax, jobless }) {
+const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale'];
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes, people, survey, tax, jobless, presale }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -593,9 +624,10 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
   passes.afford = () => affordPass({ now, since, enabled: afford ?? !!status?.metrics?.some(m => m.metric === 'housing_loan_burden') });
   passes.landreg = () => landregPass({ fetchImpl, now, since, enabled: landreg ?? lists('city_transfer_causes'), actual: actual('city_transfer_causes') });
   passes.causes = () => causesPass({ fetchImpl, unzip, now, since, enabled: causes ?? lists('ntpc_transfer_causes'), actual: actual('ntpc_transfer_causes') });
+  passes.presale = () => presalePass({ fetchImpl, pdfToText, unzip, now, since, enabled: presale ?? lists('presale_cancellations'), actual: actual('presale_cancellations') });
   passes.people = () => peoplePass({ fetchImpl, now, since, enabled: people ?? lists('households'), actual });
   for (const [kind, on] of Object.entries({ survey, tax, jobless })) passes[kind] = () => incomePass(kind, { fetchImpl, now, since, enabled: on ?? lists(INCOME[kind].metric), actual: actual(INCOME[kind].metric) });
-  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', funds: 'cbc-loan', jcic: 'jcic-cbc', afford: 'moi-afford', landreg: 'moi-landreg', causes: 'ntpc-land', people: 'moi-ris', ...Object.fromEntries(Object.entries(INCOME).map(([k, s]) => [k, s.source])) };
+  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', funds: 'cbc-loan', jcic: 'jcic-cbc', afford: 'moi-afford', landreg: 'moi-landreg', causes: 'ntpc-land', presale: 'taipei-land', people: 'moi-ris', ...Object.fromEntries(Object.entries(INCOME).map(([k, s]) => [k, s.source])) };
   for (const name of sources) {
     const p = await passes[name](), rep = { notes: p.notes, batches: [], checks: p.checks.length };
     report.sources[name] = rep;
@@ -633,7 +665,7 @@ async function main() {
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
   const only = dryRun && arg('--source');
-  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : ['loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless'].includes(only) ? { [only]: true } : {}) });
+  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : ['loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale'].includes(only) ? { [only]: true } : {}) });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');

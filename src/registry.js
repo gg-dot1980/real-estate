@@ -50,6 +50,9 @@ export const METRICS = {
   city_transfer_causes: { source: 'moi-landreg', unit: '棟', period: MONTH, areas: CITIES, segments: CAUSES, from: causesFrom.city, integer: true, complete: true, min: 0 },
   ntpc_transfer_causes: { source: 'ntpc-land', unit: '棟', period: MONTH, areas: NTPC_DISTRICTS, segments: CAUSES, from: causesFrom.ntpc, integer: true, complete: true, total: true, min: 0 },
   taipei_transfer_causes: { source: 'taipei-land', unit: '棟', period: YEAR, areas: TAIPEI_DISTRICTS, segments: CAUSES, from: causesFrom.taipei, integer: true, complete: true, total: true, min: 0 },
+  // 台北市預售屋解約，依申報季。行政區從 2025Q1 起，更早只有全市。filings 是同季預售屋買賣申報總件數，用來算占比。
+  presale_cancellations: { source: 'taipei-land', unit: '件', period: QUARTER, areas: [...TAIPEI_DISTRICTS, '台北市'], segments: ['all'], integer: true, min: 0 },
+  presale_filings: { source: 'taipei-land', unit: '件', period: QUARTER, areas: ['台北市'], segments: ['all'], integer: true, complete: true, min: 1 },
   housing_price_index: { source: 'taipei-land', unit: '點', period: MONTH, areas: ['台北市'], segments: ['全市','大樓','公寓','小宅'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
