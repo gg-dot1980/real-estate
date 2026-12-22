@@ -7,7 +7,7 @@ import { openD1, migrate } from './d1-shim.mjs';
 import worker from '../src/worker.js';
 import { signHeaders } from '../src/auth.js';
 import { signer } from '../tools/dev-client.mjs';
-import { parseNtpcPdfText, parseTaipeiRelease, parseTaipeiList, parseTaipeiKeyPdfText, findTaipeiKeyPdf, NTPC_PDF, TAIPEI_LIST, TAIPEI_ITEM, addMonths } from '../tools/sources.mjs';
+import { parseNtpcPdfText, parseTaipeiRelease, parseTaipeiList, parseTaipeiKeyPdfText, findTaipeiKeyPdf, parseTaipeiYearbookText, parseTaipeiYearbookList, TAIPEI_YEARBOOK_LIST, NTPC_PDF, TAIPEI_LIST, TAIPEI_ITEM, addMonths } from '../tools/sources.mjs';
 import { runFetch, nextSlot } from '../tools/fetch-sources.mjs';
 
 const fx = f => readFileSync(new URL('fixtures/' + f, import.meta.url), 'utf8');
@@ -185,4 +185,32 @@ test('taipei key PDF: 12 districts that add up to the city totals; release with 
   const r2 = await runFetch({ api: s2.api, fetchImpl: web(docs2), pdfToText: () => KEY_09, now: NOW, sources: ['taipei'] });
   assert.equal(r2.sources.taipei.batches.filter(b => b.new_revisions === 12).length, 1);
   assert.equal((await s2.api('GET', '/api/v1/snapshot')).body.taipeiDistricts, null, 'counts without amounts are not shown as complete districts');
+});
+
+test('ntpc older layouts: untitled (2021), compatibility ideographs (2023-03), broken header (2023-10)', () => {
+  for (const [f, ym, totals] of [['ntpc-202112.txt', '2021-12', [7113, 6934]], ['ntpc-202303.txt', '2023-03', [4387, 5539]], ['ntpc-202310.txt', '2023-10', [5304, 5955]]]) {
+    const bs = parseNtpcPdfText(fx(f), { ...meta, ym });
+    assert.deepEqual(bs.map(b => b.period), [addMonths(ym, -1), ym], f);
+    assert.deepEqual(bs.map(b => b.expect.total), totals, f);
+    for (const b of bs) { assert.equal(b.rows.length, 29, f); assert.equal(b.rows.reduce((a, r) => a + r.value, 0), b.expect.total, f); }
+  }
+  assert.throws(() => parseNtpcPdfText(fx('ntpc-202112.txt'), { ...meta, ym: '2022-01' }), /period/);
+});
+
+test('taipei yearbook table 10: 買賣 per district, spread-split title (2021) and single page (2024)', async () => {
+  const y21 = parseTaipeiYearbookText(fx('taipei-yearbook-110.txt'), '2021'), y24 = parseTaipeiYearbookText(fx('taipei-yearbook-113.txt'), '2024');
+  assert.equal(y21.total, 30901); assert.equal(y24.total, 29930);
+  assert.equal(y21.rows.reduce((a, r) => a + r.value, 0), 30901);
+  assert.deepEqual(y24.rows.find(r => r.area === '大安區'), { area: '大安區', value: 3206 });
+  assert.throws(() => parseTaipeiYearbookText(fx('taipei-yearbook-113.txt'), '2023'), /year/);
+  const LIST_HTML = '<a href="https://www-ws.gov.taipei/001/Upload/305/relfile/11487/1/a.pdf" title="113年地政統計" Target="_blank" >113年地政統計</a>';
+  assert.deepEqual(parseTaipeiYearbookList(LIST_HTML), [{ year: '2024', url: 'https://www-ws.gov.taipei/001/Upload/305/relfile/11487/1/a.pdf' }]);
+  const s = await seeded(), docs3 = { [TAIPEI_YEARBOOK_LIST]: LIST_HTML, 'https://www-ws.gov.taipei/001/Upload/305/relfile/11487/1/a.pdf': PDF };
+  const r = await runFetch({ api: s.api, fetchImpl: web(docs3), pdfToText: () => fx('taipei-yearbook-113.txt'), now: NOW, sources: ['yearbook'], since: '2024-01' });
+  assert.deepEqual(r.sources.yearbook.batches.map(b => [b.period, b.status, b.new_revisions]), [['2024', 'verified', 12]], JSON.stringify(r.sources.yearbook));
+  const obs = (await s.api('GET', '/api/v1/observations?metric=taipei_building_transfers&period=2024')).body;
+  assert.equal(obs.count, 12); assert.equal(obs.unit, '棟');
+  // Gate: without the metric on the site the yearbook pass is skipped.
+  const r2 = await runFetch({ api: s.api, fetchImpl: web(docs3), pdfToText: () => '', now: NOW, sources: ['yearbook'], yearbook: false });
+  assert.equal(r2.sources.yearbook.batches.length, 0);
 });

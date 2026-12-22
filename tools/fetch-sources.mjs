@@ -7,8 +7,8 @@
 //
 //   RE_BASE=https://<site> RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs [options]
 //   options: --dry-run          parse and print, no writes (no key needed; RE_BASE optional)
-//            --since YYYY-MM    backfill from this period (default: latest verified period on the site)
-//            --source ntpc|taipei   only one source
+//            --since YYYY-MM    backfill from this period (yearbook: from that year; default: latest verified period on the site)
+//            --source ntpc|taipei|yearbook   only one source (yearbook = Taipei annual 地政統計)
 //            --out DIR          also write built batches to DIR
 //            --report FILE      write the run report (JSON, no secrets) to FILE
 // Needs pdftotext (poppler-utils) for the New Taipei PDF.
@@ -16,7 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NTPC_PDF, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, findTaipeiKeyPdf, parseTaipeiKeyPdfText, finalize, expectedAt, addMonths, sha256 } from './sources.mjs';
+import { NTPC_PDFS, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, findTaipeiKeyPdf, parseTaipeiKeyPdfText, finalize, TAIPEI_YEARBOOK_LIST, parseTaipeiYearbookList, parseTaipeiYearbookText, expectedAt, addMonths, sha256 } from './sources.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
 const TPE_OFFSET = 8 * 3600e3;
@@ -55,6 +55,7 @@ export function pdftotext(buf) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
+const isPdf = r => r && r.status === 200 && r.buf.subarray(0, 5).toString('latin1') === '%PDF-';
 const TAIPEI_METRICS = ['taipei_transactions', 'taipei_transaction_amount', 'housing_price_index', 'taipei_district_change'];
 
 // One source pass. Returns { batches, releases, checks, notes }.
@@ -62,15 +63,17 @@ async function ntpcPass({ fetchImpl, pdfToText, from, now }) {
   const out = { batches: [], releases: [], checks: [], notes: [] };
   const last = addMonths(tpeMonth(now), -1), fetched_at = isoZ(now);
   for (let ym = from; ym <= last; ym = addMonths(ym, 1)) {
-    const url = NTPC_PDF(ym), r = await get(fetchImpl, url);
+    let url, r;
+    for (url of NTPC_PDFS(ym)) { r = await get(fetchImpl, url); if (r.status === 0 || isPdf(r)) break; }
     const exp = expectedAt('ntpc-land', ym), due = new Date(exp) <= now;
-    if (r.status === 200 && r.buf.subarray(0, 5).toString('latin1') === '%PDF-') {
+    if (isPdf(r)) {
+      const file = decodeURIComponent(new URL(url).pathname.replace('/iland/images/', ''));
       const published_at = r.lastModified ? tpe(r.lastModified).toISOString().slice(0, 10) : null;
       try {
-        const bs = parseNtpcPdfText(pdfToText(r.buf), { ym, source_url: url, raw_sha256: sha256(r.buf), published_at, fetched_at });
+        const bs = parseNtpcPdfText(pdfToText(r.buf), { ym, file, source_url: url, raw_sha256: sha256(r.buf), published_at, fetched_at });
         out.batches.push(...bs);
         out.releases.push({ source_id: 'ntpc-land', metric: 'building_transfers', period: ym, expected_at: exp, published_at, note: 'expected_at 為估計（次月 1–2 日上架）' });
-        out.notes.push(`${ym}.pdf 取得，${bs.map(b => `${b.period} 全市 ${b.expect.total}`).join('、')}`);
+        out.notes.push(`${file} 取得，${bs.map(b => `${b.period} 全市 ${b.expect.total}`).join('、')}`);
       } catch (e) {
         out.checks.push({ metric: 'building_transfers', area: '_batch', period: ym, status: 'unavailable', reason: 'parse_failed: ' + e.message });
         out.notes.push(`${ym}.pdf 解析失敗：${e.message}`);
@@ -131,6 +134,37 @@ async function taipeiPass({ fetchImpl, pdfToText, from, now, districtAmount }) {
   return out;
 }
 
+// Taipei yearbook (地政統計年刊): per-district building transfers by sale for each year newer than `from`.
+async function yearbookPass({ fetchImpl, pdfToText, from, now, enabled }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now), metric = 'taipei_building_transfers';
+  if (!enabled) { out.notes.push('站台尚未提供 taipei_building_transfers 指標，年刊略過'); return out; }
+  const list = await get(fetchImpl, TAIPEI_YEARBOOK_LIST);
+  const items = list.status === 200 ? parseTaipeiYearbookList(list.buf.toString('utf8')) : [];
+  for (const it of items.filter(i => i.year >= from).sort((a, b) => a.year < b.year ? -1 : 1)) {
+    const r = await get(fetchImpl, it.url);
+    try {
+      if (!isPdf(r)) throw new Error(r.error || 'HTTP ' + r.status + ' not a PDF');
+      const d = parseTaipeiYearbookText(pdfToText(r.buf), it.year), raw_sha256 = sha256(r.buf);
+      out.batches.push(finalize({ metric, source_id: 'taipei-land', period: it.year, source_url: TAIPEI_YEARBOOK_LIST, quality: 'official', fetched_at,
+        published_at: r.lastModified ? tpe(r.lastModified).toISOString().slice(0, 10) : null, raw_sha256,
+        source_version: `taipei-yearbook-${it.year}-${raw_sha256.slice(0, 12)}`, expect: { areas: 12, total: d.total },
+        raw_summary: `臺北市地政局 ${+it.year - 1911}年地政統計 表十 建物所有權登記「買賣」棟數；全市 ${d.total} 棟（${it.url.slice(0, 160)}）`, rows: d.rows }));
+      out.releases.push({ source_id: 'taipei-land', metric, period: it.year, expected_at: expectedAt('taipei-land', it.year), note: 'expected_at 為估計（次年 5–6 月）' });
+      out.notes.push(`${it.year} 年刊取得，買賣 ${d.total} 棟`);
+    } catch (e) {
+      out.checks.push({ metric, area: '_batch', period: it.year, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message });
+      out.notes.push(`${it.year} 年刊失敗：${e.message}`);
+    }
+  }
+  const newest = items.map(i => i.year).sort().pop();
+  const next = newest ? String(+newest + 1) : from, exp = expectedAt('taipei-land', next);
+  out.releases.push({ source_id: 'taipei-land', metric, period: next, expected_at: exp, note: 'expected_at 為估計（次年 5–6 月）' });
+  if (list.status !== 200 || isoZ(now) >= `${+next + 1}-05-01`) out.checks.push({ metric, area: '_batch', period: next,
+    status: list.status !== 200 ? 'unavailable' : new Date(exp) <= now ? 'missing' : 'pending', reason: list.status !== 200 ? 'source_unreachable' : 'not_published' });
+  out.notes.push(`${next} 年刊未取得（預計 ${exp.slice(0, 10)}）`);
+  return out;
+}
+
 // 12-district transactions (and amounts when the site accepts them) from the release's "動態資訊重點整理" PDF.
 // Batches are checked by the site against the city totals from the release text. Failure here leaves the city values intact.
 async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, published_at, fetched_at, bs, districtAmount, notes }) {
@@ -153,7 +187,7 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, now = new Date(), since, sources = ['ntpc', 'taipei'], dryRun = false, districtAmount }) {
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, now = new Date(), since, sources = ['ntpc', 'taipei', 'yearbook'], dryRun = false, districtAmount, yearbook }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -164,7 +198,10 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
     ntpc: () => ntpcPass({ fetchImpl, pdfToText, now, from: since || actual('building_transfers') || fallback }),
     taipei: () => taipeiPass({ fetchImpl, pdfToText, now, districtAmount: districtAmount ?? versionAtLeast(status?.version, '0.3.0'), from: since || actual('housing_price_index') || addMonths(fallback, -2) }),
   };
-  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land' };
+  const latestYear = actual('taipei_building_transfers');
+  passes.yearbook = () => yearbookPass({ fetchImpl, pdfToText, now, enabled: yearbook ?? !!status?.metrics?.some(m => m.metric === 'taipei_building_transfers'),
+    from: since ? since.slice(0, 4) : latestYear ? String(+latestYear + 1) : String(+tpeMonth(now).slice(0, 4) - 1) });
+  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land' };
   for (const name of sources) {
     const p = await passes[name](), rep = { notes: p.notes, batches: [], checks: p.checks.length };
     report.sources[name] = rep;
@@ -194,8 +231,8 @@ async function main() {
   const argv = process.argv.slice(2), arg = n => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
   const dryRun = argv.includes('--dry-run'), since = arg('--since'), out = arg('--out'), reportFile = arg('--report');
   if (since && !/^\d{4}-(0[1-9]|1[0-2])$/.test(since)) throw new Error('--since must be YYYY-MM');
-  const sources = arg('--source') ? [arg('--source')] : ['ntpc', 'taipei'];
-  if (sources.some(s => !['ntpc', 'taipei'].includes(s))) throw new Error('--source must be ntpc or taipei');
+  const sources = arg('--source') ? [arg('--source')] : ['ntpc', 'taipei', 'yearbook'];
+  if (sources.some(s => !['ntpc', 'taipei', 'yearbook'].includes(s))) throw new Error('--source must be ntpc, taipei or yearbook');
   const base = process.env.RE_BASE;
   const key = dryRun ? null : await keyFromEnv();
   if (!dryRun && !key) throw new Error('set RE_DEV_KEY_B64_ENV or RE_DEV_KEY_FILE (or use --dry-run)');
