@@ -31,12 +31,12 @@ function idxWhy() {
 function idxPage() {
   const key = l => `<div class="key">${l.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div>`;
   const facts = ([k, c]) => { const s = N[k], r = idxRow(s, '全市'); return `<div><h3 style="margin-top:16px">${c}　${ym(s.periods.at(-1))}</h3><div class="big">${pt(r.v)}<small>點</small></div><p class="mute">${s.base} 年＝100　比去年同月 <b class="${cl(r.year)}">${grow(r.year)}</b>　比上月 <b class="${cl(r.prev)}">${grow(r.prev)}</b></p><p class="mute">${r.top ? '目前是 2012 年以來最高' : `最高是 ${ym(r.when)}，現在比那時 <b class="${cl(r.peak)}">${grow(r.peak)}</b>`}</p></div>`; };
-  const kinds = ([k, c]) => { const s = N[k]; return `<div><h3 style="margin-top:16px">${c}（${s.base} 年＝100）</h3>${key(IDX.kinds[k])}<svg class="sup" data-i="${k}" role="img" aria-label="${c}各類型住宅價格指數"></svg><div class="fit">${table(['類型', '指數', '比上月', '比去年同月', '比五年前'], IDX.kinds[k].map(([n]) => { const r = idxRow(s, n); return [n, pt(r.v), idxPct(r.prev), idxPct(r.year), idxPct(r.five)]; }))}</div></div>`; };
+  const kinds = ([k, c]) => { const s = N[k]; return `<div><h3 style="margin-top:16px">${c}（${s.base} 年＝100）</h3>${key(IDX.kinds[k])}<svg class="sup" data-i="${k}" role="img" aria-label="${c}各類住宅的價格指數"></svg><div class="fit">${table(['住宅類型', '指數', '比上月', '比去年同月', '比五年前'], IDX.kinds[k].map(([n]) => { const r = idxRow(s, n); return [n, pt(r.v), idxPct(r.prev), idxPct(r.year), idxPct(r.five)]; }))}</div></div>`; };
   return `<div class="bar" style="padding-top:24px"><p class="mute">指數把房子的條件固定，看同樣的房子貴了多少。中位數會受當月賣了哪些房子影響，指數比較不會。</p><div class="seg" id="irange" role="group" aria-label="期間"></div></div>`
     + group('兩市走勢', `<div class="cols">${IDX.cities.map(facts).join('')}</div><p style="margin-top:16px">兩市各自編製，基準年不同，上面兩個點數不能直接比高低。下圖把新北換算成和台北一樣，都以 2018 年平均為 100，只比漲跌幅度。</p>${key(IDX.cities.map(([, c, x]) => [c, x]))}<svg class="sup" data-i="both" role="img" aria-label="兩市全市住宅價格指數，2018 年平均為 100"></svg><p>新北單月起伏較大，看方向請以幾個月為準。</p><small><a target="_blank" rel="noopener" href="${idxSource('taipei')}">${IDX.org.taipei} ↗</a>　<a target="_blank" rel="noopener" href="${IDX.page}">${IDX.org.ntpc} ↗</a></small><br><button id="idxcsv" style="margin-top:12px">下載每月 CSV</button>`)
-    + costBlock()
-    + group('各類型', `<div class="cols">${IDX.cities.map(kinds).join('')}</div>`)
-    + idxAreas();
+    + group('各類住宅的價格指數', `<p>大樓、公寓、小宅各有自己的房價指數，看哪一類住宅漲得多。新北市沒有公布小宅。</p><div class="cols">${IDX.cities.map(kinds).join('')}</div>`)
+    + idxAreas()
+    + costBlock(); // 不是房價，放在所有房價指數之後
 }
 const idxViews = () => Object.entries(VIEWS).filter(([, v]) => N[v[1]]);
 function idxPick() {

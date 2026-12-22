@@ -205,6 +205,7 @@ for (const [name, viewport] of [['index-wide', { width: 1280, height: 900 }], ['
   await p.route('**/api/v1/index', indexRoute); await p.goto(S + '#index'); await p.waitForFunction(() => document.querySelector('svg.sup path'));
   assert.match(await text(p, '#why'), /台北市 2026 年 9 月比去年同月漲 5\.0%，新北市 2026 年 6 月比去年同月漲 5\.0%/);
   assert.match(await text(p, '#page'), /63\.00點2025 年＝100/); // the official value, not the converted one
+  assert.deepEqual(await p.$$eval('#page h2', l => l.map(e => e.textContent)), ['兩市走勢', '各類住宅的價格指數', '分區', '營造成本']); // cost is not a home price, so it comes last
   const ends = await p.$$eval('svg[data-i="both"] path', l => l.map(e => e.getAttribute('d').split(/[ML]/).filter(Boolean).pop().split(' ').map(Number)));
   assert.equal(ends[0][1], ends[1][1]); assert.ok(ends[1][0] < ends[0][0]); // same change on a common base; the later months of New Taipei stay empty
   assert.match(await text(p, '#page'), /大安區126\.00.*中山區90\.00−10\.0%/);
