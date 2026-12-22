@@ -28,7 +28,7 @@ export function validateBatch(b) {
   need((b.unit ?? m.unit) === m.unit, 'bad_unit');
   need(['official', 'proxy'].includes(b.quality || 'official'), 'bad_quality');
   let src; try { src = new URL(b.source_url); } catch { src = null; }
-  need(src && src.protocol === 'https:' && [SOURCES[m.source].host, SOURCES[m.source].also].includes(src.host), 'source_url_not_allowed');
+  need(src && src.protocol === 'https:' && [SOURCES[m.source].host, ...(SOURCES[m.source].also || [])].includes(src.host), 'source_url_not_allowed');
   need(ISO.test(b.fetched_at || ''), 'bad_fetched_at');
   need(b.published_at == null || ISO.test(b.published_at), 'bad_published_at');
   need(Array.isArray(b.rows) && b.rows.length >= 1 && b.rows.length <= LIMITS.rows, 'bad_rows');

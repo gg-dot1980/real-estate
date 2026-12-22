@@ -4,7 +4,7 @@ import { openD1, migrate } from './d1-shim.mjs';
 import { importBatch, mortgage } from '../src/store.js';
 import worker from '../src/worker.js';
 import { runFetch } from '../tools/fetch-sources.mjs';
-import { AFFORD, checkAfford, buildAffordBatches, buildDerivedRatioBatches, deriveIncomeRatio, parseLoanRateCsv, buildLoanRateBatches, findJcicTable, parseJcicOds, buildJcicBatches } from '../tools/mortgage.mjs';
+import { AFFORD, checkAfford, buildAffordBatches, buildDerivedRatioBatches, parseLoanRateCsv, buildLoanRateBatches, findJcicTable, parseJcicOds, buildJcicBatches } from '../tools/mortgage.mjs';
 
 const at = '2026-12-22T00:00:00Z', now = new Date(at);
 const csv = '\uFEFF"期間","購屋貸款-金額","購屋貸款-利率","資本支出貸款-金額"\r\n"2026M08","57165","2.321","1"\r\n"2026M09","69783","2.315","1"\r\n"2026M10","72789","2.312","1"\r\n';
@@ -35,17 +35,13 @@ test('affordability table: a mistyped figure breaks the quarterly or yearly chan
   assert.throws(() => checkAfford(bad), /afford/);
 });
 
-test('derived price-to-income stays within 0.05 of every published value and is marked proxy', () => {
-  for (const [p, , v] of AFFORD) for (const r of Object.values(v)) if (r[3] != null) assert.ok(Math.abs(deriveIncomeRatio(r[0], p) - r[3]) < 0.05, p);
+test('price-to-income: only 2022Q4 is derived, and both ways of deriving it must agree', () => {
   const d = buildDerivedRatioBatches({ fetched_at: at });
-  assert.equal(d.length, 11); assert.equal(d[0].period, '2022Q4'); assert.ok(d.every(b => b.quality === 'proxy'));
+  assert.deepEqual(d.map(b => [b.period, b.quality, Object.fromEntries(b.rows.map(r => [r.area, r.value]))]), [['2022Q4', 'proxy', { 全國: 9.61, 新北市: 12.68, 台北市: 15.77 }]]);
+  const bad = structuredClone(AFFORD); bad.find(([p]) => p === '2023Q1')[2]['台北市'][4] = -0.45;
+  assert.throws(() => buildDerivedRatioBatches({ fetched_at: at }, bad), /disagree/);
   // 國發會《都市及區域發展統計彙編》2024 年：臺北市 16.3675、新北市 13.795（四季平均）
-  for (const [city, want] of [['台北市', 16.3675], ['新北市', 13.795]]) { const v = d.filter(b => b.period.startsWith('2024')).map(b => b.rows.find(r => r.area === city).value); assert.equal(v.length, 4); assert.ok(Math.abs(v.reduce((a, b) => a + b) / 4 - want) < 0.03); }
-});
-
-test('2025Q3 official changes confirm the derived 2024Q3 and 2025Q2 ratios', () => {
-  const v = AFFORD.find(([p]) => p === '2025Q3')[2], d = Object.fromEntries(buildDerivedRatioBatches({ fetched_at: at }).map(b => [b.period, Object.fromEntries(b.rows.map(r => [r.area, r.value]))]));
-  for (const [a, r] of Object.entries(v)) { assert.ok(Math.abs(r[3] - r[4] - d['2025Q2'][a]) < 0.02, a); assert.ok(Math.abs(r[3] - r[5] - d['2024Q3'][a]) < 0.02, a); }
+  for (const [city, want] of [['台北市', 16.3675], ['新北市', 13.795]]) assert.ok(Math.abs(AFFORD.filter(([p]) => p.startsWith('2024')).reduce((s, [, , v]) => s + v[city][3], 0) / 4 - want) < 0.001);
 });
 
 test('import and read back: proxy periods are listed, a rerun adds nothing, districts are refused', async () => {
@@ -54,7 +50,7 @@ test('import and read back: proxy periods are listed, a rerun adds nothing, dist
   for (const b of bs) assert.equal((await importBatch(db, b)).status, 'verified', b.batch_id);
   for (const b of bs) assert.equal((await importBatch(db, { ...b, fetched_at: '2026-12-23T00:00:00Z' })).idempotent_replay, true);
   const s = (await mortgage(db)).series;
-  assert.deepEqual([s.housing_price_income.proxy[0], s.housing_price_income.proxy.at(-1), s.housing_price_income.periods.at(-1)], ['2022Q4', '2025Q2', '2025Q3']); assert.equal(s.housing_loan_burden.proxy, undefined);
+  assert.deepEqual([...s.housing_price_income.proxy, s.housing_price_income.periods.at(-1)], ['2022Q4', '2026Q2']); assert.equal(s.housing_loan_burden.proxy, undefined);
   assert.deepEqual(s.new_mortgage_ltv.values['新北市'].all, [70.31, 71.31]); assert.deepEqual(s.house_loan_rate.values['全國'].all, [2.315, 2.312]);
   await assert.rejects(importBatch(db, { ...bs[0], batch_id: 'x-district', rows: [{ area: '板橋區', value: 40 }] }), /area_out_of_scope/);
   await assert.rejects(importBatch(db, { ...bs.at(-1), batch_id: 'x-host', source_url: 'https://example.com/' }), /source_url_not_allowed/);
