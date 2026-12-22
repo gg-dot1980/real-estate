@@ -8,7 +8,8 @@
 //   RE_BASE=https://<site> RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs [options]
 //   options: --dry-run          parse and print, no writes (no key needed; RE_BASE optional)
 //            --since YYYY-MM    backfill from this period (yearbook: from that year; default: latest verified period on the site)
-//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|funds|jcic|afford|landreg|causes|people|survey|tax|jobless|presale   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋與低度使用住宅,
+//            --source ntpc|taipei|yearbook|lvr|permit|unsold|loan|funds|jcic|afford|landreg|causes|people|survey|tax|jobless|presale|landcity|landtaipei|landntpc|landavgtaipei|landavgntpc   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋與低度使用住宅,
+//                                landcity / landtaipei / landntpc = 公告土地現值與公告地價調幅：兩市、台北各區、新北各區；landavgtaipei / landavgntpc = 各區平均公告土地現值,
 //                                loan = 五大銀行購屋貸款利率, funds = 新承做房貸金額與房貸、建築貸款餘額, jcic = 聯徵中心新承做房貸, afford = 房價負擔能力, only with --since, landreg = 內政部 全市移轉原因, causes = 新北各區移轉原因, people = 41 區人口、家戶與遷入遷出, survey = 家庭可支配所得, tax = 各區申報所得, jobless = 失業率, presale = 台北預售屋解約)
 //            --out DIR          also write built batches to DIR
 //            --report FILE      write the run report (JSON, no secrets) to FILE
@@ -27,6 +28,7 @@ import { CITY_FIRST, CITY_URL, parseCityCsv, buildCityBatches, NTPC_REPORT, NTPC
 import { PEOPLE_FIRST, MOVES_FIRST, PEOPLE_SETS, MOVES_SETS, DATASET_API, parseDataset, parsePeople, parseMoves, CHECKS, parseCheck, assertCity, buildPeopleBatches, buildMovesBatch } from './people.mjs';
 import { SURVEY_FIRST, SURVEY_LIST, SURVEY_PAGE, parseSurveyList, findSurveyTable, parseSurvey, buildSurveyBatch, TAX_SET, TAX_FIRST, parseTaxList, parseTax, buildTaxBatch, JOBLESS_SET, parseJoblessList, parseJobless, buildJoblessBatch } from './income.mjs';
 import { PRESALE_ARCHIVE, parsePresaleList, findPresaleFile, presaleDate, odtText, parsePresaleText, buildPresaleBatches } from './presale.mjs';
+import { CITY_LAND_URL, parseCityLandCsv, TAIPEI_LAND_URL, TAIPEI_LAND_FIRST, parseTaipeiLandHtml, buildLandChange, NTPC_LAND_URL, NTPC_LAND_FIRST, parseNtpcLand, assertNoLandJump, buildNtpcLandAvg, NTPC_LAND_CHANGE_URL, parseNtpcLandChange, TAIPEI_LAND_DATASET, parseTaipeiLandList, parseTaipeiLand, buildTaipeiLandAvg } from './land.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
 const TPE_OFFSET = 8 * 3600e3;
@@ -320,6 +322,62 @@ async function incomePass(kind, { fetchImpl, since, now, enabled, actual }) {
   return out;
 }
 
+// 公告土地現值 and 公告地價: announced every 1 January. The newest imported year is read again for corrections; the three sources are separate passes.
+async function landPass({ metric, source_id, first, since, now, enabled, actual, name, load }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, note = 'expected_at 為估計（每年 1 月 1 日公告）', exp = y => expectedAt(source_id, y, metric);
+  if (!enabled) { out.notes.push(`站台尚未提供 ${metric} 指標，${name}略過`); return out; }
+  const thisYear = tpeMonth(now).slice(0, 4), from = [since ? since.slice(0, 4) : actual || String(+thisYear - 1), first].sort().at(-1);
+  let next = actual ? String(+actual + 1) : from;
+  try {
+    out.batches.push(...await load({ from, to: thisYear, fetched_at: isoZ(now), failed: (y, e) => { out.checks.push({ metric, area: '_batch', period: y, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message.slice(0, 200) }); out.notes.push(`${name} ${y} 失敗：${e.message}`); } }));
+    const got = out.batches.map(b => b.period).sort(); if (!got.length && !out.checks.length) throw new Error('no year in range');
+    if (got.length) {
+      if (String(+got.at(-1) + 1) > next) next = String(+got.at(-1) + 1);
+      out.notes.push(`${name} ${got[0]} 至 ${got.at(-1)}，${got.length} 年`);
+      out.releases.push({ source_id, metric, period: got.at(-1), expected_at: exp(got.at(-1)), note });
+    }
+    out.releases.push({ source_id, metric, period: next, expected_at: exp(next), note });
+    if (new Date(exp(next)) <= now && !out.checks.some(c => c.period === next)) out.checks.push({ metric, area: '_batch', period: next, status: 'missing', reason: 'not_published' });
+  } catch (e) {
+    out.checks.push({ metric, area: '_batch', period: next, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message.slice(0, 200) }); out.notes.push(`${name}失敗：${e.message}`);
+  }
+  return out;
+}
+const landText = async (fetchImpl, url) => { const r = await get(fetchImpl, url); if (r.status !== 200) throw new Error(r.error || 'HTTP ' + r.status); return r.buf.toString('utf8'); };
+// One file per year. The year before `from` is read too, only to compare with.
+async function landYears(fetchImpl, { from, to, first, fetched_at, failed, url, parse, build }) {
+  const out = []; let prev = null;
+  for (let y = +from > +first ? +from - 1 : +from; y <= +to; y++) {
+    const year = String(y), source_url = url(year);
+    try {
+      const r = source_url ? await get(fetchImpl, source_url, 3, 90e3) : { status: 404 };
+      if (r.status === 404) { prev = null; continue; } if (r.status !== 200) throw new Error(r.error || 'HTTP ' + r.status);
+      const by = parse(r.buf, year); if (prev) assertNoLandJump(prev, by, year); prev = by;
+      if (year >= from) out.push(build(year, by, { source_url, raw_sha256: sha256(r.buf), published_at: r.lastModified ? tpe(r.lastModified).toISOString().slice(0, 10) : null, fetched_at }));
+    } catch (e) { prev = null; if (year >= from) failed(year, e); }
+  }
+  return out;
+}
+const LAND_PASSES = {
+  landcity: { metric: 'city_land_change', source_id: 'moi-land', first: '2011', name: '兩市地價調幅', load: fetchImpl => async ({ from, fetched_at }) => {
+    const [value, price] = await Promise.all(['value', 'price'].map(async k => parseCityLandCsv(await landText(fetchImpl, CITY_LAND_URL[k]))));
+    return buildLandChange('city_land_change', 'moi-land', { value, price }, { from, fetched_at, source_url: CITY_LAND_URL.value, org: '內政部地政司 歷年公告土地現值與公告地價調幅統計' });
+  } },
+  landtaipei: { metric: 'taipei_land_change', source_id: 'taipei-land', first: TAIPEI_LAND_FIRST, name: '台北各區地價調幅', load: (fetchImpl, since) => async ({ from, fetched_at }) => {
+    const kinds = {}, at = new Map();
+    for (const k of ['value', 'price']) { kinds[k] = new Map(); for (const url of since ? TAIPEI_LAND_URL[k] : TAIPEI_LAND_URL[k].slice(0, 1)) for (const [y, v] of parseTaipeiLandHtml(await landText(fetchImpl, url))) { kinds[k].set(y, v); if (k === 'value') at.set(y, url); } }
+    for (const y of [...kinds.price.keys()]) if (!kinds.value.has(y)) kinds.price.delete(y); // 只讀最新一頁現值時，公告地價頁會有更早的年份
+    return buildLandChange('taipei_land_change', 'taipei-land', kinds, { from, fetched_at, source_url: y => at.get(y), org: '臺北市地政局 公告土地現值與公告地價歷年調整表', city: '台北市' });
+  } },
+  landntpc: { metric: 'ntpc_land_change', source_id: 'ntpc-land', first: '2016', name: '新北各區地價調幅', load: fetchImpl => async ({ from, fetched_at }) =>
+    buildLandChange('ntpc_land_change', 'ntpc-land', parseNtpcLandChange(await landText(fetchImpl, NTPC_LAND_CHANGE_URL)), { from, fetched_at, source_url: NTPC_LAND_CHANGE_URL, org: '新北市地政局 公告土地現值暨公告地價調整情形表', city: '新北市' }) },
+  landavgtaipei: { metric: 'taipei_land_avg', source_id: 'taipei-land', first: '2012', name: '台北各區平均公告土地現值', load: fetchImpl => async o => {
+    const urls = parseTaipeiLandList(await landText(fetchImpl, TAIPEI_LAND_DATASET));
+    return landYears(fetchImpl, { ...o, first: '2012', url: y => urls.get(y), parse: parseTaipeiLand, build: buildTaipeiLandAvg });
+  } },
+  landavgntpc: { metric: 'ntpc_land_avg', source_id: 'ntpc-land', first: NTPC_LAND_FIRST, name: '新北各區平均公告土地現值', load: fetchImpl => o => landYears(fetchImpl, { ...o, first: NTPC_LAND_FIRST, url: NTPC_LAND_URL, parse: parseNtpcLand, build: buildNtpcLandAvg }) },
+};
+
 // 實價登錄: published on day 1, 11 and 21. Season files plus the later 10-day packages must cover registrations without a gap.
 // By default the last 6 published months are rebuilt, because late registrations keep adding deals.
 const LVR_REBUILD = 6;
@@ -595,8 +653,8 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
-const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale'];
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes, people, survey, tax, jobless, presale }) {
+const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale', 'landcity', 'landtaipei', 'landntpc', 'landavgtaipei', 'landavgntpc'];
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes, people, survey, tax, jobless, presale, land }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -627,7 +685,8 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
   passes.presale = () => presalePass({ fetchImpl, pdfToText, unzip, now, since, enabled: presale ?? lists('presale_cancellations'), actual: actual('presale_cancellations') });
   passes.people = () => peoplePass({ fetchImpl, now, since, enabled: people ?? lists('households'), actual });
   for (const [kind, on] of Object.entries({ survey, tax, jobless })) passes[kind] = () => incomePass(kind, { fetchImpl, now, since, enabled: on ?? lists(INCOME[kind].metric), actual: actual(INCOME[kind].metric) });
-  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', funds: 'cbc-loan', jcic: 'jcic-cbc', afford: 'moi-afford', landreg: 'moi-landreg', causes: 'ntpc-land', presale: 'taipei-land', people: 'moi-ris', ...Object.fromEntries(Object.entries(INCOME).map(([k, s]) => [k, s.source])) };
+  for (const [k, { load, ...p }] of Object.entries(LAND_PASSES)) passes[k] = () => landPass({ ...p, load: load(fetchImpl, since), since, now, enabled: land ?? lists(p.metric), actual: actual(p.metric) });
+  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', funds: 'cbc-loan', jcic: 'jcic-cbc', afford: 'moi-afford', landreg: 'moi-landreg', causes: 'ntpc-land', presale: 'taipei-land', people: 'moi-ris', ...Object.fromEntries(Object.entries(INCOME).map(([k, s]) => [k, s.source])), landcity: 'moi-land', landtaipei: 'taipei-land', landntpc: 'ntpc-land', landavgtaipei: 'taipei-land', landavgntpc: 'ntpc-land' };
   for (const name of sources) {
     const p = await passes[name](), rep = { notes: p.notes, batches: [], checks: p.checks.length };
     report.sources[name] = rep;
@@ -665,7 +724,7 @@ async function main() {
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
   const only = dryRun && arg('--source');
-  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : ['loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale'].includes(only) ? { [only]: true } : {}) });
+  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : only?.startsWith?.('land') && only !== 'landreg' ? { land: true } : ['loan', 'funds', 'jcic', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'presale'].includes(only) ? { [only]: true } : {}) });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');

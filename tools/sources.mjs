@@ -139,7 +139,8 @@ export function parseTaipeiRelease(html, { period, source_url, fetched_at }) {
 // ntpc: PDF for month M appears on the 1st-2nd of M+1 (202608: 09-01, 202609: 10-01, 202512: 2026-01-02).
 // taipei: release for month M appears in M+3 (2026-07: 10-22, 2026-08: 11-27, 2026-09: 12-17).
 // taipei yearbook for year Y: published May-June of Y+1 (2023: 2024-05-21, 2024: 2025-05-22, 2025: 2026-06-24).
-export function expectedAt(source_id, period) {
+export function expectedAt(source_id, period, metric = '') {
+  if (/_land_(change|avg)$/.test(metric)) return `${period}-${{ city: '02-28', taipei: '01-10', ntpc: '02-10' }[metric.split('_')[0]]}T09:30:00Z`; // 每年 1 月 1 日公告
   if (source_id === 'taipei-land' && /^\d{4}$/.test(period)) return `${+period + 1}-06-30T09:30:00Z`;
   if (source_id === 'taipei-land' && period[4] === 'Q') return `${addMonths(`${period.slice(0, 4)}-${String(+period.slice(5) * 3).padStart(2, '0')}`, 2)}-10T09:30:00Z`;
   if (source_id === 'ntpc-land') return `${addMonths(period, 1)}-03T09:30:00Z`;
