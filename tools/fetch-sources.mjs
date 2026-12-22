@@ -8,7 +8,7 @@
 //   RE_BASE=https://<site> RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs [options]
 //   options: --dry-run          parse and print, no writes (no key needed; RE_BASE optional)
 //            --since YYYY-MM    backfill from this period (yearbook: from that year; default: latest verified period on the site)
-//            --source ntpc|taipei|yearbook|lvr|permit   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照)
+//            --source ntpc|taipei|yearbook|lvr|permit|unsold   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照, unsold = 待售新成屋)
 //            --out DIR          also write built batches to DIR
 //            --report FILE      write the run report (JSON, no secrets) to FILE
 // Needs pdftotext (poppler-utils) for the PDFs and unzip for 實價登錄.
@@ -17,8 +17,9 @@ import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NTPC_PDFS, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, findTaipeiKeyPdf, parseTaipeiKeyPdfText, finalize, TAIPEI_YEARBOOK_LIST, parseTaipeiYearbookList, parseTaipeiYearbookText, expectedAt, addMonths, sha256 } from './sources.mjs';
-import { LVR_LIST, LVR_SEASON, LVR_HISTORY, LVR_CURRENT, LVR_FILES, parseLvrRange, parseLvrHistory, parseLvrCsv, assertContiguous, seasonsBetween, lastLvrPeriod, buildLvrBatches } from './lvr.mjs';
-import { PERMIT_KINDS, PERMIT_URL, parsePermitCsv, buildPermitBatches } from './supply.mjs';
+import { LVR_LIST, LVR_SEASON, LVR_HISTORY, LVR_CURRENT, LVR_FILES, parseLvrRange, parseLvrHistory, parseLvrCsv, assertContiguous, seasonsBetween, lastLvrPeriod, buildLvrBatches,
+  LVR_RENT_FILES, RENT_FIRST, parseRentRange, parseRentCsv, quarterOf, lastFullQuarter, nextQuarter, buildRentBatches } from './lvr.mjs';
+import { PERMIT_KINDS, PERMIT_URL, parsePermitCsv, buildPermitBatches, BULLETIN_LIST, BULLETIN_ARCHIVE, parseBulletinList, findBulletinPdf, parseUnsoldText, buildUnsoldBatches } from './supply.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
 const TPE_OFFSET = 8 * 3600e3;
@@ -72,6 +73,7 @@ export function unzipText(buf, names) {
 
 const isPdf = r => r && r.status === 200 && r.buf.subarray(0, 5).toString('latin1') === '%PDF-';
 const LVR_METRICS = ['home_sales', 'home_unit_price', 'home_unit_price_mean', 'home_total_price'];
+const RENT_METRICS = ['home_rentals', 'home_rent_unit', 'home_rent_total', 'home_rent_yield', 'home_rent_yield_price'];
 const TAIPEI_METRICS = ['taipei_transactions', 'taipei_transaction_amount', 'housing_price_index', 'taipei_district_change'];
 
 // One source pass. Returns { batches, releases, checks, notes }.
@@ -184,19 +186,23 @@ async function yearbookPass({ fetchImpl, pdfToText, from, now, enabled }) {
 // 實價登錄: published on day 1, 11 and 21. Season files plus the later 10-day packages must cover registrations without a gap.
 // By default the last 6 published months are rebuilt, because late registrations keep adding deals.
 const LVR_REBUILD = 6;
-async function lvrPass({ fetchImpl, unzip, since, now, enabled, verifiedAt }) {
+async function lvrPass({ fetchImpl, unzip, since, now, enabled, rent, verifiedAt }) {
   const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now), today = tpe(now).toISOString().slice(0, 10);
   if (!enabled) { out.notes.push('站台尚未提供 home_sales 指標，實價登錄略過'); return out; }
   const d = +today.slice(8), latest = today.slice(0, 8) + (d >= 21 ? '21' : d >= 11 ? '11' : '01');
   if (!since && verifiedAt && tpe(verifiedAt).toISOString().slice(0, 10) > latest) { out.notes.push(`${latest} 批次已匯入，略過`); return out; }
   let to = addMonths(today.slice(0, 7), -4);
   try {
-    const ranges = [], deals = [];
+    const ranges = [], deals = [], leases = [], rentRanges = [];
     const load = async url => {
       const r = await get(fetchImpl, url, 3, 180e3);
       if (r.status !== 200 || r.buf.subarray(0, 2).toString('latin1') !== 'PK') throw new Error(`${url.split('?')[1]}: ${r.error || 'HTTP ' + r.status + ' not a zip'}`);
-      const t = unzip(r.buf, ['build_time.xml', ...LVR_FILES]), range = parseLvrRange(t['build_time.xml']);
+      const t = unzip(r.buf, ['build_time.xml', ...LVR_FILES, ...(rent ? LVR_RENT_FILES : [])]), range = parseLvrRange(t['build_time.xml']);
       ranges.push(range); for (const f of LVR_FILES) for (const x of parseLvrCsv(t[f], f, range.to)) deals.push(x);
+      if (rent) {
+        const rows = LVR_RENT_FILES.map(f => parseRentCsv(t[f], f, range.to)); // null: older layout without the lease type
+        if (rows.every(Boolean)) { rentRanges.push(parseRentRange(t['build_time.xml'])); for (const l of rows) for (const x of l) leases.push(x); }
+      }
       return range;
     };
     const current = await load(LVR_CURRENT);
@@ -214,6 +220,7 @@ async function lvrPass({ fetchImpl, unzip, since, now, enabled, verifiedAt }) {
     for (const metric of LVR_METRICS) for (const period of [to, addMonths(to, 1)])
       out.releases.push({ source_id: 'moi-lvr', metric, period, expected_at: expectedAt('moi-lvr', period), note: '交易月後第 4 個月發布，約 95% 已登記；之後 6 個月內仍會修訂' });
     out.notes.push(`實價登錄 ${ranges.length} 個檔，登記 ${cover.from} 至 ${cover.to}，產出 ${from} 至 ${to}`);
+    if (rent) rentPass({ out, leases, deals, rentRanges, from, to, fetched_at });
   } catch (e) {
     for (const metric of LVR_METRICS) out.checks.push({ metric, area: '_batch', period: to, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message });
     out.notes.push(`實價登錄失敗：${e.message}`);
@@ -252,6 +259,58 @@ async function permitPass({ fetchImpl, since, now, enabled, actual }) {
   return out;
 }
 
+// 待售新成屋: two quarters every half year in a PDF bulletin. By default the newest bulletin on the news list; with --since also the archive.
+async function unsoldPass({ fetchImpl, pdfToText, since, now, enabled, actual }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now), metric = 'unsold_new_homes', note = 'expected_at 為估計（上半年次年 2 月、下半年次年 7 月）';
+  if (!enabled) { out.notes.push('站台尚未提供 unsold_new_homes 指標，待售新成屋略過'); return out; }
+  let next = actual ? nextQuarter(actual) : quarterOf(addMonths(tpeMonth(now), -12));
+  try {
+    const docs = [], urls = since ? [...BULLETIN_ARCHIVE] : [], html = async u => { const r = await get(fetchImpl, u); if (r.status !== 200) throw new Error(`${u}: ${r.error || 'HTTP ' + r.status}`); return r.buf.toString('utf8'); };
+    const pages = (await Promise.all([1, 2].map(p => html(BULLETIN_LIST(p))))).flatMap(parseBulletinList);
+    for (const p of (since ? pages.reverse() : pages.slice(0, 1))) { const u = findBulletinPdf(await html(p)); if (!u) throw new Error('no PDF on ' + p); urls.push(u); }
+    if (!pages.length) out.notes.push('新聞列表目前沒有待售新成屋通報');
+    for (const source_url of urls) {
+      const r = await get(fetchImpl, source_url);
+      if (!isPdf(r)) throw new Error(r.error || `HTTP ${r.status} not a PDF`);
+      docs.push({ ...parseUnsoldText(pdfToText(r.buf)), source_url, raw_sha256: sha256(r.buf) });
+    }
+    out.batches.push(...buildUnsoldBatches(docs, { fetched_at }).filter(b => !since || b.period >= quarterOf(since)));
+    if (out.batches.length) {
+      const last = out.batches.at(-1);
+      out.releases.push({ source_id: 'moi-bulletin', metric, period: last.period, expected_at: expectedAt('moi-bulletin', last.period), published_at: last.published_at, note });
+      if (nextQuarter(last.period) > next) next = nextQuarter(last.period);
+      out.notes.push(`待售新成屋 ${out.batches[0].period} 至 ${last.period}，${urls.length} 份通報`);
+    }
+    const exp = expectedAt('moi-bulletin', next);
+    out.releases.push({ source_id: 'moi-bulletin', metric, period: next, expected_at: exp, note });
+    if (new Date(exp) <= now) out.checks.push({ metric, area: '_batch', period: next, status: 'missing', reason: 'not_published' });
+  } catch (e) {
+    out.checks.push({ metric, area: '_batch', period: next, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message.slice(0, 200) });
+    out.notes.push(`待售新成屋失敗：${e.message}`);
+  }
+  return out;
+}
+
+// 租賃 from the same packages, by quarter of contract. A problem here is recorded for the rent metrics and leaves the prices intact.
+function rentPass({ out, leases, deals, rentRanges, from, to, fetched_at }) {
+  let last = quarterOf(to);
+  try {
+    const cover = assertContiguous(rentRanges), end = new Date(Date.parse(cover.to) + 86400e3).toISOString().slice(0, 7); // month after the last fully covered one
+    last = lastFullQuarter(addMonths(end, -1));
+    const wanted = quarterOf(addMonths(from, 2)), first = wanted > RENT_FIRST ? wanted : RENT_FIRST, yieldTo = lastFullQuarter(to);
+    if (cover.from > `${first.slice(0, 4)}-${String(+first.slice(5) * 3 - 2).padStart(2, '0')}-01`) throw new Error(`leases start at ${cover.from}, after ${first}`);
+    out.batches.push(...buildRentBatches(leases, deals, { from: first, to: last, yieldTo, fetched_at }));
+    for (const metric of RENT_METRICS) for (const period of [last, nextQuarter(last)]) {
+      const m = `${period.slice(0, 4)}-${String(+period.slice(5) * 3).padStart(2, '0')}`, late = metric.startsWith('home_rent_yield');
+      out.releases.push({ source_id: 'moi-lvr', metric, period, expected_at: late ? expectedAt('moi-lvr', m) : `${addMonths(m, 2)}-11T09:30:00Z`, note: late ? '等該季買賣約 95% 登記後才計算' : '該季契約於季末後第 2 個月 11 日前後公布完' });
+    }
+    out.notes.push(`租賃契約 ${cover.from} 至 ${cover.to}，租金產出 ${first} 至 ${last}，投報率至 ${yieldTo}`);
+  } catch (e) {
+    for (const metric of RENT_METRICS) out.checks.push({ metric, area: '_batch', period: last, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message });
+    out.notes.push(`租金失敗：${e.message}`);
+  }
+}
+
 // 12-district transactions (and amounts when the site accepts them) from the release's "動態資訊重點整理" PDF.
 // Batches are checked by the site against the city totals from the release text. Failure here leaves the city values intact.
 async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, published_at, fetched_at, bs, districtAmount, notes }) {
@@ -274,8 +333,8 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
-const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit'];
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, permit }) {
+const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold'];
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, permit, unsold }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -290,9 +349,10 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
   passes.yearbook = () => yearbookPass({ fetchImpl, pdfToText, now, enabled: yearbook ?? !!status?.metrics?.some(m => m.metric === 'taipei_building_transfers'),
     from: since ? since.slice(0, 4) : latestYear ? String(+latestYear + 1) : String(+tpeMonth(now).slice(0, 4) - 1) });
   const home = status?.metrics?.find(m => m.metric === 'home_sales');
-  passes.lvr = () => lvrPass({ fetchImpl, unzip, now, since, enabled: lvr ?? !!home, verifiedAt: home?.verified_at });
+  passes.lvr = () => lvrPass({ fetchImpl, unzip, now, since, enabled: lvr ?? !!home, rent: rent ?? !!status?.metrics?.some(m => m.metric === 'home_rentals'), verifiedAt: home?.verified_at });
   passes.permit = () => permitPass({ fetchImpl, now, since, enabled: permit ?? !!status?.metrics?.some(m => m.metric === 'home_permit_floor'), actual: actual('home_permit_floor') });
-  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit' };
+  passes.unsold = () => unsoldPass({ fetchImpl, pdfToText, now, since, enabled: unsold ?? !!status?.metrics?.some(m => m.metric === 'unsold_new_homes'), actual: actual('unsold_new_homes') });
+  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin' };
   for (const name of sources) {
     const p = await passes[name](), rep = { notes: p.notes, batches: [], checks: p.checks.length };
     report.sources[name] = rep;
@@ -329,7 +389,8 @@ async function main() {
   if (!dryRun && !key) throw new Error('set RE_DEV_KEY_B64_ENV or RE_DEV_KEY_FILE (or use --dry-run)');
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
-  const report = await runFetch({ api, since, sources, dryRun, lvr: dryRun && arg('--source') === 'lvr' ? true : undefined, permit: dryRun && arg('--source') === 'permit' ? true : undefined });
+  const only = dryRun && arg('--source');
+  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true } : only === 'permit' ? { permit: true } : only === 'unsold' ? { unsold: true } : {}) });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');

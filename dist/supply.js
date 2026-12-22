@@ -22,13 +22,13 @@ function supplyWhy() {
 function supplyPage() {
   const { fl, un, roll: R } = supplySeries(), city = (h, fn) => `<div class="cols">${SUPPLY.cities.map(c => `<div><h3 style="margin-top:16px">${c}</h3>${fn(c)}</div>`).join('')}</div>`;
   let h = `<div class="bar" style="padding-top:24px"><p class="mute">這些統計只到縣市，沒有行政區數字。兩市口徑和刻度相同，可以直接比較。</p><div class="seg" id="srange" role="group" aria-label="期間"></div></div>`;
-  if (un) h += group('待售新成屋', `<p>屋齡 5 年內、還維持第一次登記、可能要賣但還沒賣掉的房子。內政部每半年公布兩季，不是每月資料。</p>` + city('', c => {
+  if (un) h += group('待售新成屋', `<p>屋齡 5 年內、還維持第一次登記、可能要賣但還沒賣掉的房子。內政部每半年公布兩季，不是每月資料，目前可查到 ${yq(un.periods[0])}。</p>` + city('', c => {
     const v = un.values[c].all, i = v.length - 1, y = rate(v[i - 4], v[i], 0), q = rate(v[i - 1], v[i], 0);
     return `<div class="big">${f(v[i])}<small>宅</small></div><p class="mute">比去年同季 <b class="${cl(y)}">${pc(y)}</b>　比上季 <b class="${cl(q)}">${pc(q)}</b></p><svg class="sup" data-c="${c}" data-t="un" role="img" aria-label="${c}待售新成屋，最近一季 ${f(v[i])} 宅"></svg>`;
   }) + `<small><a target="_blank" rel="noopener" href="${un.source_url}">內政部內政統計通報 ↗</a>　${yq(un.periods.at(-1))}</small>`);
   if (fl) h += group('住宅建照與使照', `<p>建照是核准興建，使照是蓋完可以使用。兩者都用近 12 個月合計的總樓地板面積，因為單月常被一兩個大案拉高。</p><div class="key">${Object.values(SUPPLY.kinds).map(([n, t, c]) => `<span><i style="background:${c}"></i>${n}（${t}）</span>`).join('')}</div>` + city('', c => {
     const i = ends(R[c].use), b = R[c].build, u = R[c].use;
-    return `<div class="facts">${[['build', b], ['use', u]].map(([k, v]) => `<div><span>近 12 個月${SUPPLY.kinds[k][0]}</span><b>${f(v[i] == null ? null : +v[i].toFixed(1))} 萬坪</b><span class="${cl(rate(v[i - 12], v[i], 0))}">比前一年 ${pc(rate(v[i - 12], v[i], 0))}</span></div>`).join('')}</div><svg class="sup" data-c="${c}" data-t="fl" role="img" aria-label="${c}住宅建照與使照，近 12 個月合計"></svg>`;
+    return `<div class="facts">${[['build', b], ['use', u]].map(([k, v]) => `<div><span>近 12 個月${SUPPLY.kinds[k][0]}</span><b>${v[i] == null ? "—" : v[i].toFixed(1)} 萬坪</b><span class="${cl(rate(v[i - 12], v[i], 0))}">比前一年 ${pc(rate(v[i - 12], v[i], 0))}</span></div>`).join('')}</div><svg class="sup" data-c="${c}" data-t="fl" role="img" aria-label="${c}住宅建照與使照，近 12 個月合計"></svg>`;
   }) + `<p>面積含公設、陽台和停車空間，不等於銷售坪數。只算用途為住宅的建物。建照核准後可能延後、變更或不蓋，不能當成一定會完工的量。</p><small><a target="_blank" rel="noopener" href="${fl.source_url}">內政部統計處 ↗</a>　到 ${ym(fl.periods.at(-1))}</small>`) + group('各年合計', supplyYears(fl)) ;
   return h;
 }
