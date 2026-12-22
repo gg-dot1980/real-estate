@@ -65,6 +65,23 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 
   await p.click('#what [data-k="hn"]'); assert.match(await text(p, '#h1'), /成交件數 20 件/);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /實價登錄房價/); await fits(p);
 }
+// Supply page (synthetic API response): hidden without data, city level only, gaps kept.
+const pm = Array.from({ length: 250 }, (_, i) => `${2006 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`), qs = Array.from({ length: 40 }, (_, i) => `${2016 + Math.floor(i / 4)}Q${i % 4 + 1}`);
+const permitCell = k => ({ build: pm.map((_, i) => k * (300000 + 90000 * Math.sin(i / 14))), use: pm.map((_, i) => i === 200 ? null : k * (260000 + 80000 * Math.sin(i / 14 - 2))) });
+const supplyRoute = r => r.fulfill({ json: { complete: true, series: {
+  home_permit_floor: { unit: '平方公尺', periods: pm, values: { 台北市: permitCell(.4), 新北市: permitCell(1) }, source_url: 'https://statis.moi.gov.tw/' },
+  home_permit_cases: { unit: '件', periods: pm, values: { 台北市: { build: pm.map(() => 15), use: pm.map(() => 12) }, 新北市: { build: pm.map(() => 40), use: pm.map(() => 30) } }, source_url: 'https://statis.moi.gov.tw/' },
+  unsold_new_homes: { unit: '宅', periods: qs, values: { 台北市: { all: qs.map((_, i) => i === 30 ? null : 3000 + i * 25) }, 新北市: { all: qs.map((_, i) => i === 39 ? 19233 : 20542) } }, source_url: 'https://www.moi.gov.tw/' } } } });
+assert.equal(await p.evaluate(() => /供給量/.test(document.querySelector('nav').textContent)), false);
+for (const [name, viewport] of [['supply-wide', { width: 1280, height: 900 }], ['supply-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/supply', supplyRoute); await p.goto(S + '#supply'); await p.waitForFunction(() => document.querySelector('svg.sup path, svg.sup rect'));
+  assert.match(await text(p, '#why'), /2025 年第 4 季底待售新成屋：台北市 3,975 宅，比一年前多 100；新北市 19,233 宅，比一年前少 1,309/);
+  assert.equal(await p.$$eval('svg.sup', l => l.length), 4); assert.match(await text(p, '#page'), /沒有行政區數字/); await fits(p); await shot(p, name);
+  await p.click('#srange [data-k="0"]'); assert.match(await p.$eval('svg.sup[data-t="fl"]', e => e.textContent), /2006/); await fits(p);
+  const [d2] = await Promise.all([p.waitForEvent('download'), p.click('#supcsv')]); assert.equal(d2.suggestedFilename(), 'home-permits-200601-202610.csv');
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /住宅供給量/); await fits(p);
+}
 for (const [name, viewport] of [['wide', { width: 1280, height: 900 }], ['phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/series', long); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));

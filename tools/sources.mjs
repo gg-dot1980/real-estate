@@ -32,7 +32,7 @@ const need = (c, msg) => { if (!c) throw new ParseError(msg); };
 export function finalize(b) {
   const { fetched_at, ...rest } = b;
   const tag = sha256(stable(rest)).slice(0, 10);
-  return { batch_id: `live-${b.metric.replace(/_/g, '-')}-${b.period}-${tag}`, ...b };
+  return { batch_id: `live-${b.metric.replace(/_/g, '-')}-${b.period.toLowerCase()}-${tag}`, ...b };
 }
 
 // ---------- New Taipei: monthly PDF "買賣移轉棟數統計表" (pdftotext -layout output) ----------
@@ -141,6 +141,8 @@ export function expectedAt(source_id, period) {
   if (source_id === 'ntpc-land') return `${addMonths(period, 1)}-03T09:30:00Z`;
   if (source_id === 'taipei-land') return `${addMonths(period, 3)}-28T09:30:00Z`;
   if (source_id === 'moi-lvr') return `${addMonths(period, 4)}-21T09:30:00Z`;
+  if (source_id === 'moi-permit') return `${addMonths(period, 2)}-28T09:30:00Z`;
+  if (source_id === 'moi-bulletin') return /Q[12]$/.test(period) ? `${+period.slice(0, 4) + 1}-02-28T09:30:00Z` : `${+period.slice(0, 4) + 1}-07-31T09:30:00Z`;
   throw new Error('no calendar for ' + source_id);
 }
 

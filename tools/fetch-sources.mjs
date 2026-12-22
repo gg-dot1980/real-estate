@@ -8,7 +8,7 @@
 //   RE_BASE=https://<site> RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs [options]
 //   options: --dry-run          parse and print, no writes (no key needed; RE_BASE optional)
 //            --since YYYY-MM    backfill from this period (yearbook: from that year; default: latest verified period on the site)
-//            --source ntpc|taipei|yearbook|lvr   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄)
+//            --source ntpc|taipei|yearbook|lvr|permit   only one source (yearbook = Taipei annual 地政統計, lvr = 內政部實價登錄, permit = 建照與使照)
 //            --out DIR          also write built batches to DIR
 //            --report FILE      write the run report (JSON, no secrets) to FILE
 // Needs pdftotext (poppler-utils) for the PDFs and unzip for 實價登錄.
@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NTPC_PDFS, NTPC_HOME, TAIPEI_LIST, TAIPEI_ITEM, parseNtpcPdfText, parseTaipeiList, parseTaipeiRelease, findTaipeiKeyPdf, parseTaipeiKeyPdfText, finalize, TAIPEI_YEARBOOK_LIST, parseTaipeiYearbookList, parseTaipeiYearbookText, expectedAt, addMonths, sha256 } from './sources.mjs';
 import { LVR_LIST, LVR_SEASON, LVR_HISTORY, LVR_CURRENT, LVR_FILES, parseLvrRange, parseLvrHistory, parseLvrCsv, assertContiguous, seasonsBetween, lastLvrPeriod, buildLvrBatches } from './lvr.mjs';
+import { PERMIT_KINDS, PERMIT_URL, parsePermitCsv, buildPermitBatches } from './supply.mjs';
 import { keyFromEnv, makeCaller } from './dev-client.mjs';
 
 const TPE_OFFSET = 8 * 3600e3;
@@ -220,6 +221,37 @@ async function lvrPass({ fetchImpl, unzip, since, now, enabled, verifiedAt }) {
   return out;
 }
 
+// 建照與使照: one CSV per kind for the whole range. The last 12 published months are rebuilt by default to pick up revisions.
+const PERMIT_METRICS = ['home_permit_floor', 'home_permit_cases'], PERMIT_REBUILD = 12;
+async function permitPass({ fetchImpl, since, now, enabled, actual }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, fetched_at = isoZ(now), last = addMonths(tpeMonth(now), -1), note = 'expected_at 為估計（資料月後第 2 個月底）';
+  if (!enabled) { out.notes.push('站台尚未提供 home_permit_floor 指標，建照使照略過'); return out; }
+  const from = since || addMonths(actual || last, 1 - PERMIT_REBUILD), parsed = {};
+  let next = actual ? addMonths(actual, 1) : last;
+  try {
+    for (const kind of PERMIT_KINDS) {
+      const r = await get(fetchImpl, PERMIT_URL(kind, from, last), 3, 120e3);
+      if (r.status !== 200) throw new Error(`${kind}: ${r.error || 'HTTP ' + r.status}`);
+      parsed[kind] = parsePermitCsv(r.buf.toString('utf8'), kind);
+    }
+    out.batches.push(...buildPermitBatches(parsed, { from, to: last, fetched_at }));
+    const got = [...new Set(out.batches.map(b => b.period))];
+    if (!got.length) throw new Error('no month published in both files');
+    for (const metric of PERMIT_METRICS) out.releases.push({ source_id: 'moi-permit', metric, period: got.at(-1), expected_at: expectedAt('moi-permit', got.at(-1)), note });
+    next = addMonths(got.at(-1), 1);
+    out.notes.push(`建照使照 ${got[0]} 至 ${got.at(-1)}，${got.length} 個月`);
+    const exp = expectedAt('moi-permit', next);
+    for (const metric of PERMIT_METRICS) {
+      out.releases.push({ source_id: 'moi-permit', metric, period: next, expected_at: exp, note });
+      if (new Date(exp) <= now) out.checks.push({ metric, area: '_batch', period: next, status: 'missing', reason: 'not_published' });
+    }
+  } catch (e) {
+    for (const metric of PERMIT_METRICS) out.checks.push({ metric, area: '_batch', period: next, status: 'unavailable', reason: 'fetch_or_parse_failed: ' + e.message });
+    out.notes.push(`建照使照失敗：${e.message}`);
+  }
+  return out;
+}
+
 // 12-district transactions (and amounts when the site accepts them) from the release's "動態資訊重點整理" PDF.
 // Batches are checked by the site against the city totals from the release text. Failure here leaves the city values intact.
 async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, published_at, fetched_at, bs, districtAmount, notes }) {
@@ -242,8 +274,8 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
-const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr'];
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr }) {
+const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit'];
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, permit }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -259,7 +291,8 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
     from: since ? since.slice(0, 4) : latestYear ? String(+latestYear + 1) : String(+tpeMonth(now).slice(0, 4) - 1) });
   const home = status?.metrics?.find(m => m.metric === 'home_sales');
   passes.lvr = () => lvrPass({ fetchImpl, unzip, now, since, enabled: lvr ?? !!home, verifiedAt: home?.verified_at });
-  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr' };
+  passes.permit = () => permitPass({ fetchImpl, now, since, enabled: permit ?? !!status?.metrics?.some(m => m.metric === 'home_permit_floor'), actual: actual('home_permit_floor') });
+  const sourceId = { ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit' };
   for (const name of sources) {
     const p = await passes[name](), rep = { notes: p.notes, batches: [], checks: p.checks.length };
     report.sources[name] = rep;
@@ -296,7 +329,7 @@ async function main() {
   if (!dryRun && !key) throw new Error('set RE_DEV_KEY_B64_ENV or RE_DEV_KEY_FILE (or use --dry-run)');
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
-  const report = await runFetch({ api, since, sources, dryRun, lvr: dryRun && arg('--source') === 'lvr' ? true : undefined });
+  const report = await runFetch({ api, since, sources, dryRun, lvr: dryRun && arg('--source') === 'lvr' ? true : undefined, permit: dryRun && arg('--source') === 'permit' ? true : undefined });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');

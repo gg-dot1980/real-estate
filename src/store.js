@@ -307,3 +307,22 @@ export async function prices(db, env = {}) {
     cell(city, s).n = periods.map((_, i) => { const v = list.map(a => areas[a]?.[s]?.n[i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); });
   return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas };
 }
+
+// Housing supply, both cities, whole history: monthly permits (建照 build, 使照 use; ㎡ and cases) and quarterly unsold new homes.
+// Missing periods stay null.
+export async function supply(db, env = {}) {
+  const seq = await headSeq(db), out = {};
+  const quarters = (a, b) => { const n = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1; return Array.from({ length: n(b) - n(a) + 1 }, (_, i) => `${Math.floor((n(a) + i) / 4)}Q${(n(a) + i) % 4 + 1}`); };
+  for (const metric of ['home_permit_floor', 'home_permit_cases', 'unsold_new_homes']) {
+    // Ordered by revision, so the latest verified revision of each key wins.
+    const rows = (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,b.source_url,b.published_at FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+      WHERE o.metric=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, seq).all()).results;
+    if (!rows.length) continue;
+    const all = rows.map(r => r.period).sort(), first = all[0], last = all[all.length - 1], periods = (last.includes('Q') ? quarters : periodRange)(first, last);
+    const at = new Map(periods.map((p, i) => [p, i])), values = {};
+    for (const r of rows) ((values[r.area] ||= {})[r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
+    const newest = rows.filter(r => r.period === last).pop();
+    out[metric] = { unit: METRICS[metric].unit, periods, values, source_url: newest.source_url, published_at: newest.published_at };
+  }
+  return { complete: !!(out.home_permit_floor || out.unsold_new_homes), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+}
