@@ -188,8 +188,7 @@ function map() {
   $('zoom').textContent = S.zoom ? '看全圖' : '放大市區'; $('zoom').onclick = () => { S.zoom = 1 - S.zoom; map(); };
   $('maph').textContent = '各區' + X.name;
   if (X.home) seg('mode', [['qty', X.pts ? '投報率' : X.rent ? '租金' : X.price ? '價格' : '件數'], ['yoy', X.vs]], S.level, m => { S.level = m; draw(); });
-  else if (S.city) seg('mode', ['tx', 'amt', 'ann'].filter(m => L[SPEC[m].src]).map(m => [m, SPEC[m].tab]), S.met, m => { S.met = m; draw(); });
-  else seg('mode', [['yoy', X.vs], ['qty', X.unit + '數']], S.mode, m => { S.mode = m; draw(); });
+  else seg('mode', [['yoy', X.vs], ['qty', X.k === 'amt' ? '金額' : X.unit + '數']], S.mode, m => { S.mode = m; draw(); });
   const c = X.cuts;
   $('key').innerHTML = byChange() ? changeKey(X.pts) + (X.min ? `<span><i class="dot"></i>基期不到 ${X.min}</span>` : '')
     : [`不到 ${f(c[0])}`, ...c.slice(1).map((b, i) => `${f(c[i])} 到 ${f(b)}`), `${f(c[3])} 以上`].map((t, i) => swatch(`var(--s${i})`, t)).join('') + `<span>${X.unit}</span><span><i class="hat"></i>${X.price ? `${X.rent ? '樣本' : '成交'}不到 ${FEW} 件` : '沒有資料'}</span>`;
@@ -320,10 +319,11 @@ function quality() {
 function draw() {
   tip(); sync();
   seg('city', CITY.map((n, i) => [i, n]), S.city, x => { S.city = +x; S.area = null; S.zoom = S.city; draw(); });
-  $('pick').hidden = !H && !R; $('kind').hidden = !X.home || !!X.rent; $('what').hidden = !X.home;
+  $('topic').hidden = !H && !R; $('kind').hidden = !X.home || !!X.rent; $('what').hidden = !X.home && !S.city;
   if (H || R) seg('topic', [['deal', '交易量'], ...(H ? [['price', '房價']] : []), ...(R ? [['rent', '租金']] : [])], S.topic, x => { S.topic = x; draw(); });
   if (X.rent) seg('what', Object.entries(RENT).map(([k, r]) => [k, r.tab]), S.rent, x => { S.rent = x; draw(); });
   else if (X.home) { seg('kind', Object.entries(KIND), S.kind, x => { S.kind = x; draw(); }); seg('what', Object.entries(HOME).map(([k, h]) => [k, h.tab]), S.what, x => { S.what = x; draw(); }); }
+  else if (S.city) seg('what', ['tx', 'amt', 'ann'].filter(m => L[SPEC[m].src]).map(m => [m, SPEC[m].tab]), S.met, m => { S.met = m; draw(); });
   $('sort').options[0].textContent = X.pts ? '依本期投報率排序' : X.rent ? '依本期租金排序' : X.price ? '依本期價格排序' : '依本期數量排序';
   head(); timeline(); map(); side(); heat(); index();
 }
@@ -332,7 +332,7 @@ function render() {
   document.querySelector('nav').innerHTML = pages.map(([k, t]) => `<button ${k === page ? 'aria-current="page"' : ''} onclick="location.hash='${k}'">${t}</button>`).join('');
   if (data.version) $('ver').textContent = 'v' + data.version.replace(/\.0$/, '');
   document.querySelector('.stamp').textContent = (data.origin === 'd1' ? 'D1 已驗證　' : '資料快照　') + data.date + (data.origin === 'd1' ? '' : '　·　' + origin);
-  $('overview').hidden = !over; $('page').hidden = over; $('city').hidden = !over;
+  $('overview').hidden = $('ctl').hidden = !over; $('page').hidden = over;
   if (over) return draw();
   tip(); title(PAGES.find(p => p[0] === page)[1]); $('why').textContent = page === 'supply' ? supplyWhy() : '統計快照，' + data.date;
   $('page').innerHTML = page === 'supply' ? supplyPage() : page === 'credit' ? credit() : quality();
