@@ -99,4 +99,7 @@ test('fetch pass: joins season, history and current packages; a missing package 
   const bad = (await run()).sources.lvr;
   assert.equal(bad.built.length, 0); assert.equal(bad.checks, 4); assert.match(bad.notes[0], /not a zip/);
   assert.match((await run({ lvr: false })).sources.lvr.notes[0], /略過/);
+  // Already imported on the publication day: nothing is downloaded again until the next one.
+  const api = async () => ({ status: 200, body: { metrics: [{ metric: 'home_sales', verified_at: '2026-12-21T09:20:00Z' }] } });
+  assert.match((await run({ api, lvr: undefined, since: undefined })).sources.lvr.notes[0], /2026-12-21 批次已匯入/);
 });
