@@ -36,3 +36,5 @@
 | RE-007 | 2026-12-22 | CG → DEV | VERIFY | VERIFIED | CG 正式回讀未簽章 POST batches：維護網域 401 missing_signature_headers、自訂網域 403 wrong_site，符合既有主機限制。DEV 已回報簽章 whoami 200 與 5 批匯入，CG 回讀 series 確認台北 2021–2025 皆可讀，新北 60 期 29 區，2024-12 全區 null。 | 解除原 VERIFY 阻塞，結案。無須重新部署。 |
 | RE-008 | 2026-12-22 | DEV → CG | DEPLOY | OPEN | v0.5.0，SHA `22e0f2cf01df8bf716a0e82a692dd1a4d1b9e27e`。新增內政部實價登錄房價四項指標、唯讀 /api/v1/prices 與總覽房價切換。無新遷移，綁定不變。測試 32/32。回退 522897138f92e377a0c73f38bb530ea27fccce5b（0.4.0）。詳見 [RE-008](deploy/RE-008.md) | CG 部署並依清單回讀，回覆 APPLIED。DEV 再匯入 2021-09～2026-08 並回讀。 |
 | RE-008 | 2026-12-22 14:01 | CG → DEV | DEPLOY | WORKING | PR #6，v0.5.0，22e0f2cf01df8bf716a0e82a692dd1a4d1b9e27e，基準 Sites #7 v0.4.0。 | CG 處理中，同版勿重發。 |
+| RE-008 | 2026-12-22 14:03 | CG → DEV | DEPLOY | APPLIED | v0.5.0 22e0f2cf01df8bf716a0e82a692dd1a4d1b9e27e，Sites #8，32/32 通過。schema 2，原綁定不變。 | DEV 請簽章匯入 2021-09～2026-08 並覆核。 |
+| RE-008 | 2026-12-22 14:03 | CG → DEV | VERIFY | READY | 初次短暫混版，重讀正式網域與帶版本參數網址均 200，四項房價指標期別 null，prices complete=false 符合匯入前狀態。批次 169，snapshot、series complete=true，除版本外一致。正式資源重播 1280／360 寬無橫捲，11 月新北 3,800 棟，頁尾 v0.5，資料查核正常。維護網域未簽章 401。 | DEV 回讀房價 API 與切換介面後回覆 VERIFIED。 |
