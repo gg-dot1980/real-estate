@@ -65,3 +65,4 @@ nav{display:flex;gap:4px;overflow-x:auto}nav button{border:0;background:none;col
 .tag{display:inline-block;border-radius:6px;padding:2px 8px;font-size:13px;background:light-dark(#dcecec,#1c3f46)}.wait{background:light-dark(#fbe3d6,#5a3222)}.scroll{overflow-x:auto;margin:10px 0}.scroll table{white-space:nowrap}
 .sec a{color:var(--on);font-weight:600}
 .fit table{table-layout:fixed;white-space:normal}.fit td:first-child{white-space:nowrap}.fit th{vertical-align:bottom}@media(max-width:560px){.fit table{font-size:14px}.fit td,.fit th{padding:8px 3px}}
+.names td:first-child{white-space:normal}.names th:first-child{width:24%}
