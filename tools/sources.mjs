@@ -5,7 +5,10 @@ import { NTPC_DISTRICTS, TAIPEI_DISTRICTS } from '../src/registry.js';
 
 export const NTPC_PDF = ym => `https://i.land.ntpc.gov.tw/iland/images/${ym.replace('-', '')}.pdf`;
 // The same monthly file has lived under three folders; tried in this order.
-export const NTPC_PDFS = ym => [NTPC_PDF(ym), `https://i.land.ntpc.gov.tw/iland/images/NEW/${ym.replace('-', '')}.pdf`,
+// NEW/202010.pdf holds the table for 2020-09 (columns 2020-08 and 2020-09); no file for 2020-10 or 2020-11 was found.
+const MISFILED = { '2020-09': '2020-10' };
+export const NTPC_PDFS = ym => Object.values(MISFILED).includes(ym) ? [NTPC_PDF(ym)] : ntpcFolders(MISFILED[ym] || ym);
+const ntpcFolders = ym => [NTPC_PDF(ym), `https://i.land.ntpc.gov.tw/iland/images/NEW/${ym.replace('-', '')}.pdf`,
   `https://i.land.ntpc.gov.tw/iland/images/${encodeURIComponent('地價科')}/${ym.replace('-', '')}.pdf`];
 export const NTPC_HOME = 'https://i.land.ntpc.gov.tw/iland/';
 export const TAIPEI_LIST = 'https://land.gov.taipei/News.aspx?n=0ABE9F8A3E5B75C2&sms=72544237BBE4C5F6';
@@ -187,13 +190,42 @@ export function parseTaipeiYearbookList(html) {
   return out;
 }
 
-// Table 10 lists, per district, a "棟 數" line (總計, 建物總登記, 變更合計, 買賣, 拍賣, ...) followed by the district name.
+// Yearbooks for 2003-2013: scans, or layouts pdftotext cannot follow reliably (some are split into A/B/C files). The 買賣 column was read once from the
+// PDF page given, and each year adds up to the printed 總計. The books for 2001 and 2002 use other categories (no 拍賣 column, and 繼承 is a third of
+// the 2003 figure), so they are left out. Order: TAIPEI_DISTRICTS (中正 大同 中山 松山 大安 萬華 信義 士林 北投 內湖 南港 文山).
+export const TAIPEI_YEARBOOK_READ = {
+  2003: { file: '92年地政統計', page: 36, total: 55311, sha256: 'f1fd30dbb8838f936a878c30071252aec29d66697805d49ad9f8dd7a2184d294',
+    values: [3461, 2204, 7910, 6060, 6915, 3146, 4368, 4508, 4345, 6217, 1355, 4822] },
+  2004: { file: '93年地政統計A', page: 29, total: 62557, sha256: '50c32bbb06762b5cfd686d4e0ef94a7200e8926a4124f53f2ea1b230aeba2179',
+    values: [3857, 2651, 9271, 5801, 7967, 3959, 4947, 5477, 4730, 7116, 1651, 5130] },
+  2005: { file: '94年地政統計', page: 29, total: 64339, sha256: '293a5ad4cecab61f7d92cdd453d4d5d46ac9f43514d667d54e60b147c2f8370d',
+    values: [3818, 2725, 10574, 5249, 7701, 4063, 5350, 5409, 5095, 7258, 2366, 4731] },
+  2006: { file: '95年地政統計B', page: 7, total: 68976, sha256: 'b38e21de08f8bddc2cc6f77c4dd68c1b3c6d5c32568b8b5633725755c75fe62c',
+    values: [4248, 2968, 10366, 5731, 8333, 4038, 6105, 5400, 5462, 8021, 2766, 5538] },
+  2007: { file: '96年地政統計A', page: 22, total: 63709, sha256: 'fbc2a017ba4512922a932cdbd2270f749706254c7276665299585fa96492fb05',
+    values: [4600, 2889, 9708, 5284, 7718, 3748, 5257, 4476, 4620, 7598, 2512, 5299] },
+  2008: { file: '97年地政統計', page: 30, total: 64112, sha256: 'ddd3a9009241248527228d6b4632b746ab19df65bd59aaddb5f085c9ad742980',
+    values: [4198, 2479, 9913, 4281, 6970, 3329, 4825, 5514, 5279, 8568, 2727, 6029] },
+  2009: { file: '98年地政統計', page: 30, total: 63611, sha256: '5bf8e7ce39f274f98a00ad19f77673621f6af0a196686b22abf0650e872ba699',
+    values: [3688, 2292, 9870, 4853, 7463, 3395, 5192, 5126, 4622, 8846, 3119, 5145] },
+  2010: { file: '99年地政統計', page: 30, total: 63344, sha256: '121f8a98823dafb782b7494a345fdc31e6ef60b6772b14d47b8d18ba92b1f355',
+    values: [3910, 2991, 10229, 4399, 6734, 3488, 5130, 4639, 4721, 9005, 2376, 5722] },
+  2011: { file: '100年地政統計', page: 30, total: 49918, sha256: '5a84b82ea9d0fd3e1f52cdc16f4625e3ad2667b3ec218a74f12b4cefd4179d4d',
+    values: [2558, 2242, 7971, 3281, 5289, 2885, 3554, 3687, 3587, 6549, 2833, 5482] },
+  2012: { file: '101年地政統計', page: 30, total: 38571, sha256: 'fa17a177356c166acc05ceff5b787b0e19ced438c97e4c40e4c37acc81347458',
+    values: [2158, 1996, 5913, 2558, 3650, 2949, 2705, 2941, 3400, 4673, 2152, 3476] },
+  2013: { file: '102年地政統計', page: 30, total: 39496, sha256: '131b99b1b3b2613309ab6cbada6a65611ed54e2cc4fd714dcb8263946979f691',
+    values: [2349, 1817, 6416, 2630, 3517, 2575, 2673, 2899, 3231, 5827, 1787, 3775] },
+};
+
+// The table (numbered 8, 10 or 12 depending on the year) lists, per district, a "棟 數" line (總計, 建物總登記, 變更合計, 買賣, 拍賣, ...) followed by the district name.
 // Only 買賣 is taken; 拍賣 and other causes are different transfer types.
 export function parseTaipeiYearbookText(text, year) {
-  const all = String(text).split('\n');
-  // The title may be split across the two halves of a spread ("十、臺北市辦理建物" | "所有權登記棟數及面積").
-  const start = all.findIndex(l => /十、臺北市辦理建物(\s*所有權登記棟數及面積)?\s*$/.test(l) && !l.includes('.')) + 1;
-  need(start > 0, 'taipei-yearbook: table 10 not found');
+  const all = String(text).normalize('NFKC').split('\n');
+  // The title may be split across the two halves of a spread ("十、臺北市辦理建物" | "所有權登記棟數及面積"); other tables start the same way.
+  const titles = all.flatMap((l, i) => /、\s*臺北市辦理建物(\s*所有權登記棟數及面積)?\s*$/.test(l) && !l.includes('..') ? [i] : []);
+  const start = (titles.find((t, k) => all.slice(t, titles[k + 1] ?? t + 120).some(l => /所有權登記棟數及面積\s*$/.test(l))) ?? -1) + 1;
+  need(start > 0, 'taipei-yearbook: table of building ownership transfers not found');
   const period = all.slice(start, start + 6).join('').replace(/\s+/g, '').match(/中華民國(\d{2,3})年1月/);
   const rows = new Map(); let total = null;
   for (let i = start; i < all.length && rows.size < 12; i++) {

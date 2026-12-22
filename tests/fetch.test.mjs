@@ -7,7 +7,8 @@ import { openD1, migrate } from './d1-shim.mjs';
 import worker from '../src/worker.js';
 import { signHeaders } from '../src/auth.js';
 import { signer } from '../tools/dev-client.mjs';
-import { parseNtpcPdfText, parseTaipeiRelease, parseTaipeiList, parseTaipeiKeyPdfText, findTaipeiKeyPdf, parseTaipeiYearbookText, parseTaipeiYearbookList, TAIPEI_YEARBOOK_LIST, NTPC_PDF, TAIPEI_LIST, TAIPEI_ITEM, addMonths } from '../tools/sources.mjs';
+import { parseNtpcPdfText, parseTaipeiRelease, parseTaipeiList, parseTaipeiKeyPdfText, findTaipeiKeyPdf, parseTaipeiYearbookText, parseTaipeiYearbookList, TAIPEI_YEARBOOK_LIST, TAIPEI_YEARBOOK_READ, NTPC_PDF, NTPC_PDFS, TAIPEI_LIST, TAIPEI_ITEM, addMonths } from '../tools/sources.mjs';
+import { TAIPEI_DISTRICTS } from '../src/registry.js';
 import { runFetch, nextSlot } from '../tools/fetch-sources.mjs';
 
 const fx = f => readFileSync(new URL('fixtures/' + f, import.meta.url), 'utf8');
@@ -195,6 +196,8 @@ test('ntpc older layouts: untitled (2021), compatibility ideographs (2023-03), b
     for (const b of bs) { assert.equal(b.rows.length, 29, f); assert.equal(b.rows.reduce((a, r) => a + r.value, 0), b.expect.total, f); }
   }
   assert.throws(() => parseNtpcPdfText(fx('ntpc-202112.txt'), { ...meta, ym: '2022-01' }), /period/);
+  // The file named 202010 holds 2020-09.
+  assert.ok(NTPC_PDFS('2020-09').some(u => u.endsWith('/NEW/202010.pdf'))); assert.ok(!NTPC_PDFS('2020-10').some(u => u.endsWith('/NEW/202010.pdf')));
 });
 
 test('taipei yearbook table 10: 買賣 per district, spread-split title (2021) and single page (2024)', async () => {
@@ -205,11 +208,19 @@ test('taipei yearbook table 10: 買賣 per district, spread-split title (2021) a
   assert.throws(() => parseTaipeiYearbookText(fx('taipei-yearbook-113.txt'), '2023'), /year/);
   const LIST_HTML = '<a href="https://www-ws.gov.taipei/001/Upload/305/relfile/11487/1/a.pdf" title="113年地政統計" Target="_blank" >113年地政統計</a>';
   assert.deepEqual(parseTaipeiYearbookList(LIST_HTML), [{ year: '2024', url: 'https://www-ws.gov.taipei/001/Upload/305/relfile/11487/1/a.pdf' }]);
+  // The table is number 12 in this year, and another table of buildings comes first.
+  const y15 = parseTaipeiYearbookText('十一、臺北市辦理建物\n棟 數 9 9 9 9 9\n十二、臺北市辦理建物\n中華民國104年1月\n' + ['總計', ...TAIPEI_DISTRICTS].map((n, i) => `棟 數 5 1 4 ${i ? i : 78} 1\n${n}`).join('\n') + '\n所有權登記棟數及面積\n', '2015');
+  assert.equal(y15.total, 78); assert.equal(y15.rows.length, 12);
+  // Years read from scanned pages: every year adds up to the printed total.
+  assert.deepEqual(Object.keys(TAIPEI_YEARBOOK_READ), Array.from({ length: 11 }, (_, i) => String(2003 + i)));
+  for (const [y, d] of Object.entries(TAIPEI_YEARBOOK_READ)) { assert.equal(d.values.length, 12, y); assert.equal(d.values.reduce((a, b) => a + b, 0), d.total, y); }
   const s = await seeded(), docs3 = { [TAIPEI_YEARBOOK_LIST]: LIST_HTML, 'https://www-ws.gov.taipei/001/Upload/305/relfile/11487/1/a.pdf': PDF };
   const r = await runFetch({ api: s.api, fetchImpl: web(docs3), pdfToText: () => fx('taipei-yearbook-113.txt'), now: NOW, sources: ['yearbook'], since: '2024-01' });
   assert.deepEqual(r.sources.yearbook.batches.map(b => [b.period, b.status, b.new_revisions]), [['2024', 'verified', 12]], JSON.stringify(r.sources.yearbook));
   const obs = (await s.api('GET', '/api/v1/observations?metric=taipei_building_transfers&period=2024')).body;
   assert.equal(obs.count, 12); assert.equal(obs.unit, '棟');
+  const early = await runFetch({ api: s.api, fetchImpl: web(docs3), pdfToText: () => fx('taipei-yearbook-113.txt'), now: NOW, sources: ['yearbook'], since: '2012-01' });
+  assert.deepEqual(early.sources.yearbook.batches.map(b => [b.period, b.status]), [['2012', 'verified'], ['2013', 'verified'], ['2024', 'verified']]);
   // Gate: without the metric on the site the yearbook pass is skipped.
   const r2 = await runFetch({ api: s.api, fetchImpl: web(docs3), pdfToText: () => '', now: NOW, sources: ['yearbook'], yearbook: false });
   assert.equal(r2.sources.yearbook.batches.length, 0);

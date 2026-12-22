@@ -31,11 +31,12 @@ export function validateBatch(b) {
   need(src && src.protocol === 'https:' && [SOURCES[m.source].host, ...(SOURCES[m.source].also || [])].includes(src.host), 'source_url_not_allowed');
   need(ISO.test(b.fetched_at || ''), 'bad_fetched_at');
   need(b.published_at == null || ISO.test(b.published_at), 'bad_published_at');
+  const segments = m.segments.filter(s => !(m.from?.[s] > b.period));
   need(Array.isArray(b.rows) && b.rows.length >= 1 && b.rows.length <= LIMITS.rows, 'bad_rows');
   if (m.total) need(Number.isFinite(b.expect?.total), 'expect_total_required');
   for (const r of b.rows) {
     need(r && m.areas.includes(r.area), 'area_out_of_scope', r && r.area);
-    need(m.segments.includes(r.segment ?? 'all'), 'segment_out_of_scope', r.segment);
+    need(segments.includes(r.segment ?? 'all'), 'segment_out_of_scope', r.segment);
   }
   const checks = [], seen = new Set(), rows = [];
   for (const r of b.rows) {
@@ -50,7 +51,7 @@ export function validateBatch(b) {
     rows.push({ area: r.area, segment: seg, value: r.value, sample: r.sample ?? null });
     checks.push({ area: r.area, segment: seg, status: bad ? 'invalid' : 'ok', reason: bad });
   }
-  if (m.complete) for (const a of m.areas) for (const s of m.segments)
+  if (m.complete) for (const a of m.areas) for (const s of segments)
     if (!seen.has(a + '|' + s)) checks.push({ area: a, segment: s, status: 'missing', reason: 'absent_in_batch' });
   const actualTotal = rows.reduce((s, r) => s + (typeof r.value === 'number' ? r.value : 0), 0);
   const summary = { expected_areas: b.expect?.areas ?? (m.complete ? m.areas.length : null), actual_areas: new Set(rows.map(r => r.area)).size,
@@ -224,7 +225,7 @@ export async function snapshot(db, env = {}) {
   const cur = async (metric, extra = '') => (await db.prepare(`${CURRENT} WHERE o.metric=?2 ${extra} AND ${LATEST} ORDER BY o.period,o.area,o.segment`).bind(seq, metric).all()).results;
   const periods = rows => [...new Set(rows.map(r => r.period))].sort().slice(-2);
   const problems = [];
-  const ntpc = await cur('building_transfers'), np = periods(ntpc);
+  const ntpc = await cur('building_transfers', "AND o.period IN (SELECT DISTINCT period FROM batches WHERE metric=?2 AND status='verified' AND seq<=?1 ORDER BY period DESC LIMIT 2)"), np = periods(ntpc);
   const tpi = await cur('housing_price_index'), tp = periods(tpi);
   const ltv = await cur('new_mortgage_ltv'), rate = await cur('new_mortgage_rate');
   const lp = [...new Set(ltv.map(r => r.period))].sort().pop();
@@ -255,18 +256,17 @@ export async function snapshot(db, env = {}) {
       "SELECT expected_total t FROM batches WHERE metric='building_transfers' AND period=? AND status='verified' AND seq<=? ORDER BY seq DESC LIMIT 1").bind(p, seq).first()).t)) } };
 }
 
-// Time series for the overview page: every period in the window is listed, and a period
+// Time series for the overview page: every period since the first is listed, and a period
 // without a verified value stays null so that gaps are visible (never zero filled).
 const SERIES = ['building_transfers', 'taipei_transactions', 'taipei_transaction_amount', 'housing_price_index', 'taipei_building_transfers'];
-const WINDOW = { month: 60, year: 10 };
+const WINDOW = 60; // months of home prices sent by default
 function periodRange(first, last) {
   if (/^\d{4}$/.test(last)) return Array.from({ length: +last - +first + 1 }, (_, i) => String(+first + i));
   const n = p => +p.slice(0, 4) * 12 + +p.slice(5) - 1;
   return Array.from({ length: n(last) - n(first) + 1 }, (_, i) => { const t = n(first) + i; return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0'); });
 }
 function windowStart(last) {
-  if (/^\d{4}$/.test(last)) return String(+last - WINDOW.year + 1);
-  const t = +last.slice(0, 4) * 12 + +last.slice(5) - WINDOW.month;
+  const t = +last.slice(0, 4) * 12 + +last.slice(5) - WINDOW;
   return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0');
 }
 export async function series(db, env = {}) {
@@ -276,7 +276,7 @@ export async function series(db, env = {}) {
     if (!last) continue;
     // Ordered by revision, so the latest verified revision of each key wins.
     const rows = (await db.prepare(`SELECT o.area,o.period,o.segment,o.unit,o.value FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-      WHERE o.metric=? AND o.period>=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, windowStart(last), seq).all()).results;
+      WHERE o.metric=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, seq).all()).results;
     if (!rows.length) continue;
     const periods = periodRange(rows.reduce((a, r) => r.period < a ? r.period : a, last), last), at = new Map(periods.map((p, i) => [p, i])), values = {};
     for (const r of rows) (values[r.segment === 'all' ? r.area : r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
@@ -285,17 +285,22 @@ export async function series(db, env = {}) {
   return { complete: !!out.building_transfers, batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
 }
 
-// Home prices (實價登錄): every month in the window for both cities and all districts, by segment.
+// Home prices (實價登錄) for both cities and all districts, by segment: the last 60 months, or every month with range=all.
+// first: earliest month of each segment, so the page knows whether there is more to load.
 // n deals, u/un unit price median and its sample, m unit price mean, t/tn total price median and its sample.
 // A district without a priced deal stays null; city counts are the sum of the districts.
 const HOME = { home_sales: ['n'], home_unit_price: ['u', 'un'], home_unit_price_mean: ['m'], home_total_price: ['t', 'tn'] };
-export async function prices(db, env = {}) {
+export async function prices(db, env = {}, q = null) {
+  const range = q?.get('range') || 'recent'; need(['recent', 'all'].includes(range), 'bad_range');
   const seq = await headSeq(db);
   const last = (await db.prepare("SELECT MAX(period) p FROM batches WHERE metric='home_sales' AND status='verified' AND seq<=?").bind(seq).first()).p;
   if (!last) return { complete: false, batch_seq: seq };
-  const got = [];
+  // One district is enough: every batch has all districts.
+  const first = Object.fromEntries((await db.prepare(`SELECT o.segment s,MIN(o.period) p FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+    WHERE o.metric='home_sales' AND o.area='板橋區' AND b.status='verified' AND b.seq<=? GROUP BY o.segment`).bind(seq).all()).results.map(r => [r.s, r.p]));
+  const got = [], start = range === 'all' ? '0000-00' : windowStart(last);
   for (const metric of Object.keys(HOME)) got.push([metric, (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,m.sample FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-    WHERE o.metric=? AND o.period>=? AND o.period<=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, windowStart(last), last, seq).all()).results]);
+    WHERE o.metric=? AND o.period>=? AND o.period<=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, start, last, seq).all()).results]);
   const periods = periodRange(got[0][1].reduce((a, r) => r.period < a ? r.period : a, last), last), at = new Map(periods.map((p, i) => [p, i])), areas = {};
   const cell = (a, s) => (areas[a] ||= {})[s] ||= Object.fromEntries(Object.values(HOME).flat().map(k => [k, periods.map(() => null)]));
   for (const [metric, rows] of got) for (const r of rows) {
@@ -305,7 +310,7 @@ export async function prices(db, env = {}) {
   }
   for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]]) for (const s of HOME_SEGMENTS)
     cell(city, s).n = periods.map((_, i) => { const v = list.map(a => areas[a]?.[s]?.n[i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); });
-  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas };
+  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, range, first, periods, areas };
 }
 
 // Whole history of the listed metrics, by area and segment; a period without a value is null. Metrics never imported are left out.
