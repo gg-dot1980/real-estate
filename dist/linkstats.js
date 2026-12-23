@@ -127,18 +127,18 @@ const LS = (() => {
     return { est, n: ks.length, error: avg(ks.map(k => Math.abs(est.get(k) - s.yield.get(k)))) };
   }
   const growth = (s, n = 40) => { const k = Math.max(...s.keys()); return s.has(k - n) ? 100 * ((s.get(k) / s.get(k - n)) ** (4 / n) - 1) : null; };
-  // 兩邊每月花一樣多：花得少的一邊把差額拿去投資。回傳第一個月支出（萬元）與兩邊打平所需的房價年漲幅（%）。
-  // price 房價萬元、yield 毛投報率、ltv 成數、rate 房貸利率、term 年限、stay 住幾年、invest 投資報酬、hold 每年持有成本、trade 買賣成本（各半）、rentUp 房租年漲幅。
-  function buyOrRent(x) {
-    const loan = x.price * x.ltv / 100, m = x.rate / 1200, n = Math.round(x.term * 12), pay = m ? loan * m / (1 - (1 + m) ** -n) : loan / n, hold = x.price * x.hold / 1200, rent = x.price * x.yield / 1200, back = (1 + x.invest / 100) ** (1 / 12) - 1, T = Math.round(x.stay * 12);
-    let left = loan, renter = x.price - loan + x.price * x.trade / 200, buyer = 0;
-    for (let k = 0; k < T; k++) {
-      const due = k < n ? pay : 0; left = k < n ? Math.max(0, left * (1 + m) - pay) : 0;
-      const buy = due + hold, r = rent * (1 + x.rentUp / 100) ** Math.floor(k / 12);
-      renter = renter * (1 + back) + Math.max(0, buy - r); buyer = buyer * (1 + back) + Math.max(0, r - buy);
+  // 住 0 到 years 年，買和租的累計淨成本（萬元，當年的錢）。付出去的錢都加上原本可以賺的投資報酬，買的一邊再扣掉賣房、還清貸款後拿回的錢。
+  // x：price 房價萬元、yield 毛投報率、ltv 成數、rate 房貸利率、term 年限、invest 投資報酬、hold 每年持有成本、trade 買賣成本（各半）、rentUp 房租年漲幅、up 房價年漲幅。
+  function buyOrRent(x, years = 20) {
+    const loan = x.price * x.ltv / 100, m = x.rate / 1200, n = Math.round(x.term * 12), pay = m ? loan * m / (1 - (1 + m) ** -n) : loan / n, hold = x.price * x.hold / 1200, rent = x.price * x.yield / 1200, back = (1 + x.invest / 100) ** (1 / 12);
+    let left = loan, paid = x.price - loan + x.price * x.trade / 200, rented = 0; const path = [];
+    for (let k = 0; k <= years * 12; k++) {
+      path.push([paid - (x.price * (1 + x.up / 100) ** (k / 12) * (1 - x.trade / 200) - left), rented]);
+      paid = paid * back + (k < n ? pay : 0) + hold; left = k < n ? Math.max(0, left * (1 + m) - pay) : 0; rented = rented * back + rent * (1 + x.rentUp / 100) ** Math.floor(k / 12);
     }
-    const sale = (renter - buyer + left) / (1 - x.trade / 200) / x.price;
-    return { buy: pay + hold, rent, down: x.price - loan, need: sale > 0 ? 100 * (sale ** (12 / T) - 1) : null };
+    // better：買比較省的月份區段 [開始, 結束]
+    const better = []; path.forEach(([b, r], k) => { if (b >= r) return; const last = better.at(-1); if (last && last[1] === k - 1) last[1] = k; else better.push([k, k]); });
+    return { buy: pay + hold, rent, down: x.price - loan, path, better };
   }
 
   // ---------- 由各介面的資料組成數列 ----------

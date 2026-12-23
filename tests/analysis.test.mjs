@@ -75,15 +75,16 @@ test('difficulty: rank within the last forty quarters, ties count half, directio
   const s = wave(60, i => i); assert.deepEqual(LS.rank(s, 2010 * 4 + 59, 1), { pc: 100, n: 40 }); assert.equal(LS.rank(s, 2010 * 4 + 59, -1).pc, 0);
   assert.equal(LS.rank(wave(40, () => 5), 2010 * 4 + 39, 1).pc, 50); assert.equal(LS.rank(wave(11, i => i), 2010 * 4 + 10, 1), null);
 });
-test('buy or rent: matches the loan formula and breaks even at the reported growth', () => {
-  const x = { price: 2400, yield: 2.4, ltv: 70, rate: 2.4, term: 30, stay: 10, invest: 2, hold: .5, trade: 4, rentUp: 1 }, r = LS.buyOrRent(x), m = .002, pay = 1680 * m / (1 - 1.002 ** -360);
-  near(r.buy, pay + 1); near(r.rent, 4.8); near(r.down, 720);
-  // Independent check: grow the price at the answer and compare what both sides have left.
+test('buy or rent: yearly cost curves match an independent wealth comparison', () => {
+  const x = { price: 2400, yield: 2.4, ltv: 70, rate: 2.4, term: 30, invest: 2, hold: .5, trade: 4, rentUp: 1, up: 1 }, r = LS.buyOrRent(x), pay = 1680 * .002 / (1 - 1.002 ** -360);
+  near(r.buy, pay + 1); near(r.rent, 4.8); near(r.down, 720); assert.equal(r.path.length, 241); near(r.path[0][0], 2400 * .04); near(r.path[0][1], 0); // moving out at once costs both fees
+  // Independent check: both sides spend the same each month and invest what is left over; the gap in wealth is the gap in cost.
   let debt = 1680, owner = 0, tenant = 720 + 48; const g = 1.02 ** (1 / 12);
   for (let k = 0; k < 120; k++) { debt = debt * 1.002 - pay; const d = pay + 1 - 4.8 * 1.01 ** Math.floor(k / 12); tenant = tenant * g + Math.max(d, 0); owner = owner * g + Math.max(-d, 0); }
-  near(2400 * (1 + r.need / 100) ** 10 * .98 - debt + owner, tenant, 1e-6);
-  near(LS.buyOrRent({ ...x, rate: 0 }).buy, 1680 / 360 + 1); assert.ok(LS.buyOrRent({ ...x, stay: 40 }).need > -100); // no interest; living there after the loan is paid
-  assert.ok(LS.buyOrRent({ ...x, yield: 6 }).need < r.need);
+  near((2400 * 1.01 ** 10 * .98 - debt + owner) - tenant, r.path[120][1] - r.path[120][0], 1e-6);
+  const [from, to] = r.better.at(-1); assert.equal(to, 240); assert.ok(r.path[from][0] < r.path[from][1] && r.path[from - 1][0] >= r.path[from - 1][1]);
+  assert.deepEqual(LS.buyOrRent({ ...x, up: -3 }).better, []); near(LS.buyOrRent({ ...x, rate: 0 }).buy, 1680 / 360 + 1);
+  const paidOff = LS.buyOrRent({ ...x, term: 5 }, 10); near(paidOff.path[120][0] - paidOff.path[119][0] * g, 1 - 2400 * (1.01 ** 10 - 1.01 ** (119 / 12) * g) * .98, 1e-6); // after the loan only the holding cost is paid
 });
 test('estimated yield is fitted to the actual quarters; missing data gives no page', () => {
   const s = { rent: wave(60, () => 100), hpi: wave(60, i => i < 50 ? 50 : 100), yield: new Map([56, 57, 58, 59].map(i => [2010 * 4 + i, 2.4])) }, y = LS.yields(s);

@@ -58,7 +58,7 @@ const priceRoute = r => r.fulfill({ json: { complete: true, periods: months, are
 assert.equal(await p.$eval('#topic', e => e.hidden), true); // no prices imported: no switch
 for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 }]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
-  await p.route('**/api/v1/prices', priceRoute); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
+  await p.route('**/api/v1/prices', priceRoute); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent)); await p.waitForLoadState('networkidle'); // pages without data leave the menu, which changes its height
   // City and topic sit on one row and stay put when switching, whatever the headline length.
   const spot = () => p.$$eval('#city, #topic', l => l.map(e => Math.round(e.getBoundingClientRect().top)));
   const before = await spot(); assert.equal(before[0], before[1]);
@@ -431,11 +431,14 @@ for (const [name, viewport, rents] of [['analysis-wide', { width: 1280, height: 
   await p.click('#anlist summary'); await p.click('#anlist details button'); assert.match(await text(p, '#andet h3'), /看不出/); assert.equal(await p.$eval('#anlist details', e => e.open), true); await fits(p);
   if (!rents) { assert.equal(await p.$('#antab'), null); continue; }
   await p.click('#ancity [data-k="新北市"]'); await p.click('#antab [data-k="rent"]'); assert.match(await text(p, '#why'), /全國房租指數.*新北沒有自己的房租指數/); assert.equal(await p.$$eval('#anrent path', l => l.length), 2); await fits(p);
-  await p.click('#antab [data-k="cmp"]'); assert.equal(await p.$$eval('#angap circle', l => l.length), 7); assert.match(await text(p, '#anres'), rents === 'pooled' ? /第一個月要付多少[\s\S]*37,500 元/ : /第一個月要付多少[\s\S]*48,000 元/); await fits(p);
+  await p.click('#antab [data-k="cmp"]'); assert.equal(await p.$$eval('#angap circle', l => l.length), 7); assert.equal(await p.$eval('.block h2', e => e.textContent), '買和租，哪個比較省'); await fits(p); await shot(p, name + '-cmp');
   // District yields need the four-quarter rents; districts with few leases are left out.
   assert.deepEqual(await p.$$eval('.dr:not(.h)', l => l.map(e => e.textContent.slice(0, 3))), rents === 'pooled' ? ['板橋區', '林口區'] : []);
-  await p.fill('#an-ltv', '120'); assert.match(await text(p, '#anres'), /請檢查「貸款成數」/); await p.click('#anreset'); assert.match(await text(p, '#anres'), /買才不輸租/);
-  await p.fill('#an-price', '2400'); await p.fill('#an-yield', '4.8'); assert.match(await text(p, '#anres'), /96,000 元/);
+  // Understandable without typing: a verdict, two lines and three price scenarios; the inputs are folded away.
+  assert.equal(await p.$eval('#anadv', e => e.open), false); assert.equal(await p.$$eval('#anscene button', l => l.length), 3); assert.equal(await p.$$eval('#ancost path', l => l.length), 2);
+  await p.click('#anscene [data-k="zero"]'); assert.match(await text(p, '.verdict'), /^房價不漲時，/); assert.match(await text(p, '#anres'), rents === 'pooled' ? /租 37,500 元/ : /租 48,000 元/); assert.equal(await p.$$eval('#anres tbody tr', l => l.length), 3);
+  await p.click('#anadv summary'); await p.fill('#an-up', '-3'); assert.equal(await text(p, '.verdict'), '每年跌 3%（自訂）時，20 年內都是租比較省。'); assert.equal(await p.$('#ancost circle'), null); await p.fill('#an-price', '2400'); await p.fill('#an-yield', '4.8'); await p.fill('#an-up', '3'); assert.match(await text(p, '#anres'), /租 96,000 元/); assert.match(await text(p, '.verdict'), /^每年漲 3%（自訂）時，住滿.*買/); assert.equal(await p.$$eval('#ancost circle', l => l.length), 1); await fits(p);
+  await p.fill('#an-ltv', '120'); assert.match(await text(p, '#anres'), /請檢查「貸款成數」/); await p.click('#anreset'); assert.equal(await p.$$eval('#anscene button', l => l.length), 3);
   const [d9] = await Promise.all([p.waitForEvent('download'), p.click('#ancsv')]); assert.equal(d9.suggestedFilename(), 'housing-analysis-buy-or-rent-newtaipei.csv');
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /房租指數與物價/); await fits(p);
 }
