@@ -172,7 +172,7 @@ const LATEST = `b.status='verified' AND b.seq<=?1 AND o.revision=(SELECT MAX(o2.
    JOIN batches b2 ON b2.seq=m2.batch_seq AND b2.status='verified' AND b2.seq<=?1
    WHERE o2.metric=o.metric AND o2.area=o.area AND o2.period=o.period AND o2.segment=o.segment AND o2.unit=o.unit AND o2.source_id=o.source_id)`;
 
-async function headSeq(db) { return (await db.prepare("SELECT COALESCE(MAX(seq),0) s FROM batches WHERE status='verified'").first()).s; }
+export async function headSeq(db) { return (await db.prepare("SELECT COALESCE(MAX(seq),0) s FROM batches WHERE status='verified'").first()).s; }
 
 export async function listObservations(db, q) {
   const metric = q.get('metric');
@@ -226,15 +226,30 @@ export async function status(db, env, now = new Date()) {
     last_success_at: last?.t ?? null, metrics, retry_queue: retry };
 }
 
+// Page data. A D1 call costs a network round trip (about 0.25 s on the live site), so every function below sends all its
+// statements in one db.batch. A batch is one transaction: seq and all rows come from the same state of the database.
+const LAST = metric => `(SELECT MAX(period) FROM batches WHERE metric='${metric}' AND status='verified')`; // fixed metric names only
+// Verified rows of a metric. Ordered by revision, so the latest verified revision of each key wins.
+const rowsOf = (db, metric, { cols = 'o.area,o.period,o.segment,o.value', where = '', args = [], order = 'o.revision' } = {}) => db.prepare(`SELECT ${cols}
+  FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq WHERE o.metric=? AND b.status='verified' ${where} ORDER BY ${order}`).bind(metric, ...args);
+const SAMPLED = 'o.area,o.period,o.segment,o.value,m.sample';
+// Runs the named statements in one round trip; returns their rows by name, plus seq (latest verified batch).
+async function readAll(db, stmts) {
+  const names = Object.keys(stmts), [head, ...rest] = await db.batch([db.prepare("SELECT COALESCE(MAX(seq),0) s FROM batches WHERE status='verified'"), ...names.map(n => stmts[n])]);
+  return { ...Object.fromEntries(names.map((n, i) => [n, rest[i].results])), seq: head.results[0].s };
+}
+
 // Builds the page snapshot (same shape as dist/data.js) from the two latest verified periods.
 export async function snapshot(db, env = {}) {
-  const seq = await headSeq(db);
-  const cur = async (metric, extra = '') => (await db.prepare(`${CURRENT} WHERE o.metric=?2 ${extra} AND ${LATEST} ORDER BY o.period,o.area,o.segment`).bind(seq, metric).all()).results;
+  const cur = (metric, where = '') => rowsOf(db, metric, { cols: 'o.area,o.period,o.segment,o.value,o.fetched_at,b.source_url', where, order: 'o.period,o.area,o.segment,o.revision' });
+  const two = metric => `AND o.period IN (SELECT DISTINCT period FROM batches WHERE metric='${metric}' AND status='verified' ORDER BY period DESC LIMIT 2)`;
+  const got = await readAll(db, { ntpc: cur('building_transfers', two('building_transfers')), tpi: cur('housing_price_index', two('housing_price_index')),
+    ltv: cur('new_mortgage_ltv'), rate: cur('new_mortgage_rate'), tx: cur('taipei_transactions'), amt: cur('taipei_transaction_amount'), chg: cur('taipei_district_change'),
+    totals: db.prepare("SELECT period,expected_total t FROM batches WHERE metric='building_transfers' AND status='verified' ORDER BY seq") });
+  const { seq } = got, latest = rows => [...new Map(rows.map(r => [`${r.period}|${r.area}|${r.segment}`, r])).values()];
   const periods = rows => [...new Set(rows.map(r => r.period))].sort().slice(-2);
   const problems = [];
-  const ntpc = await cur('building_transfers', "AND o.period IN (SELECT DISTINCT period FROM batches WHERE metric=?2 AND status='verified' AND seq<=?1 ORDER BY period DESC LIMIT 2)"), np = periods(ntpc);
-  const tpi = await cur('housing_price_index', "AND o.period IN (SELECT DISTINCT period FROM batches WHERE metric=?2 AND status='verified' AND seq<=?1 ORDER BY period DESC LIMIT 2)"), tp = periods(tpi);
-  const ltv = await cur('new_mortgage_ltv'), rate = await cur('new_mortgage_rate');
+  const ntpc = latest(got.ntpc), np = periods(ntpc), tpi = latest(got.tpi), tp = periods(tpi), ltv = latest(got.ltv), rate = latest(got.rate);
   const lp = [...new Set(ltv.map(r => r.period))].sort().pop();
   if (np.length < 2) problems.push('building_transfers needs 2 verified periods');
   if (tp.length < 2) problems.push('housing_price_index needs 2 verified periods');
@@ -244,7 +259,7 @@ export async function snapshot(db, env = {}) {
   const districts = [...new Set(ntpc.filter(r => np.includes(r.period)).map(r => r.area))].map(a => [a, val(ntpc, np[0], a), val(ntpc, np[1], a)]);
   if (districts.some(d => d[1] == null || d[2] == null)) return { complete: false, problems: ['building_transfers districts differ between periods'], batch_seq: seq };
   const taipei = ['全市', '大樓', '公寓', '小宅'].map(s => [s, val(tpi, tp[0], '台北市', s), val(tpi, tp[1], '台北市', s)]);
-  const tx = await cur('taipei_transactions', "AND o.area='台北市'"), amt = await cur('taipei_transaction_amount'), chg = await cur('taipei_district_change');
+  const tx = latest(got.tx), amt = latest(got.amt), chg = latest(got.chg);
   const kpi = { transactions: [val(tx, tp[0], '台北市'), val(tx, tp[1], '台北市')], amount: [val(amt, tp[0], '台北市'), val(amt, tp[1], '台北市')],
     up: val(chg, tp[1], '台北市', 'up'), down: val(chg, tp[1], '台北市', 'down') };
   const loans = ['台北市', '新北市'].map(c => [c, val(ltv, lp, c), val(rate, lp, c)]);
@@ -253,14 +268,13 @@ export async function snapshot(db, env = {}) {
   const src = (id, rows, p) => [SOURCES[id].org, label(p), SOURCES[id].title, urlOf(rows, p)];
   const fetched = [...ntpc, ...tpi, ...ltv].map(r => r.fetched_at).sort().pop();
   // Taipei 12-district counts and amounts, latest period that has all 12 districts for both (absent before 2026-08).
-  const dtx = await cur('taipei_transactions', "AND o.area<>'台北市'"), damt = await cur('taipei_transaction_amount', "AND o.area<>'台北市'");
+  const dtx = tx.filter(r => r.area !== '台北市'), damt = amt.filter(r => r.area !== '台北市');
   const full = [...new Set(dtx.map(r => r.period))].filter(p => dtx.filter(r => r.period === p).length === 12 && damt.filter(r => r.period === p).length === 12).sort();
   const dp = full[full.length - 1];
   const taipeiDistricts = dp ? { periods: full, period: dp, rows: TAIPEI_DISTRICTS.map(a => [a, val(dtx, dp, a), val(damt, dp, a)]) } : null;
   return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, date: fetched.slice(0, 10), origin: 'd1', taipeiDistricts,
     periods: { ntpc: np, taipei: tp, loans: lp }, sources: [src('ntpc-land', ntpc, np[1]), src('taipei-land', tpi, tp[1]), src('jcic-cbc', ltv, lp)],
-    districts, taipei, taipeiKpi: kpi, loans, totals: { ntpc: await Promise.all(np.map(async p => (await db.prepare(
-      "SELECT expected_total t FROM batches WHERE metric='building_transfers' AND period=? AND status='verified' AND seq<=? ORDER BY seq DESC LIMIT 1").bind(p, seq).first()).t)) } };
+    districts, taipei, taipeiKpi: kpi, loans, totals: { ntpc: np.map(p => got.totals.findLast(r => r.period === p).t) } };
 }
 
 // Time series for the overview page: every period since the first is listed, and a period
@@ -273,18 +287,11 @@ function periodRange(first, last) {
   const n = p => +p.slice(0, 4) * 12 + +p.slice(5) - 1;
   return Array.from({ length: n(last) - n(first) + 1 }, (_, i) => { const t = n(first) + i; return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0'); });
 }
-function windowStart(last) {
-  const t = +last.slice(0, 4) * 12 + +last.slice(5) - WINDOW;
-  return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0');
-}
 export async function series(db, env = {}) {
-  const seq = await headSeq(db), out = {};
+  const got = await readAll(db, { last: db.prepare("SELECT metric,MAX(period) p FROM batches WHERE status='verified' GROUP BY metric"),
+    ...Object.fromEntries(SERIES.map(m => [m, rowsOf(db, m, { cols: 'o.area,o.period,o.segment,o.unit,o.value' })])) }), { seq } = got, out = {};
   for (const metric of SERIES) {
-    const last = (await db.prepare("SELECT MAX(period) p FROM batches WHERE metric=? AND status='verified' AND seq<=?").bind(metric, seq).first()).p;
-    if (!last) continue;
-    // Ordered by revision, so the latest verified revision of each key wins.
-    const rows = (await db.prepare(`SELECT o.area,o.period,o.segment,o.unit,o.value FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-      WHERE o.metric=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, seq).all()).results;
+    const rows = got[metric], last = got.last.find(r => r.metric === metric)?.p;
     if (!rows.length) continue;
     const periods = periodRange(rows.reduce((a, r) => r.period < a ? r.period : a, last), last), at = new Map(periods.map((p, i) => [p, i])), values = {};
     for (const r of rows) (values[r.segment === 'all' ? r.area : r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
@@ -300,15 +307,15 @@ export async function series(db, env = {}) {
 const HOME = { home_sales: ['n'], home_unit_price: ['u', 'un'], home_unit_price_mean: ['m'], home_total_price: ['t', 'tn'] };
 export async function prices(db, env = {}, q = null) {
   const range = q?.get('range') || 'recent'; need(['recent', 'all'].includes(range), 'bad_range');
-  const seq = await headSeq(db);
-  const last = (await db.prepare("SELECT MAX(period) p FROM batches WHERE metric='home_sales' AND status='verified' AND seq<=?").bind(seq).first()).p;
+  const where = range === 'all' ? '' : `AND o.period>=strftime('%Y-%m',${LAST('home_sales')}||'-01','-${WINDOW - 1} months')`;
+  const read = await readAll(db, { last: db.prepare(`SELECT ${LAST('home_sales')} p`),
+    // One district is enough: every batch has all districts.
+    first: db.prepare(`SELECT o.segment s,MIN(o.period) p FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
+      WHERE o.metric='home_sales' AND o.area='板橋區' AND b.status='verified' GROUP BY o.segment`),
+    ...Object.fromEntries(Object.keys(HOME).map(m => [m, rowsOf(db, m, { cols: SAMPLED, where })])) });
+  const { seq } = read, last = read.last[0].p;
   if (!last) return { complete: false, batch_seq: seq };
-  // One district is enough: every batch has all districts.
-  const first = Object.fromEntries((await db.prepare(`SELECT o.segment s,MIN(o.period) p FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-    WHERE o.metric='home_sales' AND o.area='板橋區' AND b.status='verified' AND b.seq<=? GROUP BY o.segment`).bind(seq).all()).results.map(r => [r.s, r.p]));
-  const got = [], start = range === 'all' ? '0000-00' : windowStart(last);
-  for (const metric of Object.keys(HOME)) got.push([metric, (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,m.sample FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-    WHERE o.metric=? AND o.period>=? AND o.period<=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, start, last, seq).all()).results]);
+  const first = Object.fromEntries(read.first.map(r => [r.s, r.p])), got = Object.keys(HOME).map(m => [m, read[m]]);
   const periods = periodRange(got[0][1].reduce((a, r) => r.period < a ? r.period : a, last), last), at = new Map(periods.map((p, i) => [p, i])), areas = {};
   const cell = (a, s) => (areas[a] ||= {})[s] ||= Object.fromEntries(Object.values(HOME).flat().map(k => [k, periods.map(() => null)]));
   for (const [metric, rows] of got) for (const r of rows) {
@@ -322,68 +329,68 @@ export async function prices(db, env = {}, q = null) {
 }
 
 // Whole history of the listed metrics, by area and segment; a period without a value is null. Metrics never imported are left out.
-async function history(db, metrics, seq) {
-  const out = {};
+// The newest batch that brought new values gives the source link and the date. more: other statements to send along; their rows are in rest.
+async function history(db, metrics, more = {}) {
+  const got = await readAll(db, { ...Object.fromEntries(metrics.flatMap(m => [['rows:' + m, rowsOf(db, m)],
+    ['newest:' + m, db.prepare("SELECT source_url,published_at FROM batches WHERE metric=? AND status='verified' AND new_revisions>0 ORDER BY period DESC,seq DESC LIMIT 1").bind(m)]])), ...more }), out = {};
   const parts = (k, per) => (a, b) => { const n = p => +p.slice(0, 4) * per + +p.slice(5) - 1; return Array.from({ length: n(b) - n(a) + 1 }, (_, i) => `${Math.floor((n(a) + i) / per)}${k}${(n(a) + i) % per + 1}`); };
   const ranges = { Q: parts('Q', 4), H: parts('H', 2) };
   for (const metric of metrics) {
-    // Ordered by revision, so the latest verified revision of each key wins.
-    const rows = (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,b.source_url,b.published_at FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-      WHERE o.metric=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, seq).all()).results;
+    const rows = got['rows:' + metric], [newest] = got['newest:' + metric];
     if (!rows.length) continue;
     const all = rows.map(r => r.period).sort(), first = all[0], last = all[all.length - 1], periods = (ranges[last[4]] || periodRange)(first, last);
     const at = new Map(periods.map((p, i) => [p, i])), values = {};
     for (const r of rows) ((values[r.area] ||= {})[r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
-    const newest = rows.filter(r => r.period === last).pop();
     out[metric] = { unit: METRICS[metric].unit, periods, values, source_url: newest.source_url, published_at: newest.published_at };
   }
-  return out;
+  return { seq: got.seq, out, rest: Object.fromEntries(Object.keys(more).map(k => [k, got[k]])) };
 }
 
 // Housing supply, both cities, whole history: monthly permits (建照 build, 使照 use; ㎡ and cases) quarterly unsold new homes and half-yearly low-use homes,
 // and the presale projects filed each quarter, by district (newcases: the page adds up the districts). Missing periods stay null.
 export async function supply(db, env = {}) {
-  const seq = await headSeq(db), out = await history(db, ['home_permit_floor', 'home_permit_cases', 'unsold_new_homes', 'low_use_homes'], seq);
-  const newcases = await history(db, ['taipei_presale_cases', 'taipei_presale_homes', 'ntpc_presale_cases', 'ntpc_presale_homes', 'ntpc_presale_list_cases', 'ntpc_presale_list_homes'], seq);
+  const SUPPLY = ['home_permit_floor', 'home_permit_cases', 'unsold_new_homes', 'low_use_homes'], { seq, out: all } = await history(db, [...SUPPLY, 'taipei_presale_cases', 'taipei_presale_homes', 'ntpc_presale_cases', 'ntpc_presale_homes', 'ntpc_presale_list_cases', 'ntpc_presale_list_homes']);
+  const pick = supply => Object.fromEntries(Object.entries(all).filter(([m]) => SUPPLY.includes(m) === supply)), out = pick(true), newcases = pick(false);
   return { complete: !!(out.home_permit_floor || out.unsold_new_homes || out.low_use_homes), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out, newcases };
 }
 
 // Mortgages and affordability: new-loan ratio and rate per city (聯徵中心), the national house-loan rate, new lending and loan balances (央行), burden and price-to-income (內政部).
 export async function mortgage(db, env = {}) {
-  const seq = await headSeq(db), out = await history(db, ['new_mortgage_ltv', 'new_mortgage_rate', 'house_loan_rate', 'housing_loan_burden', 'housing_price_income', 'house_loan_amount', 'house_loan_balance', 'construction_loan_balance'], seq);
+  const { seq, out } = await history(db, ['new_mortgage_ltv', 'new_mortgage_rate', 'house_loan_rate', 'housing_loan_burden', 'housing_price_income', 'house_loan_amount', 'house_loan_balance', 'construction_loan_balance']);
   return { complete: !!(out.house_loan_rate || out.housing_loan_burden), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
 }
 
 // Who takes out new home loans: borrower age, yearly income and the age of the home, loans per group and quarter, for both cities and Taiwan.
 export async function buyers(db, env = {}) {
-  const seq = await headSeq(db), out = await history(db, Object.keys(BUYER_GROUPS), seq);
+  const { seq, out } = await history(db, Object.keys(BUYER_GROUPS));
   return { complete: Object.keys(BUYER_GROUPS).every(m => out[m]), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
 }
 
 // 公告土地現值 and 公告地價, by year: official changes for both cities and the districts, and the average 公告土地現值 per ㎡. 公告地價 is null in the years it was not announced.
 export async function land(db, env = {}) {
-  const seq = await headSeq(db), out = await history(db, ['city_land_change', 'taipei_land_change', 'ntpc_land_change', 'taipei_land_avg', 'ntpc_land_avg'], seq);
+  const { seq, out } = await history(db, ['city_land_change', 'taipei_land_change', 'ntpc_land_change', 'taipei_land_avg', 'ntpc_land_avg']);
   return { complete: !!out.city_land_change, batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
 }
 
 // Official home price indices, whole history. Each city keeps its own base year (base); the page converts, the site does not.
 export async function priceIndex(db, env = {}) {
-  const seq = await headSeq(db), d = await history(db, ['housing_price_index', 'taipei_district_price_index', 'ntpc_price_index', 'ntpc_price_index_quarter'], seq), series = {};
+  const COSTS = ['taipei_construction_cost', 'ntpc_construction_cost', 'national_construction_cost'];
+  const { seq, out: d } = await history(db, ['housing_price_index', 'taipei_district_price_index', 'ntpc_price_index', 'ntpc_price_index_quarter', ...COSTS]), series = {};
   const put = (k, m, base, pick) => { if (d[m]) series[k] = { base, periods: d[m].periods, values: pick(d[m].values), source_url: d[m].source_url, published_at: d[m].published_at }; };
   put('taipei', 'housing_price_index', 2018, v => v['台北市']);
   put('taipei_districts', 'taipei_district_price_index', 2018, v => Object.fromEntries(Object.entries(v).map(([a, s]) => [a, s.all])));
   put('ntpc', 'ntpc_price_index', 2025, v => v['新北市']);
   put('ntpc_quarter', 'ntpc_price_index_quarter', 2025, v => v['新北市']);
   // Construction cost indices (營造工程物價指數), all with 2021=100.
-  const c = await history(db, ['taipei_construction_cost', 'ntpc_construction_cost', 'national_construction_cost'], seq), costs = {};
-  for (const [k, area] of [['taipei', '台北市'], ['ntpc', '新北市'], ['national', '全國']]) { const m = c[k + '_construction_cost']; if (m) costs[k] = { base: 2021, periods: m.periods, values: m.values[area], source_url: m.source_url }; }
+  const costs = {};
+  for (const [k, area] of [['taipei', '台北市'], ['ntpc', '新北市'], ['national', '全國']]) { const m = d[k + '_construction_cost']; if (m) costs[k] = { base: 2021, periods: m.periods, values: m.values[area], source_url: m.source_url }; }
   return { complete: !!(series.taipei && series.ntpc), batch_seq: seq, version: env.RE_APP_VERSION || null, series, costs };
 }
 
 // Building ownership transfers by cause (sale, auction, inherit, gift, spouse). cities: every month for both cities. districts: calendar years
 // (新北 adds up twelve months, and a year with a missing month stays null) plus, for 新北, the latest twelve months.
 export async function transfers(db, env = {}) {
-  const seq = await headSeq(db), { city_transfer_causes: c, ntpc_transfer_causes: n, taipei_transfer_causes: t } = await history(db, ['city_transfer_causes', 'ntpc_transfer_causes', 'taipei_transfer_causes'], seq);
+  const { seq, out: { city_transfer_causes: c, ntpc_transfer_causes: n, taipei_transfer_causes: t } } = await history(db, ['city_transfer_causes', 'ntpc_transfer_causes', 'taipei_transfer_causes']);
   const districts = {}, src = d => ({ source_url: d.source_url }), add = v => v.length === 12 && !v.includes(null) ? v.reduce((a, b) => a + b, 0) : null;
   const each = (d, fn) => Object.fromEntries(Object.entries(d.values).map(([a, v]) => [a, Object.fromEntries(CAUSES.map(s => [s, fn(v[s] || d.periods.map(() => null))]))]));
   if (t) districts['台北市'] = { years: t.periods, values: each(t, v => v), ...src(t) };
@@ -398,7 +405,9 @@ export async function transfers(db, env = {}) {
 // calendar-year net moves, and the last twelve months. sales: the same two counts exist for all 41 districts: transfers by sale (calendar years, 新北 needs
 // all twelve months) and existing-home deals (last twelve months and the twelve before), each divided by the average households of its own months.
 export async function people(db, env = {}) {
-  const seq = await headSeq(db), { households: H, population: P, population_moves: V } = await history(db, ['households', 'population', 'population_moves'], seq);
+  const { seq, out: { households: H, population: P, population_moves: V }, rest } = await history(db, ['households', 'population', 'population_moves'], {
+    building_transfers: rowsOf(db, 'building_transfers'), taipei_building_transfers: rowsOf(db, 'taipei_building_transfers'),
+    home_sales: rowsOf(db, 'home_sales', { where: `AND o.segment='existing' AND o.period>=strftime('%Y-%m',${LAST('home_sales')}||'-01','-23 months')` }), end: db.prepare(`SELECT ${LAST('home_sales')} p`) });
   const base = { complete: !!(H && P), batch_seq: seq, version: env.RE_APP_VERSION || null }; if (!base.complete) return base;
   const CITY = { 台北市: TAIPEI_DISTRICTS, 新北市: NTPC_DISTRICTS }, all = Object.values(CITY).flat(), sum = v => v.length && v.every(x => x != null) ? v.reduce((a, b) => a + b, 0) : null;
   const at = new Map(H.periods.map((p, i) => [p, i])), pick = (d, a, s, p) => d.values[a]?.[s]?.[d.periods.indexOf(p)] ?? null, first = v => +v.toFixed(2);
@@ -412,20 +421,18 @@ export async function people(db, env = {}) {
   const districts = Object.fromEntries(all.map(a => [a, { households: points.map(p => pick(H, a, 'all', p)), ...Object.fromEntries(AGES.map(s => [s, points.map(p => pick(P, a, s, p))])),
     net: years.map(y => { const i = over(a, 'in', monthsOf(y)), o = over(a, 'out', monthsOf(y)); return i == null || o == null ? null : i - o; }), ...(recent ? { recent: { in: over(a, 'in', recent), out: over(a, 'out', recent) } } : {}) }]));
   // Sales per 1,000 households: [count, average households, rate].
-  const rows = async (metric, extra, ...args) => (await db.prepare(`SELECT o.area,o.period,o.value FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-    WHERE o.metric=? AND b.status='verified' AND b.seq<=? ${extra} ORDER BY o.revision`).bind(metric, seq, ...args).all()).results;
   const rateOf = (n, list, ps) => { const h = sum(ps.flatMap(p => list.map(a => H.values[a]?.all[at.get(p)] ?? null))); return n == null || !h ? null : [n, Math.round(h / ps.length), first(n / (h / ps.length) * 1000)]; };
   const table = (count, ps) => Object.fromEntries([...all.map(a => [a, [a]]), ...Object.entries(CITY)].map(([name, list]) => [name, rateOf(sum(list.map(a => count(a))), list, ps)]));
   const got = new Map(), put = (k, r) => got.set(`${k}|${r.area}|${r.period}`, r.value), read = (k, a, p) => got.get(`${k}|${a}|${p}`) ?? null, sales = {};
-  for (const r of await rows('building_transfers', 'AND o.period>=?', periods[0])) put('t', r);
-  for (const r of await rows('taipei_building_transfers', 'AND o.period>=?', periods[0].slice(0, 4))) put('t', r);
+  for (const r of rest.building_transfers) put('t', r);
+  for (const r of rest.taipei_building_transfers) put('t', r);
   const full = [...new Set(periods.map(p => p.slice(0, 4)))].filter(y => monthsOf(y).every(p => at.has(p)));
   const transfers = full.map(y => [y, table(a => TAIPEI_DISTRICTS.includes(a) ? read('t', a, y) : sum(monthsOf(y).map(p => read('t', a, p))), monthsOf(y))]).filter(([, t]) => Object.values(t).some(Boolean));
   if (transfers.length) sales.transfers = Object.fromEntries(transfers);
-  const end = (await db.prepare("SELECT MAX(period) p FROM batches WHERE metric='home_sales' AND status='verified' AND seq<=?").bind(seq).first()).p;
+  const end = rest.end[0].p;
   if (end && at.has(end) && at.get(end) >= 11) {
     const to = at.get(end), win = [periods.slice(to - 11, to + 1), ...(to >= 23 ? [periods.slice(to - 23, to - 11)] : [])];
-    for (const r of await rows('home_sales', "AND o.segment='existing' AND o.period>=?", win.at(-1)[0])) put('d', r);
+    for (const r of rest.home_sales) put('d', r);
     const [now, before] = win.map(ps => table(a => sum(ps.map(p => read('d', a, p))), ps));
     if (Object.values(now).some(Boolean)) sales.deals = { from: win[0][0], to: end, now, before: before || null };
   }
@@ -436,9 +443,8 @@ export async function people(db, env = {}) {
 // owners: people holding homes taxed as not owner-occupied, by number of such homes, each city on its own.
 // price: existing-home unit price per calendar year, the monthly medians weighted by their deals; only years with all twelve months.
 export async function income(db, env = {}) {
-  const seq = await headSeq(db), { household_income: S, district_income: T, unemployment_rate: J, extra_home_owners: O } = await history(db, ['household_income', 'district_income', 'unemployment_rate', 'extra_home_owners'], seq);
-  const rows = (await db.prepare(`SELECT o.area,o.period,o.value,m.sample FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-    WHERE o.metric='home_unit_price' AND o.segment='existing' AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(seq).all()).results;
+  const { seq, out: { household_income: S, district_income: T, unemployment_rate: J, extra_home_owners: O }, rest: { rows } } = await history(db, ['household_income', 'district_income', 'unemployment_rate', 'extra_home_owners'],
+    { rows: rowsOf(db, 'home_unit_price', { cols: 'o.area,o.period,o.value,m.sample', where: "AND o.segment='existing'" }) });
   const cells = new Map(rows.map(r => [r.area + '|' + r.period, r])), months = new Set(rows.map(r => r.period)), price = { years: [], values: {}, deals: {} };
   price.years = [...new Set([...months].map(p => p.slice(0, 4)))].sort().filter(y => [...months].filter(p => p.startsWith(y)).length === 12);
   for (const a of new Set(rows.map(r => r.area))) { price.values[a] = []; price.deals[a] = []; }
@@ -452,7 +458,7 @@ export async function income(db, env = {}) {
 
 // Registered buildings by age band, per district, one snapshot a month. Taipei has no undated band: its source files those under 50 years and over.
 export async function ages(db, env = {}) {
-  const seq = await headSeq(db), { ntpc_building_age: n, taipei_building_age: t } = await history(db, ['ntpc_building_age', 'taipei_building_age'], seq);
+  const { seq, out: { ntpc_building_age: n, taipei_building_age: t } } = await history(db, ['ntpc_building_age', 'taipei_building_age']);
   return { complete: !!(n || t), batch_seq: seq, version: env.RE_APP_VERSION || null, cities: { ...(n ? { '新北市': n } : {}), ...(t ? { '台北市': t } : {}) } };
 }
 
@@ -461,17 +467,17 @@ export async function ages(db, env = {}) {
 const RENEWAL = { taipei_renewal_cases: ['台北市', 'renewal'], ntpc_renewal_cases: ['新北市', 'renewal'], taipei_unsafe_cases: ['台北市', 'unsafe'], ntpc_unsafe_cases: ['新北市', 'unsafe'] };
 const SOCIAL = { taipei_social_homes: 'taipei', ntpc_social_homes: 'ntpc', central_social_homes: 'central' };
 export async function renewal(db, env = {}) {
-  const seq = await headSeq(db), got = await history(db, Object.keys(RENEWAL), seq), plans = {}, social = {};
+  const { seq, out: got, rest } = await history(db, Object.keys(RENEWAL), { ...Object.fromEntries(Object.keys(RENEWAL).map(m => ['through:' + m,
+    db.prepare("SELECT source_version v FROM batches WHERE metric=? AND status='verified' AND source_version IS NOT NULL ORDER BY period DESC,seq DESC LIMIT 1").bind(m)])),
+    ...Object.fromEntries(Object.keys(SOCIAL).map(m => [m, rowsOf(db, m, { cols: SAMPLED + ',b.source_url', where: 'AND o.period=' + LAST(m) })])) }), plans = {}, social = {};
   for (const [metric, d] of Object.entries(got)) {
-    const [city, kind] = RENEWAL[metric], v = (await db.prepare("SELECT source_version v FROM batches WHERE metric=? AND status='verified' AND seq<=? AND source_version IS NOT NULL ORDER BY period DESC,seq DESC LIMIT 1").bind(metric, seq).first())?.v;
+    const [city, kind] = RENEWAL[metric], v = rest['through:' + metric][0]?.v;
     (plans[kind] ||= {})[city] = { years: d.periods, values: d.values, source_url: d.source_url, through: v?.match(/^through-(\d{4}-\d{2}-\d{2})$/)?.[1] ?? null };
   }
   for (const [metric, key] of Object.entries(SOCIAL)) {
-    const last = (await db.prepare("SELECT MAX(period) p FROM batches WHERE metric=? AND status='verified' AND seq<=?").bind(metric, seq).first()).p; if (!last) continue;
-    const rows = (await db.prepare(`SELECT o.area,o.segment,o.value,m.sample,b.source_url FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-      WHERE o.metric=? AND o.period=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, last, seq).all()).results, areas = {};
+    const rows = rest[metric], areas = {}; if (!rows.length) continue;
     for (const r of rows) (areas[r.area] ||= {})[r.segment] = [r.value, r.sample];
-    social[key] = { period: last, areas, source_url: rows[0].source_url };
+    social[key] = { period: rows[0].period, areas, source_url: rows[0].source_url };
   }
   return { complete: !!(Object.keys(plans).length || Object.keys(social).length), batch_seq: seq, version: env.RE_APP_VERSION || null, plans, social };
 }
@@ -480,17 +486,16 @@ export async function renewal(db, env = {}) {
 // y/yn gross yield and the smaller of its two samples, p the existing-home price used for it; market/social/sublet contract counts.
 const RENT = { home_rent_unit: ['r', 'rn'], home_rent_total: ['t', 'tn'], home_rent_yield: ['y', 'yn'], home_rent_yield_price: ['p'] };
 export async function rents(db, env = {}) {
-  const seq = await headSeq(db);
-  const last = (await db.prepare("SELECT MAX(period) p FROM batches WHERE metric='home_rentals' AND status='verified' AND seq<=?").bind(seq).first()).p;
+  // The last five years and the current quarter.
+  const last5 = `AND o.period>=(SELECT (substr(MAX(period),1,4)-5)||substr(MAX(period),5) FROM batches WHERE metric='home_rentals' AND status='verified')`;
+  const got = await readAll(db, { last: db.prepare(`SELECT ${LAST('home_rentals')} p`), ...Object.fromEntries(['home_rentals', ...Object.keys(RENT)].map(m => [m, rowsOf(db, m, { cols: SAMPLED, where: last5 })])) });
+  const { seq, home_rentals: counts } = got, last = got.last[0].p, q = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1;
   if (!last) return { complete: false, batch_seq: seq };
-  const read = async metric => (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,m.sample FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-    WHERE o.metric=? AND o.period>=? AND o.period<=? AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, +last.slice(0, 4) - 5 + last.slice(4), last, seq).all()).results;
-  const counts = await read('home_rentals'), q = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1;
   const first = Math.min(...counts.map(r => q(r.period))), periods = Array.from({ length: q(last) - first + 1 }, (_, i) => Math.floor((first + i) / 4) + 'Q' + ((first + i) % 4 + 1)), areas = {};
   const cell = a => areas[a] ||= Object.fromEntries([...Object.values(RENT).flat(), ...RENT_SEGMENTS].map(k => [k, periods.map(() => null)]));
   for (const r of counts) cell(r.area)[r.segment][q(r.period) - first] = r.value;
-  for (const [metric, [v, n]] of Object.entries(RENT)) for (const r of await read(metric)) {
-    const i = q(r.period) - first; if (i < 0) continue;
+  for (const [metric, [v, n]] of Object.entries(RENT)) for (const r of got[metric]) {
+    const i = q(r.period) - first; if (i < 0 || i >= periods.length) continue;
     cell(r.area)[v][i] = r.value; if (n) cell(r.area)[n][i] = r.sample;
   }
   for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]]) for (const s of RENT_SEGMENTS)
@@ -503,20 +508,21 @@ export async function rents(db, env = {}) {
 const TYPE_PRICES = ['home_type_price', 'home_size_price', 'home_age_price'];
 export async function types(db, env = {}, q = null) {
   const area = q?.get('area') || null; need(!area || METRICS.home_type_price.areas.includes(area), 'bad_area');
-  const seq = await headSeq(db), n = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1, name = i => Math.floor(i / 4) + 'Q' + (i % 4 + 1);
-  const span = await db.prepare("SELECT MIN(period) a,MAX(period) b FROM batches WHERE metric='home_type_sales' AND status='verified' AND seq<=?").bind(seq).first();
+  const n = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1, name = i => Math.floor(i / 4) + 'Q' + (i % 4 + 1);
+  const when = `AND o.period IN (SELECT (substr(MAX(period),1,4)-y.n)||substr(MAX(period),5) FROM batches,(SELECT 0 n UNION ALL SELECT 1 UNION ALL SELECT 5) y WHERE metric='home_type_sales' AND status='verified' GROUP BY y.n)`;
+  const got = await readAll(db, { span: db.prepare("SELECT MIN(period) a,MAX(period) b FROM batches WHERE metric='home_type_sales' AND status='verified'"),
+    ...Object.fromEntries(TYPE_PRICES.flatMap(m => (area ? [area] : CITIES).map(a => ['series:' + m + a, rowsOf(db, m, { cols: SAMPLED, where: 'AND o.area=?', args: [a] })]))),
+    ...(area ? {} : Object.fromEntries([...TYPE_PRICES, 'home_type_sales'].map(m => [m, rowsOf(db, m, { cols: SAMPLED, where: when })]))) });
+  const { seq, span: [span] } = got;
   if (!span?.b) return { complete: false, batch_seq: seq };
   const first = n(span.a), periods = Array.from({ length: n(span.b) - first + 1 }, (_, i) => name(first + i)), at = [0, 4, 20].map(k => name(n(span.b) - k));
-  // Ordered by revision, so the latest verified revision of each key wins.
-  const read = async (metric, where, args) => (await db.prepare(`SELECT o.area,o.period,o.segment,o.value,m.sample FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
-    WHERE o.metric=? AND ${where} AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(metric, ...args, seq).all()).results;
   const put = (out, list, r) => { const c = (out[r.area] ||= {})[r.segment] ||= { v: list.map(() => null), n: list.map(() => 0) }, i = list.indexOf(r.period); if (i >= 0) { c.v[i] = r.value; c.n[i] = r.sample; } };
   const series = {}, base = { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods };
-  for (const metric of TYPE_PRICES) for (const a of area ? [area] : CITIES) for (const r of await read(metric, 'o.area=?', [a])) put(series, periods, r);
+  for (const metric of TYPE_PRICES) for (const a of area ? [area] : CITIES) for (const r of got['series:' + metric + a]) put(series, periods, r);
   if (area) return { ...base, area, series };
   const areas = {}, sales = {};
-  for (const metric of TYPE_PRICES) for (const r of await read(metric, 'o.period IN (?,?,?)', at)) put(areas, at, r);
-  for (const r of await read('home_type_sales', 'o.period IN (?,?,?)', at)) ((sales[r.area] ||= {})[r.segment] ||= at.map(() => null))[at.indexOf(r.period)] = r.value;
+  for (const metric of TYPE_PRICES) for (const r of got[metric]) put(areas, at, r);
+  for (const r of got.home_type_sales) ((sales[r.area] ||= {})[r.segment] ||= at.map(() => null))[at.indexOf(r.period)] = r.value;
   for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]])
     sales[city] = Object.fromEntries(HOME_TYPES.map(t => [t, at.map((_, i) => { const v = list.map(a => sales[a]?.[t]?.[i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); })]));
   return { ...base, at, areas, sales, series };

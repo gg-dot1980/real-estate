@@ -1,4 +1,4 @@
-# 雙北房市觀測站 v0.11
+# 雙北房市觀測站 v0.13
 
 ## CG 與 DEV 協作
 
@@ -25,6 +25,13 @@ CG 更新及驗收正式網站，同一排程每天 08:00、20:00 發布及驗�
 - data/batches/：由 tools/snapshot-to-batches.mjs 從 dist/data.js 產生的歷史快照批次（原期別）。
 - tools/dev-client.mjs：DEV 簽章客戶端，私鑰只從本機檔案讀取（OpenSSH 未加密或 PKCS8 PEM）。例：RE_BASE=https://站台 RE_DEV_KEY_FILE=金鑰路徑 node tools/dev-client.mjs import data/batches/*.json。
 - 測試：npm test（快照核對與後端測試，Node ≥ 22.5，無相依套件）。npm run dev 以 SQLite 測試庫在本機啟動並匯入快照批次。tests/ui.check.mjs 為 Playwright 瀏覽器測試。
+
+## 載入速度（v0.13，RE-030）
+
+- 每次呼叫 D1 都要一趟網路往返（正式站約 0.15 到 0.25 秒）。src/store.js 的頁面資料函式一律用 readAll 或 history 把所有查詢放進同一個 db.batch，新增介面請沿用，不要在迴圈裡逐一 await。測試會檢查每個頁面介面只呼叫一次。
+- 頁面資料介面回 ETag（版本＋最新已驗證批次序）與 cache-control: private, no-cache。瀏覽器每次仍會詢問，沒有新批次就回 304，匯入新批次或換版後立即更新。status 與 observations 維持 no-store。同一個 Worker 執行個體會留著最近一個批次序的回應文字。
+- 帶 ?v=版本 的靜態檔由瀏覽器保留一天，只有版本相符的 Worker 才送這個標頭，避免換版途中把舊檔留住。靜態檔若不經過 src/worker.js，就沒有這個標頭，其他行為不變。
+- 前端（dist/app.js 的「載入」段）：先讀快照與數列就畫總覽，再讀目前這一頁需要的介面（NEED），最後在背景一次兩個讀完其他頁。讀取中的頁先列在分頁上，確定沒有資料才拿掉；讀不到時可以再試一次。新增頁面或介面時要補 FEEDS、NEED、HAS。
 
 ## 來源增量擷取與排程（RE-003）
 

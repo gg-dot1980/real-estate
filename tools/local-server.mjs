@@ -30,6 +30,7 @@ const env = { HOUSING_DB: db, ASSETS, RE_APP_VERSION: 'local', RE_DEV_PUBLIC_KEY
 http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);
   const body = chunks.length ? Buffer.concat(chunks) : undefined;
+  delete req.headers['if-none-match']; // the code can change while the version stays 'local'
   const r = await worker.fetch(new Request('http://localhost:' + port + req.url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body }), env);
   res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
 }).listen(port, () => console.log('http://localhost:' + port));

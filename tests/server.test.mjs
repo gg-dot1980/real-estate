@@ -269,3 +269,32 @@ test('series lists every month since the first, keeps gaps null and uses the lat
   assert.equal((await call('POST', '/api/v1/series', { key: null, body: {} })).status, 405);
   assert.equal((await setup().call('GET', '/api/v1/series', { key: null })).body.complete, false);
 });
+
+test('page data: one database round trip, 304 until a new batch is verified, no storing of status', async () => {
+  const { call, env, db } = await seeded();
+  const read = async (path, headers = {}, e = env) => { const r = await worker.fetch(new Request(BASE + path, { headers }), e); return { status: r.status, tag: r.headers.get('etag'), cache: r.headers.get('cache-control'), body: await r.text() }; };
+  let calls = 0;
+  const counted = s => ({ bind: (...a) => counted(s.bind(...a)), first: () => { calls++; return s.first(); }, all: () => { calls++; return s.all(); }, raw: s });
+  const slow = () => ({ ...env, HOUSING_DB: { prepare: q => counted(db.prepare(q)), batch: l => { calls++; return db.batch(l.map(s => s.raw)); } } });
+  for (const p of ['snapshot', 'series', 'prices', 'prices?range=all', 'supply', 'rents', 'mortgage', 'transfers', 'people', 'income', 'buyers', 'land', 'index', 'ages', 'types', 'renewal']) {
+    calls = 0; const r = await read('/api/v1/' + p, {}, slow()); assert.equal(r.status, 200, p); assert.equal(calls, 1, p); assert.ok(r.tag, p); assert.equal(r.cache, 'private, no-cache', p);
+  }
+  const e = slow(), a = await read('/api/v1/snapshot', {}, e); calls = 0;
+  assert.deepEqual(await read('/api/v1/snapshot', {}, e), a); assert.equal(calls, 1); // kept text, only the batch number is asked
+  for (const tag of [a.tag, a.tag.slice(2), '"x", ' + a.tag]) { const r = await read('/api/v1/snapshot', { 'if-none-match': tag }, e); assert.equal(r.status, 304); assert.equal(r.body, ''); assert.equal(r.tag, a.tag); }
+  assert.equal((await read('/api/v1/snapshot', { 'if-none-match': a.tag }, { ...e, RE_APP_VERSION: 'next' })).status, 200); // a release refreshes everything
+  assert.equal((await read('/api/v1/prices?range=x', { 'if-none-match': '"x"' }, e)).status, 422);
+  // A correction must show at once, both with the old tag and in the kept text.
+  const b = nov(); b.batch_id += '-fix'; b.rows.find(r => r.area === '板橋區').value += 1; b.expect.total += 1;
+  assert.equal((await call('POST', '/api/v1/dev/batches', { body: b })).body.status, 'verified');
+  const after = await read('/api/v1/snapshot', { 'if-none-match': a.tag }, e); assert.equal(after.status, 200); assert.notEqual(after.tag, a.tag);
+  assert.equal(JSON.parse(after.body).totals.ntpc[1], JSON.parse(a.body).totals.ntpc[1] + 1);
+  const s = await read('/api/v1/status'); assert.equal(s.cache, 'no-store'); assert.equal(s.tag, null);
+});
+
+test('versioned files are kept for a day, only by the matching version', async () => {
+  const { env } = setup(), cache = async (path, extra = {}) => (await worker.fetch(new Request(BASE + path), { ...env, ...extra })).headers.get('cache-control');
+  assert.equal(await cache('/app.js?v=test'), 'public, max-age=86400');
+  assert.equal(await cache('/app.js?v=next'), null); assert.equal(await cache('/'), null);
+  assert.equal(await cache('/gone.js?v=test', { ASSETS: { fetch: () => new Response('', { status: 404 }) } }), null);
+});
