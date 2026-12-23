@@ -183,6 +183,10 @@ export function buildTypeBatches(deals, { from, to, fetched_at }) {
 export const RENT_FIRST = '2023Q4';  // 出租型態、租賃住宅服務兩欄從 2023 年 8 月中的契約起才有，之前分不出整戶與社會住宅
 const RENT_SANE = [200, 6000];       // 元/坪/月；範圍外視為登錄錯誤
 export const YIELD_MIN = 10;         // 租金與房價都要滿 10 件才算投報率
+// 近 4 季合計。社會住宅的登錄租金是簽約全額（未扣政府補助），第 4 期計畫的上限是市價 9 折（代管）、8 折（包租），除回去就近似市價。
+export const RENT4_FIRST = '2024Q3', SOCIAL_MIN = 30;
+const SOCIAL_RATE = { 社會住宅代管: .9, 社會住宅包租轉租: .8 };
+const MIX_AGES = [10, 20, 30, 40], MIX_SIZES = [15, 25, 35]; // 房型、屋齡、坪數分組；沒有完工日的多為老屋，歸 40 年以上
 const PART_AREA = /未計入共有|部分範圍/; // 面積不是整戶權狀面積，單價會偏高
 
 export function parseRentRange(xml) {
@@ -202,7 +206,7 @@ export function parseRentCsv(text, file, pub = '') {
   const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
   const head = lines[0].split(','), [city, districts] = CITY[file[0]], out = [];
   if (!head.includes('出租型態')) return null;
-  for (const h of ['鄉鎮市區', '交易標的', '租賃年月日', '租賃筆棟數', '建物型態', '主要用途', '建物總面積平方公尺', '建物現況格局-房', '總額元', '備註', '編號', '租賃住宅服務'])
+  for (const h of ['鄉鎮市區', '交易標的', '租賃年月日', '租賃筆棟數', '建物型態', '主要用途', '建物總面積平方公尺', '建物現況格局-房', '建築完成年月', '總額元', '備註', '編號', '租賃住宅服務'])
     need(head.includes(h), `${file} lacks column ${h}`);
   for (const line of lines.slice(2)) {
     const v = line.split(','), d = Object.fromEntries(head.map((h, i) => [h, v[i] ?? '']));
@@ -212,8 +216,10 @@ export function parseRentCsv(text, file, pub = '') {
     const svc = d['租賃住宅服務'], segment = /^社會住宅/.test(svc) || /社會住宅包租代管/.test(d['備註']) ? 'social' : /^一般(包租|轉租)/.test(svc) ? 'sublet' : 'market';
     const single = /建物1車位/.test(d['租賃筆棟數']), whole = single && !PART_AREA.test(d['備註']), rent = +d['總額元'], area = +d['建物總面積平方公尺'];
     // 含車位的租約幾乎都沒有把車位租金分開，和房價一樣不進單價。
+    const built = day(d['建築完成年月']), age = built && signed.t >= built.t ? (signed.t - built.t) / (365.25 * 86400e3) : null;
     const u = whole && !d['交易標的'].includes('車位') && !/車位[1-9]/.test(d['租賃筆棟數']) && area > 0 ? rent / (area / PING) : null;
-    out.push({ id: d['編號'], pub, city, area: d['鄉鎮市區'], q: quarterOf(signed.ym), segment, unit: u >= RENT_SANE[0] && u <= RENT_SANE[1] ? u : null, total: whole && rent >= 1000 ? rent : null });
+    out.push({ id: d['編號'], pub, city, area: d['鄉鎮市區'], q: quarterOf(signed.ym), segment, unit: u >= RENT_SANE[0] && u <= RENT_SANE[1] ? u : null, total: whole && rent >= 1000 ? rent : null,
+      rate: SOCIAL_RATE[svc] ?? null, mix: [TYPES[HOME_TYPE.exec(d['建物型態'])[0]], MIX_AGES.filter(x => (age ?? 40) >= x).length, MIX_SIZES.filter(x => area / PING >= x).length].join('-') });
   }
   return out;
 }
@@ -245,6 +251,38 @@ export function buildRentBatches(leases, deals, { from, to, yieldTo, fetched_at 
     const ok = all.map(area => ({ area, rent: at(area)?.unit || [], price: pr(area) })).filter(x => x.rent.length >= YIELD_MIN && x.price.length >= YIELD_MIN);
     mk('home_rent_yield', ok.map(x => ({ area: x.area, segment: 'all', value: round(median(x.rent) * 12 / 1e4 / median(x.price) * 100, 2), sample: Math.min(x.rent.length, x.price.length) })), '毛投報率＝租金單價中位數×12÷同季中古屋單價中位數');
     mk('home_rent_yield_price', ok.map(x => ({ area: x.area, segment: 'all', value: round(median(x.price), 2), sample: x.price.length })), '計算投報率所用的同季中古屋單價中位數');
+  }
+  return out;
+}
+
+// Social rents ÷ their discount, reweighted so that type, age and size match the area's own market leases. Null when either side is too small.
+export function socialEstimate(market, social) {
+  if (market.length < YIELD_MIN || social.length < SOCIAL_MIN) return null;
+  const share = l => { const m = new Map(); for (const d of l) m.set(d.mix, (m.get(d.mix) || 0) + 1 / l.length); return m; };
+  const want = share(market), have = share(social), v = social.map(d => [d.unit / d.rate, (want.get(d.mix) || 0) / have.get(d.mix)]).filter(x => x[1] > 0).sort((a, b) => a[0] - b[0]);
+  const half = v.reduce((s, x) => s + x[1], 0) / 2; let sum = 0;
+  for (const [value, w] of v) if ((sum += w) >= half - 1e-9) return value;
+  return null; // no social home resembles a market one
+}
+
+// Leases and sales → batches per quarter; each covers the four quarters that end there.
+export function buildRent4Batches(leases, deals, { from, to, yieldTo, fetched_at }) {
+  const out = [], all = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, CITY.a[0], CITY.f[0]], homes = newest(leases), sold = newest(deals).filter(d => d.segment === 'existing' && d.unit != null);
+  const group = l => { const m = new Map(all.map(a => [a, []])); for (const d of l) for (const a of [d.area, d.city]) m.get(a).push(d); return m; };
+  for (let q = from; q <= to; q = nextQuarter(q)) {
+    const start = windowStart(q), end = addMonths(quarterStart(q), 2), first = quarterOf(start), within = homes.filter(d => d.q >= first && d.q <= q);
+    const market = group(within.filter(d => d.segment === 'market')), social = group(within.filter(d => d.segment === 'social' && d.unit != null && d.rate)), units = a => market.get(a).filter(d => d.unit != null);
+    const common = { source_id: 'moi-lvr', period: q, source_url: LVR_BASE, quality: 'official', fetched_at };
+    const mk = (metric, rows, what) => { rows = rows.filter(Boolean); if (rows.length) out.push(finalize({ ...common, metric, raw_summary: `內政部實價登錄批次檔，${start} 至 ${end} 訂約的整戶住宅租賃（近 4 季）；${what}`, rows })); };
+    const row = (area, v, d, sample = v.length) => v.length ? { area, segment: 'all', value: round(median(v), d), sample } : null;
+    mk('home_rent4_unit', all.map(a => row(a, units(a).map(d => d.unit), 0)), '一般市場租金單價中位數（元/坪/月），不含附車位的租約');
+    mk('home_rent4_total', all.map(a => row(a, market.get(a).filter(d => d.total != null).map(d => d.total), 0)), '一般市場月租金中位數，含附車位的租約');
+    mk('home_rent4_social', NTPC_DISTRICTS.map(area => { const v = socialEstimate(units(area), social.get(area)); return v && { area, segment: 'all', value: round(v, 0), sample: social.get(area).length }; }), '估算值：社會住宅租金除以 0.9（代管）或 0.8（包租轉租），再依一般租約的房型、屋齡、坪數加權');
+    if (q > yieldTo) continue;
+    const price = group(sold.filter(d => d.ym >= start && d.ym <= end));
+    const ok = all.map(area => ({ area, rent: units(area).map(d => d.unit), price: price.get(area).map(d => d.unit) })).filter(x => x.rent.length >= YIELD_MIN && x.price.length >= YIELD_MIN);
+    mk('home_rent4_yield', ok.map(x => ({ area: x.area, segment: 'all', value: round(median(x.rent) * 12 / 1e4 / median(x.price) * 100, 2), sample: Math.min(x.rent.length, x.price.length) })), '毛投報率＝租金單價中位數×12÷同期中古屋單價中位數');
+    mk('home_rent4_yield_price', ok.map(x => row(x.area, x.price, 2)), '計算投報率所用的同期中古屋單價中位數');
   }
   return out;
 }

@@ -245,7 +245,8 @@ export async function snapshot(db, env = {}) {
   const two = metric => `AND o.period IN (SELECT DISTINCT period FROM batches WHERE metric='${metric}' AND status='verified' ORDER BY period DESC LIMIT 2)`;
   const got = await readAll(db, { ntpc: cur('building_transfers', two('building_transfers')), tpi: cur('housing_price_index', two('housing_price_index')),
     ltv: cur('new_mortgage_ltv'), rate: cur('new_mortgage_rate'), tx: cur('taipei_transactions'), amt: cur('taipei_transaction_amount'), chg: cur('taipei_district_change'),
-    totals: db.prepare("SELECT period,expected_total t FROM batches WHERE metric='building_transfers' AND status='verified' ORDER BY seq") });
+    totals: db.prepare("SELECT period,expected_total t FROM batches WHERE metric='building_transfers' AND status='verified' ORDER BY seq"),
+    newest: db.prepare("SELECT fetched_at f FROM batches WHERE status='verified' ORDER BY seq DESC LIMIT 1") });
   const { seq } = got, latest = rows => [...new Map(rows.map(r => [`${r.period}|${r.area}|${r.segment}`, r])).values()];
   const periods = rows => [...new Set(rows.map(r => r.period))].sort().slice(-2);
   const problems = [];
@@ -272,7 +273,7 @@ export async function snapshot(db, env = {}) {
   const full = [...new Set(dtx.map(r => r.period))].filter(p => dtx.filter(r => r.period === p).length === 12 && damt.filter(r => r.period === p).length === 12).sort();
   const dp = full[full.length - 1];
   const taipeiDistricts = dp ? { periods: full, period: dp, rows: TAIPEI_DISTRICTS.map(a => [a, val(dtx, dp, a), val(damt, dp, a)]) } : null;
-  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, date: fetched.slice(0, 10), origin: 'd1', taipeiDistricts,
+  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, date: fetched.slice(0, 10), data_date: new Date(Date.parse(got.newest[0].f) + 288e5).toISOString().slice(0, 10), origin: 'd1', taipeiDistricts,
     periods: { ntpc: np, taipei: tp, loans: lp }, sources: [src('ntpc-land', ntpc, np[1]), src('taipei-land', tpi, tp[1]), src('jcic-cbc', ltv, lp)],
     districts, taipei, taipeiKpi: kpi, loans, totals: { ntpc: np.map(p => got.totals.findLast(r => r.period === p).t) } };
 }
@@ -375,7 +376,7 @@ export async function land(db, env = {}) {
 // Official home price indices, whole history. Each city keeps its own base year (base); the page converts, the site does not.
 export async function priceIndex(db, env = {}) {
   const COSTS = ['taipei_construction_cost', 'ntpc_construction_cost', 'national_construction_cost'];
-  const { seq, out: d } = await history(db, ['housing_price_index', 'taipei_district_price_index', 'ntpc_price_index', 'ntpc_price_index_quarter', ...COSTS]), series = {};
+  const { seq, out: d } = await history(db, ['housing_price_index', 'taipei_district_price_index', 'ntpc_price_index', 'ntpc_price_index_quarter', ...COSTS, 'taipei_rent_index', 'national_cpi']), series = {};
   const put = (k, m, base, pick) => { if (d[m]) series[k] = { base, periods: d[m].periods, values: pick(d[m].values), source_url: d[m].source_url, published_at: d[m].published_at }; };
   put('taipei', 'housing_price_index', 2018, v => v['台北市']);
   put('taipei_districts', 'taipei_district_price_index', 2018, v => Object.fromEntries(Object.entries(v).map(([a, s]) => [a, s.all])));
@@ -384,7 +385,10 @@ export async function priceIndex(db, env = {}) {
   // Construction cost indices (營造工程物價指數), all with 2021=100.
   const costs = {};
   for (const [k, area] of [['taipei', '台北市'], ['ntpc', '新北市'], ['national', '全國']]) { const m = d[k + '_construction_cost']; if (m) costs[k] = { base: 2021, periods: m.periods, values: m.values[area], source_url: m.source_url }; }
-  return { complete: !!(series.taipei && series.ntpc), batch_seq: seq, version: env.RE_APP_VERSION || null, series, costs };
+  // Rent part of the consumer price index (Taipei, national) and the national total, all with 2021=100.
+  const rents = {};
+  for (const [k, area, metric] of [['taipei', '台北市', 'taipei_rent_index'], ['national', '全國', 'national_cpi']]) { const m = d[metric]; if (m) rents[k] = { base: 2021, periods: m.periods, values: m.values[area], source_url: m.source_url }; }
+  return { complete: !!(series.taipei && series.ntpc), batch_seq: seq, version: env.RE_APP_VERSION || null, series, costs, rents };
 }
 
 // Building ownership transfers by cause (sale, auction, inherit, gift, spouse). cities: every month for both cities. districts: calendar years
@@ -484,11 +488,13 @@ export async function renewal(db, env = {}) {
 
 // Rents and gross yield (實價登錄租賃), by quarter of contract. r/rn rent per ping and its sample, t/tn monthly rent and its sample,
 // y/yn gross yield and the smaller of its two samples, p the existing-home price used for it; market/social/sublet contract counts.
+// year is the same per area, but every period covers the four quarters that end there (from 2024Q3); s/sn is the estimate from social housing rents (New Taipei) and its sample.
 const RENT = { home_rent_unit: ['r', 'rn'], home_rent_total: ['t', 'tn'], home_rent_yield: ['y', 'yn'], home_rent_yield_price: ['p'] };
+const RENT4 = { home_rent4_unit: ['r', 'rn'], home_rent4_total: ['t', 'tn'], home_rent4_yield: ['y', 'yn'], home_rent4_yield_price: ['p'], home_rent4_social: ['s', 'sn'] };
 export async function rents(db, env = {}) {
   // The last five years and the current quarter.
   const last5 = `AND o.period>=(SELECT (substr(MAX(period),1,4)-5)||substr(MAX(period),5) FROM batches WHERE metric='home_rentals' AND status='verified')`;
-  const got = await readAll(db, { last: db.prepare(`SELECT ${LAST('home_rentals')} p`), ...Object.fromEntries(['home_rentals', ...Object.keys(RENT)].map(m => [m, rowsOf(db, m, { cols: SAMPLED, where: last5 })])) });
+  const got = await readAll(db, { last: db.prepare(`SELECT ${LAST('home_rentals')} p`), ...Object.fromEntries(['home_rentals', ...Object.keys(RENT), ...Object.keys(RENT4)].map(m => [m, rowsOf(db, m, { cols: SAMPLED, where: last5 })])) });
   const { seq, home_rentals: counts } = got, last = got.last[0].p, q = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1;
   if (!last) return { complete: false, batch_seq: seq };
   const first = Math.min(...counts.map(r => q(r.period))), periods = Array.from({ length: q(last) - first + 1 }, (_, i) => Math.floor((first + i) / 4) + 'Q' + ((first + i) % 4 + 1)), areas = {};
@@ -500,7 +506,17 @@ export async function rents(db, env = {}) {
   }
   for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]]) for (const s of RENT_SEGMENTS)
     cell(city)[s] = periods.map((_, i) => { const v = list.map(a => areas[a]?.[s][i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); });
-  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas };
+  let year = null;
+  const have = Object.keys(RENT4).flatMap(m => got[m].map(r => q(r.period)));
+  if (have.length) {
+    const start = Math.min(...have), k = periods.slice(start - first), at = {}, keys = Object.values(RENT4).flat();
+    for (const [metric, [v, n]] of Object.entries(RENT4)) for (const r of got[metric]) {
+      const i = q(r.period) - start, c = at[r.area] ||= Object.fromEntries(keys.map(x => [x, k.map(() => null)])); if (i >= k.length) continue;
+      c[v][i] = r.value; if (n) c[n][i] = r.sample;
+    }
+    year = { periods: k, areas: at };
+  }
+  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas, year };
 }
 
 // Existing homes by type, size and age; every period covers the four quarters that end there. Without area: the latest period, one and five years earlier

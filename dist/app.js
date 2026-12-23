@@ -1,7 +1,7 @@
 'use strict';
 // 市場總覽：地圖、時間軸與各區熱度共用同一組狀態 S。數列取自 /api/v1/series，頁面快照取自 /api/v1/snapshot。
 const $ = id => document.getElementById(id);
-const PAGES = [['overview', '市場總覽'], ['types', '房型價格'], ['index', '價格指數'], ['supply', '供給量'], ['renewal', '都更與社宅'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['buyers', '買方輪廓'], ['land', '公告地價'], ['ages', '屋齡'], ['credit', '房貸與資金'], ['quality', '資料查核']];
+const PAGES = [['analysis', '買賣租賃'], ['overview', '市場總覽'], ['types', '房型價格'], ['index', '價格指數'], ['supply', '供給量'], ['renewal', '都更與社宅'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['buyers', '買方輪廓'], ['land', '公告地價'], ['ages', '屋齡'], ['credit', '房貸與資金'], ['quality', '資料查核']];
 const CITY = ['新北市', '台北市'];
 // 伺服器以批次序辨識版本（ETag），沒有新批次時瀏覽器只問一次就沿用上次的內容。
 const get = path => fetch('api/v1/' + path).then(r => r.ok ? r.json() : Promise.reject(r.status));
@@ -89,13 +89,16 @@ function sync() {
 const val = (a, i = I) => X.get(a, i);
 const rate = (a, b, min) => a == null || b == null ? null : a === 0 || a < min ? NaN : (b - a) / a * 100;
 // 毛投報率本身是百分比，變化用百分點，不再算百分比。
-const chg = (a, back = X.back) => X.pts ? val(a, I - back) == null || val(a) == null ? null : +(val(a) - val(a, I - back)).toFixed(2) : rate(val(a, I - back), val(a), X.min);
+// 租金的近四季漲跌，兩期都滿 X.enough 件才算。
+const thin = a => !!X.enough && val(a) != null && val(a, I - X.back) != null && Math.min(X.n(a, I), X.n(a, I - X.back)) < X.enough;
+const change = a => thin(a) ? `不到 ${X.enough} 件，不比較` : pc(chg(a));
+const chg = (a, back = X.back) => thin(a) ? null : X.pts ? val(a, I - back) == null || val(a) == null ? null : +(val(a) - val(a, I - back)).toFixed(2) : rate(val(a, I - back), val(a), X.min);
 const amount = c => Math.abs(c).toFixed(X.pts ? 2 : 1) + (X.pts ? ' 個百分點' : '%'), flat = c => Math.abs(c) < (X.pts ? .005 : .05);
 const pc = c => c == null ? '缺比較期' : isNaN(c) ? '基期太小' : flat(c) ? '持平' : (c > 0 ? '+' : '−') + amount(c);
 const say = c => flat(c) ? '持平' : (X.price ? c > 0 ? '高 ' : '低 ' : c > 0 ? '多 ' : '少 ') + amount(c);
 const cl = c => c > 0 ? 'up' : c < 0 ? 'down' : '';
 // 價格比百分比，數量比增減數。
-const diffs = () => X.list.map(a => [a, val(a), val(a, I - X.back)]).filter(r => r[1] != null && r[2] != null).map(r => [r[0], X.price && !X.pts ? +((r[1] / r[2] - 1) * 100).toFixed(1) : +(r[1] - r[2]).toFixed(2)]).sort((x, y) => y[1] - x[1]);
+const diffs = () => X.list.filter(a => !thin(a)).map(a => [a, val(a), val(a, I - X.back)]).filter(r => r[1] != null && r[2] != null).map(r => [r[0], X.price && !X.pts ? +((r[1] / r[2] - 1) * 100).toFixed(1) : +(r[1] - r[2]).toFixed(2)]).sort((x, y) => y[1] - x[1]);
 
 // ---------- 顏色與共用元件 ----------
 const STEPS = [-40, -20, -5, 5, 20, 40];
@@ -188,7 +191,7 @@ function timeline() {
   for (const [k, x] of [['min', 0], ['max', P.length - 1], ['now', I], ['text', ym(P[I]) + ' ' + (v[I] == null ? '缺資料' : f(v[I]) + ' ' + X.unit)]]) s.setAttribute('aria-value' + k, x);
   $('now').textContent = ym(P[I]); $('prev').disabled = I === 0; $('next').disabled = I === P.length - 1;
   $('tlh').textContent = `${a}，${X.name}（${X.unit}）`;
-  $('tln').textContent = (older === 'failed' && X.home && !X.rent ? '較早的資料暫時讀不到，請稍後再試。' : '') + '點任一期，整頁跟著換。' + (X.long && !fine && P.length > 12 ? `較深的柱子是各年的${isQ(P[I]) ? '' : ' '}${span(P[I])}。` : '') + (v.includes(null) ? X.price ? `斜線是${X.rent ? '樣本' : '成交'}不到 ${FEW} 件的${X.rent ? '季' : '月份'}。` : '斜線是缺資料的期別。' : '') + (X.rent ? X.pts ? `最近一期是 ${ym(P.at(-1))}，要等該季的買賣登記到齊才計算。` : `資料從 ${ym(P[0])}開始，更早的檔案分不出整戶和社會住宅。` : X.home ? `最近一期是 ${ym(P.at(-1))}，因為成交要等登記後才公布，更近的月份還不完整。` : '');
+  $('tln').textContent = (older === 'failed' && X.home && !X.rent ? '較早的資料暫時讀不到，請稍後再試。' : '') + '點任一期，整頁跟著換。' + (X.long && !fine && P.length > 12 ? `較深的柱子是各年的${isQ(P[I]) ? '' : ' '}${span(P[I])}。` : '') + (v.includes(null) ? X.price ? `斜線是${X.rent ? '樣本' : '成交'}不到 ${FEW} 件的${X.rent ? '季' : '月份'}。` : '斜線是缺資料的期別。' : '') + (X.rent ? X.pts ? `最近一期是 ${ym(P.at(-1))}，要等該季的買賣登記到齊才計算。` : rolling() ? `每一期都合併當季和前三季，所以第一期是 ${ym(P[0])}。` : `資料從 ${ym(P[0])}開始，更早的檔案分不出整戶和社會住宅。` : X.home ? `最近一期是 ${ym(P.at(-1))}，因為成交要等登記後才公布，更近的月份還不完整。` : '');
 }
 function map() {
   const s = $('map'), box = S.zoom ? (S.city ? [112, 82, 260, 250] : [70, 125, 250, 232]) : [0, 0, 640, 600], k = box[2] / (s.getBoundingClientRect().width || 600);
@@ -208,7 +211,7 @@ function map() {
   [...own].sort((a, b) => (val(b.n) || 0) - (val(a.n) || 0)).forEach(g => { if (g !== sel) label(g.n.slice(0, -1), g.x[0], g.x[1] + fs * .35); });
   if (S.city) label(CITY[0], 330, 370, 'fill:var(--mute)');
   s.innerHTML = h;
-  s.onpointermove = e => { const { a, o } = e.target.dataset; tip(e, a ? `<b>${a}</b><br>${val(a) == null ? lack(a) : f(val(a)) + ' ' + X.unit + '<br>' + X.vs + ' ' + pc(chg(a))}` : o ? CITY[1 - S.city] + (X.home ? '，請切換城市查看' : '統計口徑不同，請切換城市查看') : ''); };
+  s.onpointermove = e => { const { a, o } = e.target.dataset; tip(e, a ? `<b>${a}</b><br>${val(a) == null ? lack(a) : f(val(a)) + ' ' + X.unit + '<br>' + X.vs + ' ' + change(a)}` : o ? CITY[1 - S.city] + (X.home ? '，請切換城市查看' : '統計口徑不同，請切換城市查看') : ''); };
   s.onpointerleave = () => tip();
   s.onclick = e => { if (e.target.dataset.a) pick(e.target.dataset.a); };
   s.onkeydown = e => { const a = e.target.dataset.a; if (a && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(a); s.querySelector(`[data-a="${a}"]`).focus(); } };
@@ -228,7 +231,7 @@ function map() {
 function movers() {
   const d = diffs(); if (!d.length) return '';
   const col = (t, l) => `<div><h3>${X.vs}${t}</h3>${l.slice(0, 4).map(([n, x]) => `<p><button data-a="${n}">${n}</button><b class="${cl(x)}">${x > 0 ? '+' : '−'}${f(Math.abs(x))}</b></p>`).join('') || '<p class="mute">沒有</p>'}</div>`;
-  return `<div class="mv">${col(X.pts ? '升最多' : X.price ? '漲最多' : '增加最多', d.filter(x => x[1] > 0))}${col(X.pts ? '降最多' : X.price ? '跌最多' : '減少最多', d.filter(x => x[1] < 0).reverse())}</div><p class="mute">${X.price ? `單位：${X.pts ? '百分點' : '%'}。只列兩期都有 ${FEW} 件以上${X.rent ? '樣本' : '成交'}的區。` : '單位：' + X.unit}</p>`;
+  return `<div class="mv">${col(X.pts ? '升最多' : X.price ? '漲最多' : '增加最多', d.filter(x => x[1] > 0))}${col(X.pts ? '降最多' : X.price ? '跌最多' : '減少最多', d.filter(x => x[1] < 0).reverse())}</div><p class="mute">${X.price ? `單位：${X.pts ? '百分點' : '%'}。只列兩期都有 ${X.enough || FEW} 件以上${X.rent ? '樣本' : '成交'}的區。` : '單位：' + X.unit}</p>`;
 }
 // 解約件數占同季預售屋買賣申報件數；兩者的簽約時間不同，只看相對多寡。
 function cancelShare(i = I) {
@@ -289,9 +292,9 @@ function heat() {
   const K = a => { const c = X.few ? delta(a) : chg(a); return c == null || isNaN(c) ? -Infinity : c; };
   rows.sort((a, b) => S.sort === 'n' ? a.localeCompare(b, 'zh-TW') : S.sort === 'd' ? (K(b) > K(a) ? 1 : K(b) < K(a) ? -1 : 0) : (val(b) ?? -1) - (val(a) ?? -1));
   $('heath').textContent = strip ? `各區${n === 60 ? '五年' : X.wide ? ` ${P[0].slice(0, 4)} 年起` : isQ(P[0]) ? ` ${n} 季` : ` ${n} 個月`}熱度` : `${ym(P[I])}各區比較`;
-  $('heatn').textContent = strip && X.price ? `顏色是${X.rent ? '每一季' : '每個月'}和該區自己期間平均的差距，藍色較低，橘色較高。點一列看該區。` : strip ? '顏色是每個月和該區自己期間平均的差距，大區小區都看得出冷熱。點一列看該區。' : X.list.every(a => val(a) == null) ? '這一期只有全市數字，沒有各區資料。' : '點一列看該區。';
+  $('heatn').textContent = strip && X.price ? `顏色是${X.rent ? rolling() ? '每一期' : '每一季' : '每個月'}和該區自己期間平均的差距，藍色較低，橘色較高。點一列看該區。` : strip ? '顏色是每個月和該區自己期間平均的差距，大區小區都看得出冷熱。點一列看該區。' : X.list.every(a => val(a) == null) ? '這一期只有全市數字，沒有各區資料。' : '點一列看該區。';
   const max = top0(rows.map(a => val(a))), box = $('heat'), every = Math.ceil(36 / ((box.clientWidth - (innerWidth <= 560 ? 190 : 330)) / n * (isQ(P[0]) ? 4 : 12)));
-  let h = strip && rows.length ? `<div class="r h"><span></span><div class="yr">${P.map((p, i) => mo(p) === 1 && +p.slice(0, 4) % every === 0 ? `<span style="left:${i / n * 100}%">${p.slice(0, 4)}</span>` : '').join('')}</div><span>${X.rent ? '本季' : '本月'}</span><span>比去年</span></div>` : '';
+  let h = strip && rows.length ? `<div class="r h"><span></span><div class="yr">${P.map((p, i) => mo(p) === 1 && +p.slice(0, 4) % every === 0 ? `<span style="left:${i / n * 100}%">${p.slice(0, 4)}</span>` : '').join('')}</div><span>${X.rent ? rolling() ? '本期' : '本季' : '本月'}</span><span>比去年</span></div>` : '';
   h += rows.map(a => {
     const l = V(a), m = mean(l), v = val(a), c = X.few ? delta(a) : chg(a);
     const cells = strip ? l.map((x, i) => x == null ? `<rect x="${i + .05}" width=".9" height="1" fill="var(--none)"/><path d="M${i + .1} .95L${i + .9} .05" stroke="var(--mute)" stroke-width="1" vector-effect="non-scaling-stroke"/>` : `<rect x="${i + .05}" width=".9" height="1" fill="${tint((x - m) / m * 100)}"/>`).join('')
@@ -322,7 +325,9 @@ function heat() {
   };
 }
 function index() {
-  const s = $('tpx'), d = L.housing_price_index; s.hidden = !S.city || !d || X.home; if (s.hidden) return;
+  const s = $('tpx'), d = L.housing_price_index; s.onpointermove = s.onpointerleave = null;
+  if (X.rent && rentSocial(s)) { s.hidden = false; return; }
+  s.hidden = !S.city || !d || X.home; if (s.hidden) return;
   const from = Math.max(0, d.periods.length - SHORT), P = d.periods.slice(from), n = P.length - 1; // 完整歷史在價格指數頁
   s.innerHTML = `<h2>住宅價格指數</h2><p class="mute">台北市，${ym(P[0])}到 ${ym(P[n])}。單位是點，各類別的線各自縮放，只看走勢。</p><div class="scroll"><table><thead><tr><th>類別</th><th>走勢</th><th>${mo(P[n])} 月</th><th>比上月</th></tr></thead><tbody>${['全市', '大樓', '公寓', '小宅'].filter(k => d.values[k]).map(k => {
     const v = d.values[k].slice(from), lo = Math.min(...nums(v)), hi = Math.max(...nums(v)), c = rate(v[n - 1], v[n], 0); let pen = 'M', path = '';
@@ -355,7 +360,7 @@ function quality() {
     + group('公開資料來源', data.sources.map((_, i) => '<div class="line">' + source(i) + '</div>').join(''))
     + (td ? group('已接入分區統計', `<div class="line"><b>台北市 12 區交易件數與總額</b>　<span class="tag">已接入</span><p>${td.periods.map(ym).join('、')}，取自臺北市地政局新聞稿附件，12 區加總與全市一致。</p></div>` + table(['行政區', ym(td.period) + ' 件數', '總額（億元）'], td.rows.map(([n, a, b]) => [n, f(a), b == null ? '—' : b.toFixed(2)]))) : '')
     + (L.presale_cancellations ? group('預售屋解約', `<div class="line"><b>台北市解約申報件數</b>　<span class="tag">已接入</span><p>${ym(L.presale_cancellations.periods[0])}到 ${ym(L.presale_cancellations.periods.at(-1))}，每季一次。行政區從 2025 年第 1 季開始，更早只有全市。</p><small><a target="_blank" rel="noopener" href="https://land.gov.taipei/News.aspx?n=0ABE9F8A3E5B75C2">臺北市政府地政局 預售建案資訊動態季報 ↗</a></small></div><div class="line"><b>新北市解約件數</b>　<span class="tag wait">未接入</span><p>新北市的季報沒有解約件數。內政部的實價登錄下載檔雖有解約欄，但檔案產生後才解約的多半沒有補上，數字會少很多，所以不採用。</p></div>`) : '')
-    + has + (TYPES ? typeQuality() : '') + rentQuality() + (N ? idxQuality() + costQuality() : '') + sup + (W ? renewQuality() : '') + (T ? moveQuality() : '') + (FOLKS ? folkQuality() : '') + (EARN ? earnQuality() : '') + (BUY ? buyQuality() : '') + (G ? landQuality() : '') + (AG ? ageQuality() : '') + (M ? loanQuality() : '') + group('資料缺口', data.gaps.map((_, i) => i || !H ? gap(i) : '').join(''));
+    + has + (TYPES ? typeQuality() : '') + rentQuality() + (N ? idxQuality() + costQuality() + anQuality() : '') + sup + (W ? renewQuality() : '') + (T ? moveQuality() : '') + (FOLKS ? folkQuality() : '') + (EARN ? earnQuality() : '') + (BUY ? buyQuality() : '') + (G ? landQuality() : '') + (AG ? ageQuality() : '') + (M ? loanQuality() : '') + group('資料缺口', data.gaps.map((_, i) => i || !H ? gap(i) : '').join(''));
 }
 
 // ---------- 組頁 ----------
@@ -375,18 +380,21 @@ function draw() {
 // 先讀快照與數列，畫面就能用；目前這一頁要的資料同時讀，其他頁的在背景讀完，切換時不必等。
 // FEEDS：各介面的資料放進哪個變數，沒有完整資料時是 null。NEED：每一頁要等哪些介面，第一個沒有資料就不出現這一頁。
 const FEEDS = {
-  prices: d => { H = d; }, rents: d => { R = d; }, types: d => { TYPES = d; }, index: d => { N = d?.series || null; BUILD = d?.costs || null; },
+  prices: d => { H = d; }, rents: d => { R = d; }, types: d => { TYPES = d; }, index: d => { N = d?.series || null; BUILD = d?.costs || null; RENTS = d?.rents?.taipei && d.rents.national ? d.rents : null; },
   supply: d => { U = d?.series || null; NC = d?.newcases && Object.keys(d.newcases).length ? d.newcases : null; }, renewal: d => { W = d; }, transfers: d => { T = d; },
   people: d => { FOLKS = d; }, income: d => { EARN = d; }, buyers: d => { BUY = d?.series || null; }, land: d => { G = d?.series || null; }, ages: d => { AG = d?.cities || null; }, mortgage: d => { M = d?.series || null; },
 };
-const NEED = { overview: ['prices', 'rents'], types: ['types'], index: ['index'], supply: ['supply'], renewal: ['renewal'], causes: ['transfers'], people: ['people', 'income'], buyers: ['buyers'], land: ['land'], ages: ['ages'],
+const NEED = { overview: ['prices', 'rents'], analysis: ['index', 'mortgage', 'transfers', 'supply', 'rents', 'prices'], types: ['types'], index: ['index'], supply: ['supply'], renewal: ['renewal'], causes: ['transfers'], people: ['people', 'income'], buyers: ['buyers'], land: ['land'], ages: ['ages'],
   credit: ['mortgage', 'supply', 'transfers', 'income'], quality: Object.keys(FEEDS) };
-const HAS = { types: () => TYPES, index: () => N, supply: () => U, renewal: () => W, causes: () => T, people: () => FOLKS, buyers: () => BUY, land: () => G, ages: () => AG };
+// 買賣租賃要前四個介面都有資料才算得出來，還沒讀完時先列出。
+const BASIS = NEED.analysis.slice(0, 4), must = page => page === 'analysis' ? BASIS : NEED[page].slice(0, 1);
+const HAS = { analysis: () => BASIS.some(n => state[n] !== 'done') || anReady(), types: () => TYPES, index: () => N, supply: () => U, renewal: () => W, causes: () => T, people: () => FOLKS, buyers: () => BUY, land: () => G, ages: () => AG };
 const state = {}, jobs = {}; // 各介面：busy 讀取中、done 讀完、failed 讀不到
 let base = location.protocol === 'file:' ? 'off' : 'busy'; // 快照：busy 讀取中、ok 用正式資料、off 用內建快照
 // 還沒讀到的頁先列出，確定沒有資料才拿掉。
 const hasTab = k => !HAS[k] || base !== 'off' && (state[NEED[k][0]] !== 'done' || !!HAS[k]());
-const current = () => { const h = location.hash.slice(1); return PAGES.some(p => p[0] === h) && hasTab(h) ? h : 'overview'; };
+// 首頁是買賣租賃；它沒有資料或介面受阻時改用市場總覽，總覽有內建快照，一定畫得出來。
+const current = () => { const h = location.hash.slice(1); return PAGES.some(p => p[0] === h) && hasTab(h) ? h : hasTab('analysis') ? 'analysis' : 'overview'; };
 const waiting = page => base !== 'off' && NEED[page].some(n => !['done', 'failed'].includes(state[n]));
 let first = Promise.resolve();
 function load(name) {
@@ -399,7 +407,7 @@ function load(name) {
   });
 }
 const loadPage = page => base === 'off' ? null : Promise.all(NEED[page].map(load));
-let shown = 'overview', listed = '';
+let shown = current(), listed = '';
 function tabs(page) {
   const list = PAGES.filter(p => hasTab(p[0])), nav = document.querySelector('nav'), key = page + list.map(p => p[0]);
   if (key === listed) return; listed = key;
@@ -411,20 +419,21 @@ function render() {
   const page = shown = current(), over = page === 'overview';
   tabs(page); loadPage(page);
   if (data.version) $('ver').textContent = 'v' + data.version.replace(/\.0$/, '');
+  $('datadate').textContent = (data.data_date || data.date).replaceAll('-', '/'); // 最近一批驗證通過的資料是哪天取得的
   document.querySelector('.stamp').textContent = (data.origin === 'd1' ? 'D1 已驗證　' : '資料快照　') + data.date + (data.origin === 'd1' ? '' : '　·　' + (base === 'busy' ? '最新資料載入中…' : origin));
-  $('overview').hidden = $('ctl').hidden = !over; $('page').hidden = over;
+  $('ovw').hidden = $('ctl').hidden = !over; $('page').hidden = over;
   if (over) { draw(); if (base === 'busy') $('why').textContent = '最新資料載入中…'; return; }
   X = {}; // 其他頁的變化一律用百分比，不沿用總覽的指標（毛投報率用百分點）
   tip(); title(PAGES.find(p => p[0] === page)[1]);
-  const lost = HAS[page] && state[NEED[page][0]] === 'failed';
+  const lost = HAS[page] && must(page).some(n => state[n] === 'failed');
   if (lost || waiting(page)) {
     $('why').textContent = ''; $('page').innerHTML = lost ? '<p class="load">這一頁的資料暫時讀不到。<button id="again">再試一次</button></p>' : '<p class="load" role="status">資料載入中…</p>';
     if (lost) $('again').onclick = () => { NEED[page].forEach(n => { if (state[n] === 'failed') delete state[n]; }); render(); };
     return;
   }
-  $('why').textContent = page === 'types' ? tyWhy() : page === 'index' ? idxWhy() : page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'people' ? folkWhy() : page === 'buyers' ? buyWhy() : page === 'land' ? landWhy() : page === 'ages' ? ageWhy() : page === 'renewal' ? renewWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
-  $('page').innerHTML = page === 'types' ? typePage() : page === 'index' ? idxPage() : page === 'supply' ? supplyPage() : page === 'causes' ? movePage() : page === 'people' ? folkPage() : page === 'buyers' ? buyPage() : page === 'land' ? landPage() : page === 'ages' ? agePage() : page === 'renewal' ? renewPage() : page === 'credit' ? credit() : quality();
-  if (page === 'types') typeDraw(); else if (page === 'index') idxDraw(); else if (page === 'supply') supplyDraw(); else if (page === 'causes') moveDraw(); else if (page === 'people') folkDraw(); else if (page === 'buyers') buyDraw(); else if (page === 'land') landDraw(); else if (page === 'ages') ageDraw(); else if (page === 'renewal') renewDraw(); else if (page === 'credit' && M) loanDraw();
+  $('why').textContent = page === 'analysis' ? anWhy() : page === 'types' ? tyWhy() : page === 'index' ? idxWhy() : page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'people' ? folkWhy() : page === 'buyers' ? buyWhy() : page === 'land' ? landWhy() : page === 'ages' ? ageWhy() : page === 'renewal' ? renewWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
+  $('page').innerHTML = page === 'analysis' ? anPage() : page === 'types' ? typePage() : page === 'index' ? idxPage() : page === 'supply' ? supplyPage() : page === 'causes' ? movePage() : page === 'people' ? folkPage() : page === 'buyers' ? buyPage() : page === 'land' ? landPage() : page === 'ages' ? agePage() : page === 'renewal' ? renewPage() : page === 'credit' ? credit() : quality();
+  if (page === 'analysis') anDraw(); else if (page === 'types') typeDraw(); else if (page === 'index') idxDraw(); else if (page === 'supply') supplyDraw(); else if (page === 'causes') moveDraw(); else if (page === 'people') folkDraw(); else if (page === 'buyers') buyDraw(); else if (page === 'land') landDraw(); else if (page === 'ages') ageDraw(); else if (page === 'renewal') renewDraw(); else if (page === 'credit' && M) loanDraw();
 }
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
 $('sort').onchange = e => { S.sort = e.target.value; heat(); };
