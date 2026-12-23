@@ -18,10 +18,10 @@ CG 更新及驗收正式網站，同一排程每天 08:00、20:00 發布及驗�
 
 - src/worker.js：Workers 相容後端。綁定 HOUSING_DB（獨立房市 D1）、ASSETS（dist/）、RE_DEV_PUBLIC_KEY（Slime DEV Ed25519 公鑰，secret）；選用 RE_SITE_HOST、RE_READ_TOKEN、RE_APP_VERSION。參考設定見 wrangler.toml。
 - migrations/：版本化遷移，只用 IF NOT EXISTS 與 INSERT OR IGNORE，可重跑。schema_version 記錄已套用版本。
-- 唯讀：GET /api/v1/status、/api/v1/observations（metric 必填；area、period、segment、batch、cursor、limit）、/api/v1/snapshot（頁面資料）、/api/v1/series（總覽用數列，月資料最多 60 期、年資料最多 10 期，期間內缺值為 null，不補零）。只讀已驗證批次的最新修訂版，分頁游標固定批次序。
+- 唯讀：GET /api/v1/status、/api/v1/observations（metric 必填；area、period、segment、batch、cursor、limit）、/api/v1/snapshot（頁面資料）、/api/v1/series（總覽用數列，全部期間，缺值為 null，不補零；taipei_monthly_transfers 是 city_transfer_causes 裡台北市買賣的每月棟數，2003-01 起，不另外入庫）。只讀已驗證批次的最新修訂版，分頁游標固定批次序。
 - 維護（須 Ed25519 簽章）：POST /api/v1/dev/batches（指定來源批次匯入，自動驗證區數、合計、範圍；未通過標 rejected 不覆蓋前版；值變動才追加修訂版）、POST /api/v1/dev/checks（來源故障、未公布、缺漏與 retry_at）、POST /api/v1/dev/releases（預計與實際發布）、GET /api/v1/dev/whoami、/api/v1/dev/audit。無任意 SQL、代理、刪除或授權變更路由。
 - 簽章：標頭 x-re-timestamp、x-re-nonce、x-re-content-sha256、x-re-key-id、x-re-signature；簽署內容含方案、用途、站台、方法、路徑、排序後查詢、時間、nonce、內容摘要。±300 秒、nonce 一次性、HTTPS 與站台綁定。未設定公鑰時維護介面一律 503。
-- 前端：先讀 /api/v1/snapshot 與 /api/v1/series（數列失效時以快照兩期顯示）；新北比去年同月、台北月資料比上月，兩市口徑不同故不同時上色；基期不到 10 不算百分比；缺期以斜線標示。有 taipei_building_transfers（年）批次時才顯示「全年移轉」。D1 無完整已驗證批次或介面失效時，顯示內建快照與原期別並標示原因。期別、合計與 KPI 皆來自資料，不寫死在 app.js。
+- 前端：先讀 /api/v1/snapshot 與 /api/v1/series（數列失效時以快照兩期顯示）；兩市的每月移轉棟數比去年同月，台北新聞稿的件數與總額比上月；地圖只替目前選的城市上色；基期不到 10 不算百分比；缺期以斜線標示。有 taipei_building_transfers（年）批次時才顯示「全年移轉」。台北交易量預設「每月移轉」（taipei_monthly_transfers，建物所有權買賣登記，和新北 building_transfers 同口徑；2003～2025 年 12 個月加總都等於年刊全市值）。它沒有分區月資料，所以地圖、各區列表與選區改用同一年的「全年移轉」，該年年刊未公布時用最近一年。新聞稿的實價登錄交易件數是另一種統計（2026-09 為 423 件，移轉登記 2,133 棟），分開列在「件數」「總額」，不可接成同一條線。D1 無完整已驗證批次或介面失效時，顯示內建快照與原期別並標示原因。期別、合計與 KPI 皆來自資料，不寫死在 app.js。
 - data/batches/：由 tools/snapshot-to-batches.mjs 從 dist/data.js 產生的歷史快照批次（原期別）。
 - tools/dev-client.mjs：DEV 簽章客戶端，私鑰只從本機檔案讀取（OpenSSH 未加密或 PKCS8 PEM）。例：RE_BASE=https://站台 RE_DEV_KEY_FILE=金鑰路徑 node tools/dev-client.mjs import data/batches/*.json。
 - 測試：npm test（快照核對與後端測試，Node ≥ 22.5，無相依套件）。npm run dev 以 SQLite 測試庫在本機啟動並匯入快照批次。tests/ui.check.mjs 為 Playwright 瀏覽器測試。

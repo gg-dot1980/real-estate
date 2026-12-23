@@ -383,6 +383,36 @@ for (const [name, viewport] of [['wide', { width: 1280, height: 900 }], ['phone'
   assert.match(await text(p, '#h1'), /台北市 2024 年買賣移轉 30,000 棟，比前一年多 25\.0%/); await fits(p);
   for (const h of ['credit', 'quality']) { await p.evaluate(x => { location.hash = x; }, h); await p.waitForTimeout(50); await fits(p); }
 }
+// Taipei monthly transfers (synthetic): the default for the city since 2003; districts come from the yearbook of the same year, or the latest one.
+const mm = Array.from({ length: 286 }, (_, i) => `${2003 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`), twelve = ['中正區', '大同區', '中山區', '松山區', '大安區', '萬華區', '信義區', '士林區', '北投區', '內湖區', '南港區', '文山區'];
+const monthRoute = yearly => async r => {
+  const body = await (await r.fetch()).json();
+  body.series.taipei_monthly_transfers = { unit: '棟', periods: mm, values: { 台北市: mm.map((_, i) => i === 285 ? 2200 : i === 0 ? 5000 : 2000) } };
+  if (yearly) body.series.taipei_building_transfers = { unit: '棟', periods: ['2023', '2024', '2025'], values: Object.fromEntries(twelve.map((a, i) => [a, [1000, 2000, i ? 2500 : 1500]])) };
+  await r.fulfill({ json: body });
+};
+for (const [name, viewport] of [['month-wide', { width: 1280, height: 900 }], ['month-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/series', monthRoute(true)); await p.goto(S + '#overview'); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent)); await p.waitForLoadState('networkidle');
+  await p.click('#city [data-k="1"]');
+  assert.match(await text(p, '#h1'), /台北市 2026 年 10 月買賣移轉 2,200 棟，比去年同月多 10\.0%/); assert.match(await text(p, '#why'), /各區是 2025 年全年/);
+  assert.match(await text(p, '#side'), /近 12 個月合計24,200 棟合計比前一年\+0\.8%/); assert.match(await text(p, '#maph'), /^2025 年各區全年買賣移轉棟數$/); assert.match(await text(p, '#heat'), /大安區2,500\+25\.0%/);
+  assert.match(await text(p, '#range'), /近 5 年2003 年起/); await fits(p); await shot(p, name);
+  assert.equal(await p.$$eval('#pick .seg:not([hidden]) button', l => new Set(l.map(e => Math.round(e.getBoundingClientRect().top))).size) <= 2, true);
+  await p.hover('#map [data-a="大安區"]'); assert.match(await text(p, '#tip'), /2,500 棟比前一年 \+25\.0%/);
+  const [csv] = await Promise.all([p.waitForEvent('download'), p.click('#export')]); assert.equal(csv.suggestedFilename(), 'taipei-transfers-annual-2023-2025.csv');
+  await p.click('#zoom'); assert.match(await text(p, '#maph'), /^2025 年/); await p.fill('#find', '大安'); assert.equal(await p.$$eval('#heat .r[data-a]', l => l.length), 1); await p.fill('#find', '');
+  // A month in a year that has its own yearbook; picking a district opens that year, and going back returns to the month.
+  await p.focus('#tl'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); assert.match(await text(p, '#maph'), /^2024 年/);
+  await p.click('#map [data-a="大安區"]'); assert.match(await text(p, '#h1'), /大安區 2024 年買賣移轉 2,000 棟/); assert.equal(await p.getAttribute('#what [data-k="ann"]', 'aria-pressed'), 'true'); await fits(p);
+  await p.click('#back'); assert.match(await text(p, '#h1'), /台北市 2024 年 10 月買賣移轉 2,000 棟/);
+  await p.click('#map [data-a="大安區"]'); await p.click('#what [data-k="mon"]'); assert.match(await text(p, '#h1'), /台北市 2024 年 10 月/);
+  await p.click('#range [data-k="1"]'); assert.equal(await p.$eval('#tl', e => +e.getAttribute('aria-valuemax')), 285); await fits(p);
+  await p.click('#what [data-k="tx"]'); assert.match(await text(p, '#h1'), /交易 423 件/); assert.match(await text(p, '#maph'), /^各區交易件數$/); assert.match(await text(p, '#apart'), /兩種統計/);
+}
+p = await browser.newPage(); p.on('pageerror', e => errors.push(e.message)); // no yearbook: say that only the city is known
+await p.route('**/api/v1/series', monthRoute(false)); await p.goto(S + '#overview'); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
+await p.click('#city [data-k="1"]'); assert.match(await text(p, '#h1'), /2,200 棟/); assert.match(await text(p, '#why'), /只有全市數字/); assert.match(await text(p, '#heatn'), /只有全市數字/);
 // Taipei presale cancellations (synthetic API response): city only at first, then districts; New Taipei has no such switch.
 const cq = ['2024Q3', '2024Q4', '2025Q1', '2025Q2', '2025Q3', '2025Q4', '2026Q1', '2026Q2', '2026Q3'];
 const cancelRoute = async r => {
