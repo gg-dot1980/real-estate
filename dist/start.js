@@ -1,5 +1,5 @@
 'use strict';
-// 房市分析的「起始點」：各角色一開始要準備多少錢，以及每個角色的相關頁面。算式在 linkstats.js 的 entry、builder。
+// 買賣租賃的「起始點」：各角色一開始要準備多少錢，以及每個角色的相關頁面。算式在 linkstats.js 的 entry、builder。
 // 價格、租金、成數取自本站已匯入的資料；費率是人工整理，法規或公告改了要改這裡。共用 links.js 的 anData、anDeal，app.js 的 f、ym、group、hasTab、PAGES、H、R、BUILD。
 const PING = 3.305785, SIZE = 30; // 一坪幾平方公尺；試算的房子幾坪
 const REF = {

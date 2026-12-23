@@ -1,7 +1,7 @@
 'use strict';
 // 市場總覽：地圖、時間軸與各區熱度共用同一組狀態 S。數列取自 /api/v1/series，頁面快照取自 /api/v1/snapshot。
 const $ = id => document.getElementById(id);
-const PAGES = [['overview', '市場總覽'], ['analysis', '房市分析'], ['types', '房型價格'], ['index', '價格指數'], ['supply', '供給量'], ['renewal', '都更與社宅'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['buyers', '買方輪廓'], ['land', '公告地價'], ['ages', '屋齡'], ['credit', '房貸與資金'], ['quality', '資料查核']];
+const PAGES = [['analysis', '買賣租賃'], ['overview', '市場總覽'], ['types', '房型價格'], ['index', '價格指數'], ['supply', '供給量'], ['renewal', '都更與社宅'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['buyers', '買方輪廓'], ['land', '公告地價'], ['ages', '屋齡'], ['credit', '房貸與資金'], ['quality', '資料查核']];
 const CITY = ['新北市', '台北市'];
 // 伺服器以批次序辨識版本（ETag），沒有新批次時瀏覽器只問一次就沿用上次的內容。
 const get = path => fetch('api/v1/' + path).then(r => r.ok ? r.json() : Promise.reject(r.status));
@@ -386,14 +386,15 @@ const FEEDS = {
 };
 const NEED = { overview: ['prices', 'rents'], analysis: ['index', 'mortgage', 'transfers', 'supply', 'rents', 'prices'], types: ['types'], index: ['index'], supply: ['supply'], renewal: ['renewal'], causes: ['transfers'], people: ['people', 'income'], buyers: ['buyers'], land: ['land'], ages: ['ages'],
   credit: ['mortgage', 'supply', 'transfers', 'income'], quality: Object.keys(FEEDS) };
-// 房市分析要前四個介面都有資料才算得出來，還沒讀完時先列出。
+// 買賣租賃要前四個介面都有資料才算得出來，還沒讀完時先列出。
 const BASIS = NEED.analysis.slice(0, 4), must = page => page === 'analysis' ? BASIS : NEED[page].slice(0, 1);
 const HAS = { analysis: () => BASIS.some(n => state[n] !== 'done') || anReady(), types: () => TYPES, index: () => N, supply: () => U, renewal: () => W, causes: () => T, people: () => FOLKS, buyers: () => BUY, land: () => G, ages: () => AG };
 const state = {}, jobs = {}; // 各介面：busy 讀取中、done 讀完、failed 讀不到
 let base = location.protocol === 'file:' ? 'off' : 'busy'; // 快照：busy 讀取中、ok 用正式資料、off 用內建快照
 // 還沒讀到的頁先列出，確定沒有資料才拿掉。
 const hasTab = k => !HAS[k] || base !== 'off' && (state[NEED[k][0]] !== 'done' || !!HAS[k]());
-const current = () => { const h = location.hash.slice(1); return PAGES.some(p => p[0] === h) && hasTab(h) ? h : 'overview'; };
+// 首頁是買賣租賃；它沒有資料或介面受阻時改用市場總覽，總覽有內建快照，一定畫得出來。
+const current = () => { const h = location.hash.slice(1); return PAGES.some(p => p[0] === h) && hasTab(h) ? h : hasTab('analysis') ? 'analysis' : 'overview'; };
 const waiting = page => base !== 'off' && NEED[page].some(n => !['done', 'failed'].includes(state[n]));
 let first = Promise.resolve();
 function load(name) {
@@ -406,7 +407,7 @@ function load(name) {
   });
 }
 const loadPage = page => base === 'off' ? null : Promise.all(NEED[page].map(load));
-let shown = 'overview', listed = '';
+let shown = current(), listed = '';
 function tabs(page) {
   const list = PAGES.filter(p => hasTab(p[0])), nav = document.querySelector('nav'), key = page + list.map(p => p[0]);
   if (key === listed) return; listed = key;
@@ -420,7 +421,7 @@ function render() {
   if (data.version) $('ver').textContent = 'v' + data.version.replace(/\.0$/, '');
   $('datadate').textContent = (data.data_date || data.date).replaceAll('-', '/'); // 最近一批驗證通過的資料是哪天取得的
   document.querySelector('.stamp').textContent = (data.origin === 'd1' ? 'D1 已驗證　' : '資料快照　') + data.date + (data.origin === 'd1' ? '' : '　·　' + (base === 'busy' ? '最新資料載入中…' : origin));
-  $('overview').hidden = $('ctl').hidden = !over; $('page').hidden = over;
+  $('ovw').hidden = $('ctl').hidden = !over; $('page').hidden = over;
   if (over) { draw(); if (base === 'busy') $('why').textContent = '最新資料載入中…'; return; }
   X = {}; // 其他頁的變化一律用百分比，不沿用總覽的指標（毛投報率用百分點）
   tip(); title(PAGES.find(p => p[0] === page)[1]);

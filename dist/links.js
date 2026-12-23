@@ -1,5 +1,5 @@
 'use strict';
-// 房市分析頁：買房、租屋、買或租三部分。計算在 linkstats.js，資料取自 index、mortgage、transfers、supply、rents 五個介面，這裡只負責畫面。
+// 買賣租賃頁：買房、租屋、買或租三部分。計算在 linkstats.js，資料取自 index、mortgage、transfers、supply、rents 五個介面，這裡只負責畫面。
 // 共用 app.js 的 f、rate、cl、tip、ym、seg、group、table、N、BUILD、M、T、U、R，與 transfers.js 的 moveSave。
 let RENTS = null; // 房租指數與消費者物價，取自 /api/v1/index 的 rents。沒有時只出現「買房」
 const AN = { city: '台北市', tab: 'buy', pair: 'ltv|sale', scene: 'half', open: false, input: {}, tabs: [['buy', '買房'], ['rent', '租屋'], ['cmp', '買或租']],
