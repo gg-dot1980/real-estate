@@ -340,11 +340,12 @@ async function history(db, metrics, seq) {
   return out;
 }
 
-// Housing supply, both cities, whole history: monthly permits (建照 build, 使照 use; ㎡ and cases) quarterly unsold new homes and half-yearly low-use homes.
-// Missing periods stay null.
+// Housing supply, both cities, whole history: monthly permits (建照 build, 使照 use; ㎡ and cases) quarterly unsold new homes and half-yearly low-use homes,
+// and the presale projects filed each quarter, by district (newcases: the page adds up the districts). Missing periods stay null.
 export async function supply(db, env = {}) {
   const seq = await headSeq(db), out = await history(db, ['home_permit_floor', 'home_permit_cases', 'unsold_new_homes', 'low_use_homes'], seq);
-  return { complete: !!(out.home_permit_floor || out.unsold_new_homes || out.low_use_homes), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+  const newcases = await history(db, ['taipei_presale_cases', 'taipei_presale_homes', 'ntpc_presale_cases', 'ntpc_presale_homes', 'ntpc_presale_list_cases', 'ntpc_presale_list_homes'], seq);
+  return { complete: !!(out.home_permit_floor || out.unsold_new_homes || out.low_use_homes), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out, newcases };
 }
 
 // Mortgages and affordability: new-loan ratio and rate per city (聯徵中心), the national house-loan rate, new lending and loan balances (央行), burden and price-to-income (內政部).
@@ -432,9 +433,10 @@ export async function people(db, env = {}) {
 }
 
 // Income and jobs next to home prices. survey: disposable income per household, both cities and the country. tax: assessed income per filing unit, 41 districts.
+// owners: people holding homes taxed as not owner-occupied, by number of such homes, each city on its own.
 // price: existing-home unit price per calendar year, the monthly medians weighted by their deals; only years with all twelve months.
 export async function income(db, env = {}) {
-  const seq = await headSeq(db), { household_income: S, district_income: T, unemployment_rate: J } = await history(db, ['household_income', 'district_income', 'unemployment_rate'], seq);
+  const seq = await headSeq(db), { household_income: S, district_income: T, unemployment_rate: J, extra_home_owners: O } = await history(db, ['household_income', 'district_income', 'unemployment_rate', 'extra_home_owners'], seq);
   const rows = (await db.prepare(`SELECT o.area,o.period,o.value,m.sample FROM observations o JOIN observation_meta m USING(${KEY}) JOIN batches b ON b.seq=m.batch_seq
     WHERE o.metric='home_unit_price' AND o.segment='existing' AND b.status='verified' AND b.seq<=? ORDER BY o.revision`).bind(seq).all()).results;
   const cells = new Map(rows.map(r => [r.area + '|' + r.period, r])), months = new Set(rows.map(r => r.period)), price = { years: [], values: {}, deals: {} };
@@ -445,7 +447,7 @@ export async function income(db, env = {}) {
     price.values[a].push(n ? +(sum / n).toFixed(2) : null); price.deals[a].push(n);
   }
   const flat = d => d && { periods: d.periods, values: d.values, source_url: d.source_url };
-  return { complete: !!(S || T || J), batch_seq: seq, version: env.RE_APP_VERSION || null, survey: flat(S) || null, tax: flat(T) || null, jobless: flat(J) || null, price: price.years.length ? price : null };
+  return { complete: !!(S || T || J || O), batch_seq: seq, version: env.RE_APP_VERSION || null, survey: flat(S) || null, tax: flat(T) || null, jobless: flat(J) || null, owners: flat(O) || null, price: price.years.length ? price : null };
 }
 
 // Registered buildings by age band, per district, one snapshot a month. Taipei has no undated band: its source files those under 50 years and over.

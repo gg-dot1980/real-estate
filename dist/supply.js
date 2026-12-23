@@ -25,7 +25,8 @@ function supplyWhy() {
 }
 function supplyPage() {
   const { fl, un, lo, pct, roll: R } = supplySeries(), city = (h, fn) => `<div class="cols">${SUPPLY.cities.map(c => `<div><h3 style="margin-top:16px">${c}</h3>${fn(c)}</div>`).join('')}</div>`;
-  let h = `<div class="bar" style="padding-top:24px"><p class="mute">這些統計只到縣市，沒有行政區數字。兩市口徑和刻度相同，可以直接比較。</p><div class="seg" id="srange" role="group" aria-label="期間"></div></div>`;
+  let h = `<div class="bar" style="padding-top:24px"><p class="mute">${NC ? '預售新案有各行政區的數字，其他統計只到縣市' : '這些統計只到縣市，沒有行政區數字'}。兩市圖表的刻度相同。</p><div class="seg" id="srange" role="group" aria-label="期間"></div></div>`;
+  if (NC) h += ncPart();
   if (un) h += group('待售新成屋', `<p>屋齡 5 年內、還維持第一次登記、可能要賣但還沒賣掉的房子。內政部每半年公布兩季，不是每月資料，目前可查到 ${yq(un.periods[0])}。</p>` + city('', c => {
     const v = un.values[c].all, i = v.length - 1, y = rate(v[i - 4], v[i], 0), q = rate(v[i - 1], v[i], 0);
     return `<div class="big">${f(v[i])}<small>宅</small></div><p class="mute">比去年同季 <b class="${cl(y)}">${grow(y)}</b>　比上季 <b class="${cl(q)}">${grow(q)}</b></p><svg class="sup" data-c="${c}" data-t="un" role="img" aria-label="${c}待售新成屋，最近一季 ${f(v[i])} 宅"></svg>`;
@@ -51,7 +52,8 @@ function supplyYears(fl) {
 function supplyDraw() {
   seg('srange', [[5, '近 5 年'], [10, '近 10 年'], [0, '全部']], SUPPLY.years, x => { SUPPLY.years = +x; render(); });
   const { fl, un, lo, pct, roll: R } = supplySeries(), H = 210, up = 14, dn = 24, lf = 56, rt = 8;
-  document.querySelectorAll('svg.sup').forEach(s => {
+  ncDraw();
+  document.querySelectorAll('svg.sup:not(.nc)').forEach(s => {
     const c = s.dataset.c, t = s.dataset.t, bars = t !== 'fl', half = t === 'lo', d = { un, lo, fl }[t], from = cut(d.periods, { un: 4, lo: 2, fl: 12 }[t]), P = d.periods.slice(from), n = P.length;
     const one = x => half ? pct[x] : un.values[x].all, unit = v => half ? v.toFixed(2) + '%' : f(v) + ' 宅';
     const lines = bars ? [['all', one(c).slice(from)]] : Object.keys(SUPPLY.kinds).map(k => [k, R[c][k].slice(from)]);

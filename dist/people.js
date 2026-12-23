@@ -115,9 +115,26 @@ function earnPage() {
     h += group('房價跑得比收入快嗎', `<p>和 ${a} 年相比，中古屋單價與家庭可支配所得各漲了多少。兩者都沒有扣掉物價。</p><div class="key">${col('中古屋單價', 'var(--k0)')}${col('可支配所得', 'var(--k1)')}</div><div class="cols">${FOLK.cities.map(c => { const p = turn(E.cost(c, b), E.cost(c, a)), q = turn(E.pay(c, b), E.pay(c, a)); return `<div><h3 style="margin-top:16px">${c}</h3><div class="facts"><div><span>${b} 年中古屋單價</span><b>${f(E.cost(c, b))} 萬元/坪</b><span>比 ${a} 年 ${grow(p)}</span></div><div><span>${b} 年每戶可支配所得</span><b>${wanY(E.pay(c, b))}</b><span>比 ${a} 年 ${grow(q)}</span></div></div><svg class="sup" data-t="earn" data-c="${c}" role="img" aria-label="${c}中古屋單價與可支配所得，和 ${a} 年相比的變化"></svg></div>`; }).join('')}</div><p>所得是家庭收支調查的中位數，抽樣調查，單一年度的小幅變動不要太在意。單價是各月中位數依成交件數加權的全年平均，會受當年成交的房屋組成影響。</p><small><a target="_blank" rel="noopener" href="${EARN.survey.source_url}">主計總處家庭收支調查 ↗</a>　${b} 年</small><br><button id="earncsv" style="margin-top:12px">下載每年 CSV</button>`); }
   if (D) h += group('各區的房價與所得漲幅', `<p>${D.from} 年到 ${D.to} 年。最後一欄是房價漲幅減所得漲幅，越高代表房價漲得比當地所得快越多。</p>${`<div class="fit">${table(['行政區', D.to + ' 年所得（萬元）', '所得漲幅', '房價漲幅', '差距（百分點）'], D.rows.map(r => [r.a, (r.now / 10).toFixed(1), grow(r.pay), r.cost == null ? '—' : grow(r.cost), `<b>${signed(r.gap, 1)}</b>`]))}</div>`}<p>所得是綜合所得稅每個申報戶的中位數，依戶籍地計算。它不含免稅和分離課稅的所得，也不等於家庭收入，所以金額不要和上面的可支配所得比較。${D.from} 年以前算法不同，不能接在一起。稅務資料大約晚兩年半公布。中古屋成交任一年不到 ${FOLK.fewPrice} 件的區，不計算房價漲幅。</p><small><a target="_blank" rel="noopener" href="${EARN.tax.source_url}">財政部財政資訊中心 ↗</a>　${D.to} 年</small><br><button id="earntab" style="margin-top:12px">下載這張表 CSV</button>`);
   if (J) { const n = J.periods.length - 1; h += group('失業率', `<div class="cols">${FOLK.cities.map(c => { const v = J.values[c].all, d = v[n - 2] == null ? null : Math.round((v[n] - v[n - 2]) * 10) / 10; return `<div><h3 style="margin-top:16px">${c}</h3><div class="big">${v[n].toFixed(1)}<small>%</small></div><p class="mute">${d == null ? '' : d ? `比去年同期${d > 0 ? '高' : '低'} ${Math.abs(d).toFixed(1)} 個百分點` : '和去年同期相同'}　全國 ${J.values['全國'].all[n].toFixed(1)}%</p><svg class="sup" data-t="jobless" data-c="${c}" role="img" aria-label="${c}失業率，最近一期 ${v[n].toFixed(1)}%"></svg></div>`; }).join('')}</div><p>每半年一個數字，是抽樣調查，兩市差 0.1、0.2 個百分點不算有差別。</p><small><a target="_blank" rel="noopener" href="${J.source_url}">主計總處人力資源調查 ↗</a>　${yh(J.periods[n])}</small>`); }
-  return h;
+  return h + ownPage();
+}
+// 非自住房屋持有人數：兩市各自歸戶，不能相加。戶數只算非自住的房子，所以不稱為多屋族。
+const OWN = [['h1', '1 戶'], ['h2', '2 戶'], ['h3', '3 戶'], ['h4', '4 戶'], ['h5', '5 戶以上']];
+const ownSum = (c, i, from = 0) => OWN.slice(from).reduce((s, [k]) => s + EARN.owners.values[c][k][i], 0);
+function ownPage() {
+  const O = EARN.owners; if (!O) return '';
+  const n = O.periods.length - 1, a = O.periods[0], b = O.periods[n], fact = (t, c, from) => `<div><span>${t}</span><b>${f(ownSum(c, n, from))} 人</b><span>${n ? `比 ${a} 年度 ${grow(turn(ownSum(c, n, from), ownSum(c, 0, from)))}` : ''}</span></div>`;
+  return group('非自住房屋持有人數', `<p>${b} 年度，名下有「非自住」住家用房屋的人，也就是房屋稅不是按自住或公益出租課的房子。${n ? `線圖是人數和 ${a} 年度相比的變化。` : ''}</p>${n ? `<div class="key">${swatch('var(--k0)', '只有 1 戶的人')}${swatch('var(--k1)', '有 2 戶以上的人')}</div>` : ''}<div class="cols">${FOLK.cities.map(c => `<div><h3 style="margin-top:16px">${c}</h3><div class="facts">${fact('全部', c, 0)}${fact('2 戶以上', c, 1)}${fact('5 戶以上', c, 4)}</div>${n ? `<svg class="sup" data-t="own" data-c="${c}" role="img" aria-label="${c}非自住房屋持有人數，和 ${a} 年度相比的變化"></svg>` : ''}</div>`).join('')}</div>
+<div class="fit">${table(['持有戶數', ...FOLK.cities.flatMap(c => [c, `比 ${a}`])], OWN.map(([k, t]) => [t, ...FOLK.cities.flatMap(c => { const v = O.values[c][k]; return [f(v[n]), n ? grow(turn(v[n], v[0])) : '—']; })]))}</div>
+<ul class="own"><li>戶數只算非自住的房子，不含自住的。所以「1 戶」的人可能另外還有自己住的房子。</li><li>兩市分開統計，在兩市都有房子的人各算一次，所以兩個數字不能相加。在其他縣市的房子也不算在內。</li><li>不含公司等法人持有的房屋，也不含多人共有的房屋。</li><li>${b} 年度是 ${b - 1} 年 7 月到 ${b} 年 6 月。財政部從 2025 年度起只公布全國數字，兩市的資料停在 2024 年度。</li></ul>
+<small><a target="_blank" rel="noopener" href="${O.source_url}">財政部財政資訊中心 ↗</a>　${b} 年度</small><br><button id="owncsv" style="margin-top:12px">下載每年 CSV</button>`);
+}
+function ownDraw() {
+  const O = EARN.owners; if (!O) return;
+  if (O.periods.length > 1) folkCharts('own', O.periods, c => [['只有 1 戶', 'var(--k0)', i => O.values[c].h1[i]], ['2 戶以上', 'var(--k1)', i => ownSum(c, i, 1)]].map(([name, color, get]) => ({ name, color, v: O.periods.map((_, i) => turn(get(i), get(0))), say: i => f(get(i)) + ' 人' })), { step: 10 });
+  $('owncsv').onclick = () => moveSave(`non-owner-occupied-home-owners-${O.periods[0]}-${O.periods.at(-1)}.csv`, [['年度', '城市', '合計（人）', ...OWN.map(([, t]) => t)], ...O.periods.flatMap((p, i) => FOLK.cities.map(c => [p, c, ownSum(c, i), ...OWN.map(([k]) => O.values[c][k][i])]))]);
 }
 function earnDraw() {
+  ownDraw();
   const E = earnBase(), J = EARN.jobless, D = earnRows();
   if (E) {
     const a = E.years[0];
@@ -128,6 +145,6 @@ function earnDraw() {
   if (J) folkCharts('jobless', J.periods, c => [{ name: '失業率', color: 'var(--k1)', v: J.values[c].all }], { step: 1, rel: false });
 }
 function earnQuality() {
-  const line = (n, t, d, org) => d ? `<div class="line"><b>${n}</b>　<span class="tag">已接入</span><p>${t}</p><small><a target="_blank" rel="noopener" href="${d.source_url}">${org} ↗</a></small></div>` : '', { survey: S, tax: T, jobless: J } = EARN;
-  return group('所得與就業', line('兩市每戶可支配所得', S && `${ym(S.periods[0])}到 ${ym(S.periods.at(-1))}，每年一次，抽樣調查，沒有行政區數字。`, S, '主計總處') + line('41 區每個申報戶所得', T && `${ym(T.periods[0])}到 ${ym(T.periods.at(-1))}，每年一次。更早的算法不同，不收錄。`, T, '財政部財政資訊中心') + line('兩市失業率', J && `${yh(J.periods[0])}到${yh(J.periods.at(-1))}，每半年一次，沒有行政區數字。`, J, '主計總處'));
+  const line = (n, t, d, org) => d ? `<div class="line"><b>${n}</b>　<span class="tag">已接入</span><p>${t}</p><small><a target="_blank" rel="noopener" href="${d.source_url}">${org} ↗</a></small></div>` : '', { survey: S, tax: T, jobless: J, owners: O } = EARN;
+  return group('所得與就業', line('兩市每戶可支配所得', S && `${ym(S.periods[0])}到 ${ym(S.periods.at(-1))}，每年一次，抽樣調查，沒有行政區數字。`, S, '主計總處') + line('41 區每個申報戶所得', T && `${ym(T.periods[0])}到 ${ym(T.periods.at(-1))}，每年一次。更早的算法不同，不收錄。`, T, '財政部財政資訊中心') + line('兩市失業率', J && `${yh(J.periods[0])}到${yh(J.periods.at(-1))}，每半年一次，沒有行政區數字。`, J, '主計總處') + line('兩市非自住房屋持有人數', O && `${O.periods[0]} 到 ${O.periods.at(-1)} 年度，沒有行政區數字。財政部從 2025 年度起只公布全國數字，不再分縣市。`, O, '財政部財政資訊中心'));
 }

@@ -127,6 +127,21 @@ for (const [name, viewport] of [['supply-wide', { width: 1280, height: 900 }], [
   const [d2] = await Promise.all([p.waitForEvent('download'), p.click('#supcsv')]); assert.equal(d2.suggestedFilename(), 'home-permits-200601-202610.csv');
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /住宅供給量[\s\S]*2020 年下半年到2025 年下半年/); await fits(p);
 }
+// New presale projects (synthetic): Taipei has no homes per district, New Taipei switches from the city report to the case list.
+const nq = Array.from({ length: 12 }, (_, i) => `${2023 + Math.floor((i + 3) / 4)}Q${(i + 3) % 4 + 1}`), nc = (periods, values) => ({ unit: '', periods, values: Object.fromEntries(Object.entries(values).map(([a, v]) => [a, { all: periods.map((_, i) => v + i) }])), source_url: 'https://land.gov.taipei/' });
+const newRoute = async r => r.fulfill({ json: { complete: true, series: { unsold_new_homes: { unit: '宅', periods: qs, values: { 台北市: { all: qs.map(() => 3000) }, 新北市: { all: qs.map(() => 20000) } }, source_url: 'https://www.moi.gov.tw/' } }, newcases: {
+  taipei_presale_cases: nc(nq, { 大安區: 2, 中正區: 4 }), taipei_presale_homes: nc(nq.slice(4), { 台北市: 1500 }), ntpc_presale_cases: nc(nq.slice(0, 7), { 板橋區: 10, 林口區: 20 }), ntpc_presale_homes: nc(nq.slice(0, 7), { 板橋區: 1000, 林口區: 2000 }),
+  ntpc_presale_list_cases: nc(nq, { 板橋區: 9, 林口區: 19 }), ntpc_presale_list_homes: nc(nq, { 板橋區: 900, 林口區: 1900 }) } } });
+for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 }]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/supply', newRoute); await p.goto(S + '#supply'); await p.waitForSelector('svg.nc rect[rx]');
+  const body = await text(p, '#page'); assert.match(body, /台北市　2026 年第 3 季\s*1,507戶/); assert.match(body, /新北市　2026 年第 3 季\s*2,822戶/); assert.match(body, /只出到 2025 年第 2 季/); assert.match(body, /最近 7 季，清冊的案數少 6%、戶數少 7%/); await fits(p);
+  const drawn = c => p.$eval(`svg.nc[data-c="${c}"]`, s => [s.querySelectorAll('rect[rx]').length, s.querySelectorAll('rect[opacity=".45"]').length, s.querySelectorAll('rect[fill="url(#nchatch)"]').length]);
+  assert.deepEqual(await drawn('台北市'), [8, 0, 4]); assert.deepEqual(await drawn('新北市'), [12, 5, 0]);
+  await p.click('#ncshow [data-k="cases"]'); assert.deepEqual(await drawn('台北市'), [12, 0, 0]); assert.match(await text(p, '#page'), /新北市　2026 年第 3 季\s*50案/); await fits(p);
+  const [csv] = await Promise.all([p.waitForEvent('download'), p.click('#nccsv')]); assert.equal(csv.suggestedFilename(), 'presale-new-projects.csv');
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /預售新案　新北市清冊/); await fits(p);
+}
 // Transfer causes (synthetic API response): hidden without data, one missing month, gifts missing in early years, a district with few sales.
 const kinds = { sale: 4000, auction: 40, inherit: 1200, gift: 500, spouse: 300 }, moved = k => Object.fromEntries(Object.entries(kinds).map(([s, v]) => [s, pm.map((_, i) => i === 200 && s === 'inherit' ? null : v * k)]));
 const yearOf = (k, early) => Object.fromEntries(Object.entries(kinds).map(([s, v]) => [s, [early && (s === 'gift' || s === 'spouse') ? null : v * k, v * k]]));
@@ -190,6 +205,7 @@ for (const [name, viewport] of [['index-wide', { width: 1280, height: 900 }], ['
   await p.route('**/api/v1/index', indexRoute); await p.goto(S + '#index'); await p.waitForFunction(() => document.querySelector('svg.sup path'));
   assert.match(await text(p, '#why'), /台北市 2026 年 9 月比去年同月漲 5\.0%，新北市 2026 年 6 月比去年同月漲 5\.0%/);
   assert.match(await text(p, '#page'), /63\.00點2025 年＝100/); // the official value, not the converted one
+  assert.deepEqual(await p.$$eval('#page h2', l => l.map(e => e.textContent)), ['兩市走勢', '各類住宅的價格指數', '分區', '營造成本']); // cost is not a home price, so it comes last
   const ends = await p.$$eval('svg[data-i="both"] path', l => l.map(e => e.getAttribute('d').split(/[ML]/).filter(Boolean).pop().split(' ').map(Number)));
   assert.equal(ends[0][1], ends[1][1]); assert.ok(ends[1][0] < ends[0][0]); // same change on a common base; the later months of New Taipei stay empty
   assert.match(await text(p, '#page'), /大安區126\.00.*中山區90\.00−10\.0%/);
@@ -293,19 +309,24 @@ const folkCity = k => ({ households: months.map((_, i) => 1000 * k + i * 2), you
 const folkRoute = r => r.fulfill({ json: { complete: true, source_url: 'https://data.gov.tw/dataset/77132', moves_url: 'https://data.gov.tw/dataset/77144', periods: months, cities: { 台北市: folkCity(1), 新北市: folkCity(2) }, points: ['2025-12', '2026-11'], years: ['2025'], recent: { from: '2025-12', to: '2026-11' },
   districts: byArea((a, i) => ({ households: [1000, 1010], young: [300, 290], work: [1500, 1490], old: [400, 420], net: [5], recent: { in: 100 + i, out: 120 } })), sales: { transfers: { 2024: rates(1.25), 2025: rates(1) }, deals: { from: '2025-09', to: '2026-08', now: rates(.4), before: rates(.5) } } } });
 const pay = k => ({ median: [100, 110, 120].map(x => x * 1e4 * k), mean: [120, 130, 140].map(x => x * 1e4 * k) });
-const earnRoute = r => r.fulfill({ json: { complete: true, survey: { periods: ['2023', '2024', '2025'], values: { 台北市: pay(1.2), 新北市: pay(1), 全國: pay(.9) }, source_url: 'https://www.stat.gov.tw/a' }, tax: { periods: ['2023', '2024'], values: byArea((a, i) => ({ median: [500, 550], mean: [900, 950] })), source_url: 'https://data.gov.tw/dataset/103066' }, jobless: { periods: ['2025H1', '2025H2', '2026H1'], values: Object.fromEntries(['台北市', '新北市', '全國'].map(a => [a, { all: [3.4, 3.4, 3.3] }])), source_url: 'https://data.gov.tw/dataset/6640' },
+const owners = { periods: ['2020', '2021', '2022', '2023', '2024'], source_url: 'https://www.fia.gov.tw/singlehtml/43?cntId=9efe346a459c449d8111084e20386759', values: {
+  台北市: { h1: [46748, 46080, 46923, 47907, 49479], h2: [6363, 6182, 6110, 6131, 6127], h3: [1829, 1799, 1770, 1687, 1659], h4: [767, 722, 695, 670, 676], h5: [897, 871, 832, 805, 778] },
+  新北市: { h1: [54384, 55691, 59675, 63519, 66194], h2: [10504, 10434, 10415, 10531, 10187], h3: [3533, 3495, 3387, 3385, 3131], h4: [1612, 1569, 1558, 1565, 1401], h5: [1771, 1704, 1684, 1672, 1446] } } };
+const earnRoute = r => r.fulfill({ json: { complete: true, survey: { periods: ['2023', '2024', '2025'], values: { 台北市: pay(1.2), 新北市: pay(1), 全國: pay(.9) }, source_url: 'https://www.stat.gov.tw/a' }, tax: { periods: ['2023', '2024'], values: byArea((a, i) => ({ median: [500, 550], mean: [900, 950] })), source_url: 'https://data.gov.tw/dataset/103066' }, jobless: { periods: ['2025H1', '2025H2', '2026H1'], values: Object.fromEntries(['台北市', '新北市', '全國'].map(a => [a, { all: [3.4, 3.4, 3.3] }])), source_url: 'https://data.gov.tw/dataset/6640' }, owners,
   price: { years: ['2023', '2024', '2025'], values: { ...byArea(() => [50, 60, 65]), 台北市: [80, 90, 100], 新北市: [40, 50, 60] }, deals: { ...byArea(a => a === '平溪區' ? [3, 3, 3] : [500, 500, 500]), 台北市: [9000, 9000, 9000], 新北市: [9000, 9000, 9000] } } } });
 for (const [name, viewport] of [['people-wide', { width: 1280, height: 900 }], ['people-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/people', folkRoute); await p.route('**/api/v1/income', earnRoute); await p.goto(S + '#people'); await p.waitForSelector('#fmap path');
   assert.match(await text(p, '#why'), /2025 年，每千戶買賣移轉：台北市 21\.4 棟，新北市 26\.9 棟/); assert.equal(await p.$$eval('#fmap path[data-a]', l => l.length), 41); assert.match(await p.$eval('#fmap [data-a="平溪區"]', e => e.getAttribute('fill')), /hatch/);
-  assert.match(await text(p, '#page'), /和 2023 年相比/); assert.match(await text(p, '#page'), /貢寮區55\.0\+10\.0%\+20\.0%\+10\.0/); assert.match(await text(p, '#page'), /平溪區55\.0\+10\.0%——/); assert.equal(await p.$$eval('#page svg.sup path', l => l.length), 10);
+  assert.match(await text(p, '#page'), /和 2023 年相比/); assert.match(await text(p, '#page'), /貢寮區55\.0\+10\.0%\+20\.0%\+10\.0/); assert.match(await text(p, '#page'), /平溪區55\.0\+10\.0%——/); assert.equal(await p.$$eval('#page svg.sup path', l => l.length), 14);
+  assert.match(await text(p, '#page'), /非自住房屋持有人數/); assert.match(await text(p, '#page'), /全部82,359 人比 2020 年度 \+14\.7%2 戶以上16,165 人比 2020 年度 −7\.2%5 戶以上1,446 人比 2020 年度 −18\.4%/); assert.match(await text(p, '#page'), /不能相加/);
+  if (shots) await (await p.$('svg[data-t="own"] >> xpath=ancestor::article')).screenshot({ path: `${shots}/owners-${name}.png` });
   await fits(p); await shot(p, name);
   await p.selectOption('#fyear', '2024'); assert.match(await text(p, '#why'), /2024 年/);
   await p.click('#fwhat [data-k="deals"]'); assert.match(await text(p, '#why'), /2025 年 9 月到 2026 年 8 月，每千戶中古屋成交/); assert.equal(await p.$('#fyear'), null);
   await p.click('#fcity [data-k="台北市"]'); assert.equal(await p.$$eval('#fmap path[data-a]', l => l.length), 12); await p.selectOption('#fsort', 'old'); assert.equal(await p.$eval('#fsort', e => e.value), 'old'); await fits(p);
-  for (const [id, re] of [['fcsv', /新北市,板橋區/], ['earncsv', /2025,1440000,1680000,100/], ['earntab', /台北市,大安區,550,10\.0,20\.0,10\.0/], ['ftrend', /2026-11,/], ['ftab', /台北市,/]]) { const [d] = await Promise.all([p.waitForEvent('download'), p.click('#' + id)]); assert.match(readFileSync(await d.path(), 'utf8'), re); }
-  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /雙北 41 區戶數與年齡別人口/); assert.match(await text(p, '#page'), /41 區每個申報戶所得/); await fits(p);
+  for (const [id, re] of [['fcsv', /新北市,板橋區/], ['earncsv', /2025,1440000,1680000,100/], ['owncsv', /2024,台北市,58719,49479,6127,1659,676,778/], ['earntab', /台北市,大安區,550,10\.0,20\.0,10\.0/], ['ftrend', /2026-11,/], ['ftab', /台北市,/]]) { const [d] = await Promise.all([p.waitForEvent('download'), p.click('#' + id)]); assert.match(readFileSync(await d.path(), 'utf8'), re); }
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /雙北 41 區戶數與年齡別人口/); assert.match(await text(p, '#page'), /41 區每個申報戶所得/); assert.match(await text(p, '#page'), /兩市非自住房屋持有人數/); await fits(p);
 }
 // Pages together: the current tab is on screen on a phone, and each city keeps its colour from page to page.
 p = await browser.newPage({ viewport: { width: 360, height: 800 } }); p.on('pageerror', e => errors.push(e.message));
