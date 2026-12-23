@@ -89,7 +89,7 @@ const anRow = (o, tag, attr = '') => `<${tag} ${attr}><span>${AN.names[o.x]} →
 function anBuy() {
   const r = anRoles(AN.city), late = POLICY.filter(p => LS.qi(p[0].slice(0, 7)) > r.K);
   return group('誰和誰一起動', `<p>都和一年前同一季相比。箭頭是時間先後，不代表前者造成後者。點一條線或一列看細節。</p><div class="cols anc"><div><svg id="annet" role="group" aria-label="四個項目的先後關係圖"></svg>${anKinds()}<div class="rl" id="anlist"></div></div><div id="andet" aria-live="polite"></div></div>`)
-    + group('現在對誰比較難', `<p>以${anQ(r.K)}為準，和自己過去十年的每一季比。越靠右，代表比越多季難。這是條件的難易度，不是意願。</p><div class="cols">${r.list.map(x => anCard(x, r.K)).join('')}</div>`)
+    + group('現在對誰比較難', `<p>以 ${anQ(r.K)}為準，和自己過去十年的每一季比。越靠右，代表比越多季難。這是條件的難易度，不是意願。</p><div class="cols">${r.list.map(x => anCard(x, r.K)).join('')}</div>`)
     + group('政策時間點', `${late.length ? `<p>標「還沒反映」的措施，生效時間晚於上面難易度用的資料期。</p>` : ''}${anPolicy(late)}`);
 }
 function anPolicy(late) {
@@ -111,8 +111,21 @@ function anRent() {
 }
 function anCmp() {
   const c = AN.city, g = anGap(c), k = Math.max(...g.keys()), s = anData().C[c];
-  return group('投報率對照房貸利率', `<p>${anQ(k)}推估毛投報率 ${anYield(c).est.get(k).toFixed(2)}%，新承做房貸利率 ${s.rate.get(k).toFixed(2)}%。圓點是實價登錄算出的實際投報率。</p><div class="key"><span><i style="background:var(--on)"></i>推估毛投報率</span><span><i style="background:var(--k0)"></i>房貸利率</span><span><i class="ring"></i>實際投報率</span></div><svg class="sup" id="angap" role="img" aria-label="推估毛投報率與房貸利率走勢"></svg><p>投報率是用整間房價算的。貸款 7 成時，租金仍可能高於房貸利息，但自備款也有成本。</p>`)
+  return group('投報率對照房貸利率', `<p>${anQ(k)}推估毛投報率 ${anYield(c).est.get(k).toFixed(2)}%，新承做房貸利率 ${s.rate.get(k).toFixed(2)}%。圓點是實價登錄算出的單季投報率。</p><div class="key"><span><i style="background:var(--on)"></i>推估毛投報率</span><span><i style="background:var(--k0)"></i>房貸利率</span><span><i class="ring"></i>單季投報率</span></div><svg class="sup" id="angap" role="img" aria-label="推估毛投報率與房貸利率走勢"></svg><p>投報率是用整間房價算的。貸款 7 成時，租金仍可能高於房貸利息，但自備款也有成本。</p>`)
+    + anDistricts()
     + group('買和租，哪個花得少', `<p>同一間 30 坪的房子。前五項的預設值取自官方資料，後五項是假設，請換成你的條件。</p><div class="cols"><form id="anform" class="fm"></form><div id="anres" aria-live="polite"></div></div>`);
+}
+// 各區近四季投報率減全市房貸利率。近四季資料還沒匯入時不出現。件數不到 30 的區不列。
+const AN_FEW = 30;
+function anDistrictRows(c) {
+  const Y = R?.year, k = Y ? Y.areas[c]?.y.findLastIndex(v => v != null) ?? -1 : -1, rate = k < 0 ? null : anData().C[c].rate.get(LS.qi(Y.periods[k])); if (rate == null) return null;
+  const all = areas(c === '台北市' ? 1 : 0).map(a => [a, Y.areas[a]?.y[k] ?? null, Y.areas[a]?.yn[k] ?? 0]), rows = all.filter(r => r[1] != null && r[2] >= AN_FEW).sort((a, b) => b[1] - a[1]);
+  return { p: Y.periods[k], rate, rows, few: all.length - rows.length };
+}
+function anDistricts() {
+  const d = anDistrictRows(AN.city); if (!d?.rows.length) return '';
+  const max = Math.max(...d.rows.map(r => Math.abs(r[1] - d.rate)), .1);
+  return group('各區投報率和房貸利率差多少', `<p>到 ${ym(d.p)}為止的近四季毛投報率，減全市房貸利率 ${d.rate.toFixed(2)}%，單位是百分點。${d.few ? `不到 ${AN_FEW} 件的 ${d.few} 區不列。` : ''}</p><div class="dr h"><span></span><span class="two-ends"><span>低於利率</span><span>高於利率</span></span><span>差距</span><span>件數</span></div>${d.rows.map(([a, y, n]) => { const v = y - d.rate; return `<div class="dr"><span>${a}</span><div><u></u><i style="width:${50 * Math.abs(v) / max}%;${v < 0 ? 'right' : 'left'}:50%;background:${v < 0 ? 'var(--d6)' : 'var(--d0)'}"></i></div><b>${anSign(v)}</b><span>${f(n)}</span></div>`; }).join('')}<p>出租和成交的房子不一定同一類，所以只看大概高低。</p>`);
 }
 function anMethod(tab) {
   const p = (t, x) => `<p><b>${t}</b>${x}</p>`, link = (d, n) => d ? `<a target="_blank" rel="noopener" href="${d.source_url}">${n} ↗</a>` : '', e = tab === 'cmp' && anYield(AN.city);
@@ -228,7 +241,9 @@ function anLags(s, o) {
 // ---------- 買或租試算 ----------
 function anDefaults(c) {
   const s = anData().C[c], k = Math.max(...s.yield.keys()), last = m => s[m].get(Math.max(...s[m].keys()));
-  return { price: Math.round(s.price.get(k) * 30), yield: s.yield.get(k), ltv: +(s.ltv.get(k) ?? last('ltv')).toFixed(1), rate: s.rate.get(k) ?? last('rate'), rentUp: +(LS.growth(s.rent) ?? 1).toFixed(1), term: 30, stay: 10, invest: 2, hold: .5, trade: 4 };
+  // 有近四季資料就用近四季，和市場總覽一致，也比單季穩定。
+  const Y = R.year, j = Y?.areas[c]?.y.findLastIndex(v => v != null) ?? -1, pooled = j >= 0 && Y.areas[c].p[j] != null;
+  return { price: Math.round((pooled ? Y.areas[c].p[j] : s.price.get(k)) * 30), yield: pooled ? Y.areas[c].y[j] : s.yield.get(k), ltv: +(s.ltv.get(k) ?? last('ltv')).toFixed(1), rate: s.rate.get(k) ?? last('rate'), rentUp: +(LS.growth(s.rent) ?? 1).toFixed(1), term: 30, stay: 10, invest: 2, hold: .5, trade: 4 };
 }
 function anForm() {
   const x = AN.input[AN.city] ||= anDefaults(AN.city);
@@ -254,7 +269,7 @@ function anSave(tab) {
   const head = list => ['城市', '先看的項目', '後看的項目', '判斷', '落後季數', '相關係數', '可能範圍下限', '可能範圍上限', '配對季數', '巧合機會', '校正後', ...list[0].parts.map(z => z.name)];
   if (tab === 'buy') { const r = anRoles(c); return moveSave(`housing-analysis-buying-${file}.csv`, [head(anRel()), ...rel(anOf(anRel(), c)), [], ['城市', '季', '角色', '分數', '不同算法最低', '不同算法最高', '指標', '範圍', '數值', '一年前', '比過去多少季難%', '比較季數'], ...r.list.flatMap(o => o.items.map(i => [c, q(r.K), o.name, v(o.score, 1), v(o.lo, 1), v(o.hi, 1), i.label, i.scope || c, v(i.now, 3), v(i.prev, 3), v(i.pc, 1), i.n]))]); }
   if (tab === 'rent') { const a = LS.pct(s.rent), b = LS.pct(s.cpi); return moveSave(`housing-analysis-renting-${file}.csv`, [head(anRentRel()), ...rel(anOf(anRentRel(), c)), [], ['季', `${anRentName(c)}房租指數年增%`, '全國消費者物價年增%'], ...[...a.keys()].sort((x, y) => x - y).map(k => [q(k), v(a.get(k), 2), v(b.get(k), 2)])]); }
-  const e = anYield(c).est; moveSave(`housing-analysis-buy-or-rent-${file}.csv`, [['季', '推估毛投報率%', '實際毛投報率%', '新承做房貸利率%', '推估差距（百分點）'], ...[...e.keys()].sort((x, y) => x - y).map(k => [q(k), v(e.get(k), 3), s.yield.get(k), s.rate.get(k), s.rate.has(k) ? v(e.get(k) - s.rate.get(k), 3) : ''])]);
+  const e = anYield(c).est; moveSave(`housing-analysis-buy-or-rent-${file}.csv`, [['季', '推估毛投報率%', '實際毛投報率%', '新承做房貸利率%', '推估差距（百分點）'], ...[...e.keys()].sort((x, y) => x - y).map(k => [q(k), v(e.get(k), 3), s.yield.get(k), s.rate.get(k), s.rate.has(k) ? v(e.get(k) - s.rate.get(k), 3) : '']), ...(anDistrictRows(c)?.rows.length ? [[], ['行政區', `近四季毛投報率%（到${anDistrictRows(c).p}）`, '件數', '全市房貸利率%'], ...anDistrictRows(c).rows.map(r => [...r, anDistrictRows(c).rate])] : [])]);
 }
 function anQuality() {
   if (!RENTS) return '';
