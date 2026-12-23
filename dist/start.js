@@ -24,10 +24,25 @@ const DEED = {
   台北市: { v: 1939585e3 / 32089, t: '2024 年平均每件買賣契稅，含非住宅（臺北市稅捐統計年報）', u: 'https://www-ws.gov.taipei/001/Upload/336/relfile/16016/4162/c58a67dd-a80d-46ab-aad9-6826c819202b.pdf' },
   新北市: { v: 2521192818 / 45387, t: '2025 年 1 到 11 月平均每件買賣契稅，含非住宅（新北市稅捐稽徵處）', u: 'https://www.tax.ntpc.gov.tw/dl-6851-0b2f3415aad54bf2b4cef7607bcb0242.html' },
 };
-// 都市更新用的官方造價，鋼筋混凝土造 11 到 15 層。指數變動超過 2.5% 的部分才調整，兩市規定相同。
+// 都市更新用的官方造價，每個代表建物用的單價在 MODEL。指數變動超過 2.5% 的部分才調整，兩市規定相同。
 const BUILT = {
-  台北市: { unit: 49300 * PING, base: '2023-11', index: 'taipei', t: '每平方公尺 49,300 元，中高級建材（臺北市都市更新處，2024 年 2 月）', u: 'https://www-ws.gov.taipei/Download.ashx?u=LzAwMS9VcGxvYWQvNDU5L3JlbGZpbGUvMjI2MTQvNzkzMjYzOC83NWEyMDg0NC05NTA2LTQ1NmMtYTU0Mi01ZTYxODJhMTZlMWUucGRm&n=6Ie65YyX5biC6YO95biC5pu05paw5LqL5qWtKOmHjeW7uuWNgOautSnlu7rnr4nnianlt6XnqIvpgKDlg7nopoHpoIVfMTEzMDIucGRm&icon=..pdf' },
-  新北市: { unit: 147815, base: '2023-04', index: 'national', t: '每坪 147,815 元，總樓地板 2,500 到 7,500 坪（新北市都市更新基準，2023 年 8 月）', u: 'https://uract.nlma.gov.tw/uploads/rule/B310212-11208.pdf' },
+  台北市: { base: '2023-11', index: 'taipei', t: '臺北市都市更新處，2024 年 2 月，中高級建材', u: 'https://www-ws.gov.taipei/Download.ashx?u=LzAwMS9VcGxvYWQvNDU5L3JlbGZpbGUvMjI2MTQvNzkzMjYzOC83NWEyMDg0NC05NTA2LTQ1NmMtYTU0Mi01ZTYxODJhMTZlMWUucGRm&n=6Ie65YyX5biC6YO95biC5pu05paw5LqL5qWtKOmHjeW7uuWNgOautSnlu7rnr4nnianlt6XnqIvpgKDlg7nopoHpoIVfMTEzMDIucGRm&icon=..pdf' },
+  新北市: { base: '2023-04', index: 'national', t: '新北市都市更新基準，2023 年 8 月', u: 'https://uract.nlma.gov.tw/uploads/rule/B310212-11208.pdf' },
+};
+// 建商試算用的代表建物，依每戶總價（萬元，含車位）分級。做法和更新方式在 README「建商的代表建物」。
+// 成交：deals 筆，unit 每坪單價、ping 坪數（不含車位）、car 車位 [坪, 萬元]、carRate 買車位的比例、share 公設比 [%, 筆數]。建案：projects 案，floors、homes 是中位數，down 地下層數 [層, 查到的案數]。cost 每坪造價，over 地下室加成。
+const MODEL = {
+  mid: { 台北市: 4256, 新北市: 2182 }, max: { 台北市: 10000, 新北市: 5000 }, cover: { 台北市: 96, 新北市: 98 },
+  台北市: [
+    { from: 1000, deals: 1116, projects: 80, floors: 13, band: '11 到 15 層', bandCases: 52, down: [3, 73], homes: 55, kind: '鋼筋混凝土造', kindOf: '同樓層 52 案中有 50 案', ping: 20.2, unit: 110.3, car: null, carRate: 36, share: [35.3, 382], cost: 49300 * PING, costText: '每平方公尺 49,300 元', over: .026 },
+    { from: 3000, deals: 2442, projects: 113, floors: 15, band: '11 到 15 層', bandCases: 59, down: [4, 100], homes: 82, kind: '鋼筋混凝土造', kindOf: '同樓層 59 案中有 53 案', ping: 32.7, unit: 119.4, car: [9.8, 310], carRate: 87, share: [33.8, 486], cost: 49300 * PING, costText: '每平方公尺 49,300 元', over: .039 },
+    { from: 6000, deals: 1038, projects: 56, floors: 22, band: '21 到 25 層', bandCases: 28, down: [4, 50], homes: 93, kind: '鋼骨鋼筋混凝土造', kindOf: '同樓層 28 案中有 9 案，另有 16 案沒有寫明構造', ping: 48.6, unit: 143.7, car: [11.5, 420], carRate: 96, share: [34.2, 286], cost: 68700 * PING, costText: '每平方公尺 68,700 元', over: .038 },
+  ],
+  新北市: [
+    { from: 1000, deals: 2244, projects: 111, floors: 12, band: '11 到 15 層', bandCases: 64, down: [3, 27], homes: 75, kind: '鋼筋混凝土造', kindOf: '同樓層 64 案中有 61 案', ping: 22.5, unit: 56.5, car: [8.4, 200], carRate: 63, share: [34.5, 1116], cost: 155248, costText: '每坪 155,248 元，總樓地板未滿 2,500 坪', over: 0 },
+    { from: 1700, deals: 4829, projects: 163, floors: 14, band: '11 到 15 層', bandCases: 100, down: [3, 33], homes: 126, kind: '鋼筋混凝土造', kindOf: '同樓層 100 案中有 99 案', ping: 28.1, unit: 73.0, car: [8.6, 235], carRate: 86, share: [34.5, 1437], cost: 147815, costText: '每坪 147,815 元，總樓地板 2,500 到 7,500 坪', over: 0 },
+    { from: 3000, deals: 2001, projects: 49, floors: 24, band: '21 到 25 層', bandCases: 22, down: [4, 10], homes: 176, kind: '鋼筋混凝土造', kindOf: '同樓層 22 案中有 17 案', ping: 40.0, unit: 87.2, car: [9.9, 280], carRate: 98, share: [34.8, 568], cost: 178036, costText: '每坪 178,036 元，總樓地板 2,500 到 7,500 坪', over: 0 },
+  ],
 };
 const MIX = [['材料', 64.567], ['人工', 28.713], ['機具', 6.72]]; // 三項合計 100
 const FEES = { ads: [3, 7], admin: [1.5, 3], tax: [.5, 1.2], design: [2, 3], profit: [14, 26], years: 3, interest: 3 };
@@ -42,16 +57,19 @@ function roleLinks(role) {
 
 // ---------- 滑桿 ----------
 // 總價每格 100 萬元，月租每格 1,000 元。預設是該市的中位數（取最接近的一格）。房屋總價拉到央行高價住宅門檻的兩倍，到門檻（含）貸款最高 4 成。
-// 建商固定用 30 坪和一般大樓造價，高總價不適用，只到門檻的 95%，不足一格的捨去。門檻或成數由央行公告，調整時改 LUXURY。
+// 建商的上限在 MODEL.max，更高的成交太少。門檻或成數由央行公告，調整時改 LUXURY。
 const LUXURY = { from: '2026-12-18', at: { 台北市: 8000, 新北市: 7000 }, ltv: 40, href: 'https://www.cbc.gov.tw/tw/cp-302-197347-b0c83-1.html' };
-const dealTop = Object.fromEntries(Object.entries(LUXURY.at).map(([c, v]) => [c, v * 2])), makeTop = Object.fromEntries(Object.entries(LUXURY.at).map(([c, v]) => [c, Math.floor(v * .95 / 100) * 100]));
-const DIAL = { deal: { min: 500, max: dealTop, step: 100, unit: '萬元', name: '房屋總價' }, make: { min: 1000, max: makeTop, step: 100, unit: '萬元', name: '一戶預售屋總價' }, rent: { min: 5000, max: { 台北市: 150000, 新北市: 150000 }, step: 1000, unit: '元', name: '每月租金' } };
+const dealTop = Object.fromEntries(Object.entries(LUXURY.at).map(([c, v]) => [c, v * 2]));
+const DIAL = { deal: { min: 500, max: dealTop, step: 100, unit: '萬元', name: '房屋總價' }, make: { min: 1000, max: MODEL.max, step: 100, unit: '萬元', name: '一戶預售屋總價' }, rent: { min: 5000, max: { 台北市: 150000, 新北市: 150000 }, step: 1000, unit: '元', name: '每月租金' } };
 const dialState = {}, dialFit = (k, c, v) => { const d = DIAL[k]; return Math.min(d.max[c], Math.max(d.min, Math.round(v / d.step) * d.step)); };
-const dialMid = { deal: c => anDeal(c).p * SIZE, make: c => startSale(c).sale * SIZE, rent: c => startRent(c).v };
+const dialMid = { deal: c => anDeal(c).p * SIZE, make: c => MODEL.mid[c], rent: c => startRent(c).v };
 const dialAt = (k, c) => dialState[c + k] ?? dialFit(k, c, dialMid[k](c));
 const dialText = (k, v) => `${f(v)} ${DIAL[k].unit}`, dialSaid = (k, c, v) => dialText(k, v) + (k === 'deal' && v >= LUXURY.at[c] ? '，已到高價住宅門檻' : ''), dialMove = k => `${f(DIAL[k].step)} ${DIAL[k].unit}`;
 // 門檻的位置。拖動鈕寬 16 px，兩端各內縮一半。
-const dialGate = (k, c) => { if (k !== 'deal') return ''; const d = DIAL[k], at = (LUXURY.at[c] - d.min) / (d.max[c] - d.min); return `<span class="gate" style="left:calc(8px + (100% - 16px) * ${at.toFixed(4)})">高價住宅 ${f(LUXURY.at[c])} 萬</span>`; };
+const dialGate = (k, c) => {
+  const d = DIAL[k], mark = (v, t) => `<span class="gate" style="left:calc(8px + (100% - 16px) * ${((v - d.min) / (d.max[c] - d.min)).toFixed(4)})">${t}</span>`;
+  return k === 'deal' ? mark(LUXURY.at[c], `高價住宅 ${f(LUXURY.at[c])} 萬`) : k === 'make' ? MODEL[c].slice(1).map(m => mark(m.from, f(m.from) + ' 萬')).join('') : '';
+};
 // 同一種金額可能出現在兩段（買方和賣方），所以用 class 和 data-dial，不用 id。
 const dial = (k, c) => `<div class="dial" data-dial="${k}"><div class="dl"><span>${DIAL[k].name}</span><output>${dialText(k, dialAt(k, c))}</output></div><div class="dr2"><button type="button" data-by="-1" aria-label="減少 ${dialMove(k)}">−</button><div class="tr">${dialGate(k, c)}<input type="range" min="${DIAL[k].min}" max="${DIAL[k].max[c]}" step="${DIAL[k].step}" value="${dialAt(k, c)}" aria-label="${DIAL[k].name}" aria-valuetext="${dialSaid(k, c, dialAt(k, c))}"></div><button type="button" data-by="1" aria-label="增加 ${dialMove(k)}">＋</button></div><div class="two-ends"><span>${dialText(k, DIAL[k].min)}</span><button type="button" class="mid" data-by="0">回到中位數</button><span>${dialText(k, DIAL[k].max[c])}</span></div></div>`;
 function dialBind(c, draw) {
@@ -78,13 +96,14 @@ function startRent(c) {
   for (const [d, pooled] of [[R?.year, true], [R, false]]) { const a = d?.areas?.[c]?.t, j = a ? a.findLastIndex(v => v != null) : -1; if (j >= 0) return { v: a[j], period: d.periods[j], pooled }; }
   return null;
 }
-// 預售屋近 12 個月每月中位數的平均（每坪萬元）與調整到最近的營造費。
-function startSale(c) {
-  const P = H?.areas?.[c]?.presale?.u, b = BUILT[c], I = BUILD?.[b.index]; if (!P || !I) return null;
-  const last = P.map((v, i) => [H.periods[i], v]).filter(r => r[1] != null).slice(-12), from = I.values['總指數'][I.periods.indexOf(b.base)], now = I.values['總指數'].at(-1); if (last.length < 12 || !from || !now) return null;
-  return { sale: last.reduce((a, r) => a + r[1], 0) / last.length, build: LS.indexed(b.unit, now / from) / 1e4, from: last[0][0], to: last.at(-1)[0], month: I.periods.at(-1) };
+// 總價落在哪一級，就用那一級的代表建物；同一級每坪單價不變，坪數隨總價變。
+const modelAt = (c, price) => MODEL[c].findLast(m => price >= m.from);
+function startBuilder(c, price = dialAt('make', c)) {
+  const b = BUILT[c], I = BUILD?.[b.index]; if (!I) return null;
+  const from = I.values['總指數'][I.periods.indexOf(b.base)], now = I.values['總指數'].at(-1); if (!from || !now) return null;
+  const m = modelAt(c, price), [carPing, carPrice] = m.car || [0, 0], ping = (price - carPrice) / m.unit, area = ping + carPing; // 造價算的是總樓地板，所以連車位的面積一起算
+  return { ...LS.builder({ sale: price / area, build: LS.indexed(m.cost, now / from) * (1 + m.over) / 1e4, ...FEES }), m, price, ping, area, month: I.periods.at(-1) };
 }
-function startBuilder(c) { const s = startSale(c); return s && { ...LS.builder({ sale: dialAt('make', c) / SIZE, build: s.build, ...FEES }), from: s.from, to: s.to, month: s.month, median: s.sale }; }
 
 // ---------- 堆疊直條圖 ----------
 // parts：[名稱, 金額（萬元）, 顏色]，從下往上疊，間隔 2 px。名稱和金額寫在旁邊，太小的段用引線拉開。
@@ -127,11 +146,12 @@ const VIEW = {
       + '<p class="mute">圖上的仲介費取 3.5%。2016 年以前買的房子，賣掉時多半不適用房地合一稅，改算財產交易所得。</p>' + (all >= LUXURY.at[c] ? '<p class="mute">查不到高價住宅單獨的仲介費率，這裡沿用一般說法。</p>' : '')];
   },
   maker(c) {
-    const b = startBuilder(c), n = v => v * SIZE, price = n(b.sale), other = b.build * MIX[2][1] / 100 + b.design[0], later = b.build + b.design[0] + b.ads[0] + b.admin[0] + b.interest, low = b.land <= 0;
+    const b = startBuilder(c), m = b?.m, n = v => v * b.area, price = b.price, other = b.build * MIX[2][1] / 100 + b.design[0], later = b.build + b.design[0] + b.ads[0] + b.admin[0] + b.interest, low = b.land <= 0;
     const rows = [['土地', b.land, b.landRange], ...MIX.map(([m, w]) => [`營造：${m}`, b.build * w / 100]), ['設計', ...b.design], ['廣告與代銷', ...b.ads], ['管理和稅捐', ...b.admin], ['利息', b.interest], ['建商利潤', ...b.profit]];
-    return [low ? `一戶賣 ${f(Math.round(price))} 萬元，付不出營造等成本，沒有錢可以買土地。` : `一戶賣 ${f(Math.round(price))} 萬元，買土地約 ${f(Math.round(n(b.land)))} 萬元，後續費用約 ${f(Math.round(n(later)))} 萬元，利潤約 ${f(Math.round(n(b.profit[0])))} 萬元。`, low ? '' : `<div class="stks">${stack('起始點：先付', [['土地', n(b.land), C1]])}${stack('後續：蓋和賣', [['材料', n(b.build * MIX[0][1] / 100), C2], ['人工', n(b.build * MIX[1][1] / 100), C5], ['廣告代銷', n(b.ads[0]), C3], ['利息', n(b.interest), 'var(--d5)'], ['管理和稅', n(b.admin[0]), C4], ['其他', n(other), 'var(--d2)']])}${stack('合計，就是房價', [['土地', n(b.land), C1], ['後續費用', n(later), C2], ['利潤', n(b.profit[0]), C5]])}</div><p>「其他」是機具和設計。</p>`,
-      rows.map(([m, v, r]) => costLine(m, `${wanOf(Math.max(0, n(v)))} 萬元`, `${(100 * v / b.sale).toFixed(1)}%${r ? `，${wanOf(Math.max(0, n(r[0])))} 到 ${wanOf(Math.max(0, n(r[1])))}` : ''}`)).join('')
-      + `<div class="refs">${refOf(['官方造價', `${BUILT[c].t}，鋼筋混凝土造 11 到 15 層，依營造工程物價指數調整到 ${ym(b.month)}`, BUILT[c].u])}${[REF.weight, REF.guild, REF.rule].map(refOf).join('')}${refOf(['本站假設', `從買地到賣完 ${FEES.years} 年，年利率 ${FEES.interest}%。沒有找到台灣官方公布的建商成本結構`])}</div>`];
+    const shown = startModel(c, b);
+    return [low ? `一戶賣 ${f(Math.round(price))} 萬元，付不出營造等成本，沒有錢可以買土地。` : `一戶賣 ${f(Math.round(price))} 萬元，買土地約 ${f(Math.round(n(b.land)))} 萬元，後續費用約 ${f(Math.round(n(later)))} 萬元，利潤約 ${f(Math.round(n(b.profit[0])))} 萬元。`, shown + (low ? '' : `<div class="stks">${stack('起始點：先付', [['土地', n(b.land), C1]])}${stack('後續：蓋和賣', [['材料', n(b.build * MIX[0][1] / 100), C2], ['人工', n(b.build * MIX[1][1] / 100), C5], ['廣告代銷', n(b.ads[0]), C3], ['利息', n(b.interest), 'var(--d5)'], ['管理和稅', n(b.admin[0]), C4], ['其他', n(other), 'var(--d2)']])}${stack('合計，就是房價', [['土地', n(b.land), C1], ['後續費用', n(later), C2], ['利潤', n(b.profit[0]), C5]])}</div><p>「其他」是機具和設計。</p>`),
+      startModels(c, b) + '<h4>每一項成本</h4>' + rows.map(([m, v, r]) => costLine(m, `${wanOf(Math.max(0, n(v)))} 萬元`, `${(100 * v / b.sale).toFixed(1)}%${r ? `，${wanOf(Math.max(0, n(r[0])))} 到 ${wanOf(Math.max(0, n(r[1])))}` : ''}`)).join('')
+      + `<div class="refs">${refOf(['官方造價', `${m.costText}（${BUILT[c].t}，${m.kind} ${m.band}）${m.over ? `，地下室較深加計約 ${(m.over * 100).toFixed(1)}%` : ''}，依營造工程物價指數調整到 ${ym(b.month)}`, BUILT[c].u])}${[REF.weight, REF.guild, REF.rule].map(refOf).join('')}${refOf(['本站假設', `從買地到賣完 ${FEES.years} 年，年利率 ${FEES.interest}%。沒有找到台灣官方公布的建商成本結構`])}</div>`];
   },
   tenant(c) {
     const m = dialAt('rent', c), yuan = v => f(Math.round(v)) + ' 元';
@@ -144,6 +164,21 @@ const VIEW = {
       costLine('仲介費', `最多 ${yuan(m * 1.5)}`, '1.5 個月', REF.agent) + costLine('先收到的押金', `最多 ${yuan(m * 2)}`, '2 個月', REF.deposit) + costLine('一年要報稅的租金', yuan(m * 12 * .57), '年租金的 57%', REF.rented)];
   },
 };
+// 代表建物的示意圖：地面上幾層、地下幾層。
+function modelPicture(m) {
+  const h = 6, w = 64, top = 10, ground = top + m.floors * h, bar = (y, x, wide, color) => `<rect x="${x}" y="${y}" width="${wide}" height="${h - 1.5}" fill="${color}"/>`;
+  return `<svg class="tower" viewBox="0 0 170 ${ground + m.down[0] * h + 8}" role="img" aria-label="地上 ${m.floors} 層，地下 ${m.down[0]} 層">${Array.from({ length: m.floors }, (_, i) => bar(top + i * h, 18, w, C2)).join('')}<path d="M4 ${ground}H96" stroke="var(--ink)"/>${Array.from({ length: m.down[0] }, (_, i) => bar(ground + 2 + i * h, 10, w + 16, C4)).join('')}<text class="nm" x="104" y="${top + m.floors * h / 2 + 4}">地上 ${m.floors} 層</text><text class="nm" x="104" y="${ground + 2 + m.down[0] * h / 2 + 4}">地下 ${m.down[0]} 層</text></svg>`;
+}
+const modelSpan = (c, i) => { const next = MODEL[c][i + 1]; return next ? `${f(MODEL[c][i].from)} 到 ${f(next.from)} 萬元` : `${f(MODEL[c][i].from)} 萬元以上`; };
+function startModel(c, b) {
+  const m = b.m, row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  return `<div class="model">${modelPicture(m)}<div><h3>假設的建案：每戶 ${modelSpan(c, MODEL[c].indexOf(m))}</h3><dl>${row('構造', m.kind)}${row('整棟戶數', `${m.homes} 戶`)}${row('這一戶', `約 ${b.ping.toFixed(1)} 坪，不含車位`)}${row('其中公設', `約 ${(b.ping * m.share[0] / 100).toFixed(1)} 坪，公設比 ${m.share[0]}%`)}${row('車位', m.car ? `1 個，${m.car[0]} 坪，${m.car[1]} 萬元` : '不含，多數人沒有買')}${row('每坪售價', `${m.unit.toFixed(1)} 萬元，不含車位`)}</dl></div></div><p class="mute">滑桿跨過 ${MODEL[c].slice(1).map(x => f(x.from)).join(' 或 ')} 萬元時會換成另一棟代表建物，所以坪數、造價和土地會一起跳動，不是市場在那個價格突然改變。同一級距內每坪售價固定，坪數隨總價增減。</p>`;
+}
+function startModels(c, b) {
+  const M = MODEL[c], line = (k, v) => `<tr><th scope="row">${k}</th>${M.map((m, i) => `<td${m === b.m ? ' class="now"' : ''}>${v(m, i)}</td>`).join('')}</tr>`;
+  return `<h4>${c}三種代表建物</h4><div class="scroll"><table class="models"><thead><tr><th>每戶總價</th>${M.map((m, i) => `<th scope="col">${modelSpan(c, i)}</th>`).join('')}</tr></thead><tbody>${line('地上樓層', m => `${m.floors} 層<br><small>${m.projects} 案中位數，${m.bandCases} 案是 ${m.band}</small>`)}${line('地下樓層', m => `${m.down[0]} 層<br><small>查到執照的 ${m.down[1]} 案</small>`)}${line('構造', m => `${m.kind}<br><small>${m.kindOf}</small>`)}${line('整棟戶數', m => `${m.homes} 戶`)}${line('每戶坪數', m => `${m.ping.toFixed(1)} 坪<br><small>${f(m.deals)} 筆成交</small>`)}${line('公設比', m => `${m.share[0]}%<br><small>${f(m.share[1])} 筆新成屋</small>`)}${line('每坪售價', m => `${m.unit.toFixed(1)} 萬元`)}${line('有買車位', m => `${m.carRate}%`)}${line('官方造價', m => m.costText)}</tbody></table></div>`
+    + `<p class="mute">數字是中位數。樓層、構造、坪數、單價和車位取自實價登錄預售屋，2025 年 5 月到 2026 年 8 月成交；每案依成交總價的中位數歸到一個級距。戶數取自預售備查建案清冊。${c === '台北市' ? '地下樓層取自建造執照摘要。' : '地下樓層取自使用執照存根，只查得到已完工的建案，3,000 萬元以上只有 10 案，參考性較低。'}預售登錄沒有公設面積，公設比改用同一總價級距、完工 2 年內的新成屋計算，公設包含樓梯、電梯和機房，不含車位。${c === '新北市' ? '級距讓三級的成交占比和台北市相近，約 2.5 成、5 成、2 成。' : ''}滑桿到 ${f(MODEL.max[c])} 萬元為止，涵蓋約 ${MODEL.cover[c]}% 的預售成交，更高的成交太少。</p><div class="refs">${refOf(['官方資料', '實價登錄和預售備查建案清冊（內政部）', 'https://plvr.land.moi.gov.tw/DownloadOpenData'])}${c === '台北市' ? refOf(['官方資料', '建造執照摘要（臺北市建築管理工程處）', ['https://data.gov.tw/dataset/128204', 'https://data.gov.tw/dataset/128200']]) : refOf(['官方資料', '建築執照存查（新北市政府工務局）', 'https://data.gov.tw/dataset/123639'])}</div>`;
+}
 const DIAL_PARTS = { deal: ['buyer', 'seller'], make: ['maker'], rent: ['tenant', 'owner'] };
 function startDeal(c) {
   const d = anDeal(c); if (!d) return '';
@@ -151,8 +186,8 @@ function startDeal(c) {
   return startBlock('起始點：買方', '買方', `拖動滑桿，看不同總價要準備多少錢。${mid}`, 'deal', c, 'buyer') + startBlock('起始點：賣方', '賣方與屋主', '總價和買方共用同一個滑桿。', 'deal', c, 'seller');
 }
 function startMake(c) {
-  const s = startSale(c); if (!s) return '';
-  return startBlock('起始點：建商', '建商', `一戶 ${SIZE} 坪，錢花在哪裡。預設用${c}預售屋每坪 ${s.sale.toFixed(1)} 萬元，是 ${ym(s.from)}到 ${ym(s.to)}每月中位數的平均。土地是用房價扣掉其他成本和利潤倒推的，誤差最大。滑桿只到 ${f(makeTop[c])} 萬元，因為一般大樓的造價和成本比例不適用高價住宅。`, 'make', c, 'maker');
+  if (!startBuilder(c, MODEL.mid[c])) return '';
+  return startBlock('起始點：建商', '建商', `賣一戶預售屋，錢花在哪裡。總價含車位，每個級距用一棟代表建物試算，預設是${c}預售成交的中位數 ${f(MODEL.mid[c])} 萬元，取最接近的一格。土地是用房價扣掉其他成本和利潤倒推的，誤差最大。`, 'make', c, 'maker');
 }
 function startLease(c) {
   const r = startRent(c); if (!r) return '';
@@ -162,7 +197,7 @@ function startDraw(c) {
   const draw = k => DIAL_PARTS[k].forEach(n => { const live = document.querySelector(`[data-part="${n}"]`); if (!live) return; const [say, a, b] = VIEW[n](c); document.querySelector(`[data-say="${n}"]`).textContent = say; live.innerHTML = a; document.querySelector(`[data-more="${n}"]`).innerHTML = b; });
   Object.keys(DIAL_PARTS).forEach(draw); dialBind(c, k => { draw(k); if (k === 'deal') $('why').textContent = anWhy(); });
 }
-const startHow = tab => tab === 'buy' ? `<p><b>起始點：買方</b>自備款是房價減掉平均貸款。總價到央行的高價住宅門檻（台北 8,000 萬、新北 7,000 萬元，2026/12/18 起）改用上限 4 成，已經不高於 4 成時不變。高價住宅沒有寬限期，這裡本來就從第一個月開始還本金。貸款 30 年本息平均攤還，利率用同一季的新承做房貸利率。總額用 1.5% 仲介費，印花稅和登記費用最高值。每月的持有費用是房價的 0.5% 除以 12。沒有算裝潢、搬家、保險和銀行手續費。</p><p><b>起始點：建商</b>房價 ÷（1＋利潤率）÷（1＋利息率）－ 營造、設計、廣告銷售、管理和稅捐＝土地。利息率＝年利率 ×（土地占比＋建物占比的一半）× 年數。費率取範圍的中間值，再用最低和最高算出範圍。造價是整棟樓地板的平均，直接當成每坪銷售面積的造價，不隨滑桿改變。車位的收入和成本沒有分開算。</p>`
+const startHow = tab => tab === 'buy' ? `<p><b>起始點：買方</b>自備款是房價減掉平均貸款。總價到央行的高價住宅門檻（台北 8,000 萬、新北 7,000 萬元，2026/12/18 起）改用上限 4 成，已經不高於 4 成時不變。高價住宅沒有寬限期，這裡本來就從第一個月開始還本金。貸款 30 年本息平均攤還，利率用同一季的新承做房貸利率。總額用 1.5% 仲介費，印花稅和登記費用最高值。每月的持有費用是房價的 0.5% 除以 12。沒有算裝潢、搬家、保險和銀行手續費。</p><p><b>起始點：建商</b>房價 ÷（1＋利潤率）÷（1＋利息率）－ 營造、設計、廣告銷售、管理和稅捐＝土地。利息率＝年利率 ×（土地占比＋建物占比的一半）× 年數。費率取範圍的中間值，再用最低和最高算出範圍。造價用代表建物的官方單價，乘上一戶連車位的坪數。車位的售價和造價都算在內。高樓蓋得比較久，這裡仍一律用 3 年，利息可能偏低。</p>`
   : tab === 'rent' ? '<p><b>起始點：租客和房東</b>預設是全市整戶月租的中位數，不分坪數，所以和「買或租」用 30 坪估算的月租不同。押金和仲介費都用法定上限，實際可以更少。</p>' : '';
 function startRows(c, tab) {
   const b = tab === 'buy' && startBuyer(c), r = (n, lo, hi, u) => [c, n, +lo.toFixed(2), +hi.toFixed(2), u], out = [];
@@ -170,6 +205,6 @@ function startRows(c, tab) {
   const m0 = tab === 'rent' && startRent(c) && dialAt('rent', c);
   if (m0) out.push(r('月租', m0, m0, '元'), r('租客：押金', 0, m0 * 2, '元'), r('租客：第一個月租金', m0, m0, '元'), r('租賃仲介費（雙方合計）', 0, m0 * 1.5, '元'));
   const m = tab === 'buy' && startBuilder(c);
-  if (m) out.push(r('建商：土地', ...m.landRange, '萬元/坪'), r('建商：營造', m.build, m.build, '萬元/坪'), r('建商：設計', ...m.design[1], '萬元/坪'), r('建商：廣告與代銷', ...m.ads[1], '萬元/坪'), r('建商：管理和稅捐', ...m.admin[1], '萬元/坪'), r('建商：利息', m.interest, m.interest, '萬元/坪'), r('建商：利潤', ...m.profit[1], '萬元/坪'));
+  if (m) out.push(r('建商：一戶總價', m.price, m.price, '萬元'), r('建商：土地', ...m.landRange.map(v => v * m.area), '萬元'), r('建商：營造', m.build * m.area, m.build * m.area, '萬元'), r('建商：設計', ...m.design[1].map(v => v * m.area), '萬元'), r('建商：廣告與代銷', ...m.ads[1].map(v => v * m.area), '萬元'), r('建商：管理和稅捐', ...m.admin[1].map(v => v * m.area), '萬元'), r('建商：利息', m.interest * m.area, m.interest * m.area, '萬元'), r('建商：利潤', ...m.profit[1].map(v => v * m.area), '萬元'));
   return out.length ? [['城市', '起始點項目', '低', '高', '單位'], ...out, []] : [];
 }
