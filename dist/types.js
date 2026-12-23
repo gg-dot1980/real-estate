@@ -50,7 +50,7 @@ function typePage() {
 function tyHistory(a) {
   if (!a || TY.more[a]) return;
   TY.more[a] = 'busy';
-  fetch('api/v1/types?area=' + encodeURIComponent(a), { cache: 'no-store', credentials: 'same-origin' }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => { TY.more[a] = d.series[a] || {}; }).catch(() => { TY.more[a] = 'failed'; }).then(() => { if (location.hash === '#types' && TY.area === a) { tyLine(); if (TY.more[a] === 'failed') delete TY.more[a]; } });
+  get('types?area=' + encodeURIComponent(a)).then(d => { TY.more[a] = d.series[a] || {}; }).catch(() => { TY.more[a] = 'failed'; }).then(() => { if (location.hash === '#types' && TY.area === a) { tyLine(); if (TY.more[a] === 'failed') delete TY.more[a]; } });
 }
 function tyLine() {
   const k = tyKey(), P = TYPES.periods, get = d => P.map((_, i) => d?.[k]?.n[i] >= FEW ? d[k].v[i] : null), more = TY.more[TY.area];

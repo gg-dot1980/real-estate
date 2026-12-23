@@ -1,7 +1,7 @@
 // 雙北房市觀測站 server. Bindings: HOUSING_DB (D1), ASSETS (static dist/),
 // RE_DEV_PUBLIC_KEY (secret, Slime DEV Ed25519 public key), optional RE_SITE_HOST, RE_READ_TOKEN, RE_APP_VERSION.
 import { verifyRequest, AuthError } from './auth.js';
-import { importBatch, recordChecks, upsertReleases, listObservations, status, snapshot, series, prices, supply, rents, mortgage, buyers, transfers, people, income, land, priceIndex, ages, renewal, types, InputError } from './store.js';
+import { importBatch, recordChecks, upsertReleases, listObservations, headSeq, status, snapshot, series, prices, supply, rents, mortgage, buyers, transfers, people, income, land, priceIndex, ages, renewal, types, InputError } from './store.js';
 import { LIMITS } from './registry.js';
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
@@ -18,6 +18,26 @@ const READ = { '/api/v1/status': (db, q, env) => status(db, env), '/api/v1/obser
   '/api/v1/ages': (db, q, env) => ages(db, env),
   '/api/v1/types': (db, q, env) => types(db, env, q),
   '/api/v1/renewal': (db, q, env) => renewal(db, env) };
+// Page data changes only when a batch is verified or the code changes, so version + batch sequence identify a response (ETag).
+// A returning browser gets 304 after one short query; other visitors share the text kept in this isolate until the next batch.
+const LIVE = ['/api/v1/status', '/api/v1/observations'];
+const memo = new WeakMap(); // database binding -> { tag, bodies }
+async function pageData(request, env, path, q) {
+  const db = env.HOUSING_DB, tagOf = seq => `W/"${env.RE_APP_VERSION}-${seq}"`;
+  const send = (body, tag, code = 200) => new Response(body, { status: code, headers: { ...HEADERS, 'cache-control': 'private, no-cache', etag: tag } });
+  const key = [path, q.get('range') || '', q.get('area') || ''].join('|'), seen = request.headers.get('if-none-match'), kept = memo.get(db);
+  if (env.RE_APP_VERSION && (seen || kept?.bodies.has(key))) {
+    const tag = tagOf(await headSeq(db)), same = t => t.replace(/^\s*W\//, '').trim() === tag.slice(2);
+    if (seen?.split(',').some(same)) return send(null, tag, 304);
+    if (kept?.tag === tag && kept.bodies.has(key)) return send(kept.bodies.get(key), tag);
+  }
+  const out = await READ[path](db, q, env), body = JSON.stringify(out);
+  if (!env.RE_APP_VERSION) return json(out);
+  const tag = tagOf(out.batch_seq), now = memo.get(db);
+  if (now?.tag === tag) now.bodies.set(key, body); else memo.set(db, { tag, bodies: new Map([[key, body]]) });
+  return send(body, tag);
+}
+
 const WRITE = { 'POST /api/v1/dev/batches': importBatch, 'POST /api/v1/dev/checks': recordChecks, 'POST /api/v1/dev/releases': upsertReleases,
   'GET /api/v1/dev/whoami': async () => ({ ok: true }),
   'GET /api/v1/dev/audit': async db => ({ rows: (await db.prepare('SELECT id,at,key_id,method,path,outcome,detail FROM audit ORDER BY id DESC LIMIT 100').all()).results }) };
@@ -62,10 +82,18 @@ async function maintenance(request, env, route) {
   }
 }
 
+// Files are linked as name?v=<version>. Kept by the browser for a day, but only when this worker is that version:
+// during a release an old worker may still answer for the new address, and that answer must not stick.
+async function asset(request, env, url) {
+  const res = await env.ASSETS.fetch(request);
+  if (res.status !== 200 || !env.RE_APP_VERSION || url.searchParams.get('v') !== env.RE_APP_VERSION) return res;
+  const out = new Response(res.body, res); out.headers.set('cache-control', 'public, max-age=86400'); return out;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname.replace(/\/+$/, '') || '/';
-    if (!path.startsWith('/api/')) return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
+    if (!path.startsWith('/api/')) return env.ASSETS ? await asset(request, env, url) : new Response('Not found', { status: 404 });
     if (!env.HOUSING_DB) return fail(503, 'housing_db_not_bound');
     try {
       if (path.startsWith('/api/v1/dev/')) {
@@ -76,7 +104,7 @@ export default {
       if (!READ[path]) return fail(404, 'not_found');
       if (request.method !== 'GET' && request.method !== 'HEAD') return fail(405, 'read_only');
       if (env.RE_READ_TOKEN && request.headers.get('authorization') !== 'Bearer ' + env.RE_READ_TOKEN) return fail(401, 'read_token_required');
-      return json(await READ[path](env.HOUSING_DB, url.searchParams, env));
+      return LIVE.includes(path) ? json(await READ[path](env.HOUSING_DB, url.searchParams, env)) : await pageData(request, env, path, url.searchParams);
     } catch (e) {
       if (e instanceof InputError) return fail(e.status, e.code, e.detail);
       return fail(500, 'internal_error');

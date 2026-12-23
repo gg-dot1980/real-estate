@@ -331,7 +331,7 @@ for (const [name, viewport] of [['people-wide', { width: 1280, height: 900 }], [
 // Pages together: the current tab is on screen on a phone, and each city keeps its colour from page to page.
 p = await browser.newPage({ viewport: { width: 360, height: 800 } }); p.on('pageerror', e => errors.push(e.message));
 for (const [k, r] of [['transfers', moveRoute], ['land', landRoute], ['index', indexRoute], ['people', folkRoute], ['income', earnRoute], ['ages', ageRoute], ['renewal', r => r.fulfill({ json: renewData })]]) await p.route('**/api/v1/' + k, r);
-await p.goto(S + '#index'); await p.waitForFunction(() => document.querySelector('svg.sup path'));
+await p.goto(S + '#index'); await p.waitForFunction(() => document.querySelector('svg.sup path')); await p.waitForLoadState('networkidle'); // tabs without data go once their API has answered
 assert.equal(await p.$$eval('nav button', l => l.map(e => e.textContent).filter(t => t !== '供給量').join()), '市場總覽,價格指數,都更與社宅,繼承與法拍,人口與所得,公告地價,屋齡,房貸與資金,資料查核');
 const cityKeys = () => p.$$eval('.key span', l => Object.fromEntries(l.filter(e => /^(台北市|新北市)$/.test(e.textContent)).map(e => [e.textContent, getComputedStyle(e.querySelector('i')).backgroundColor])));
 const indexKeys = await cityKeys(); assert.equal(Object.keys(indexKeys).length, 2);
@@ -392,6 +392,19 @@ for (const [name, viewport] of [['cancel-wide', { width: 1280, height: 900 }], [
   await p.click('#what [data-k="tx"]'); assert.equal(await p.$eval('#mode', e => e.hidden), false);
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /台北市預售屋解約件數[\s\S]*新北市解約件數　未接入/); await fits(p);
 }
+// Loading order: the overview does not wait for the other pages, a page still loading says so, and a failed page can be retried.
+p = await browser.newPage({ viewport: { width: 360, height: 800 } }); p.on('pageerror', e => errors.push(e.message));
+let release, down = true; const held = new Promise(r => { release = r; }), asked = [];
+p.on('request', r => { if (/api\/v1/.test(r.url())) asked.push(r.url().split('/v1/')[1]); });
+await p.route('**/api/v1/transfers', async r => { await held; await moveRoute(r); }); await p.route('**/api/v1/rents', rentRoute);
+await p.route('**/api/v1/land', r => down ? r.fulfill({ status: 503, body: '' }) : landRoute(r));
+await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent)); assert.match(await text(p, '#h1'), /3,800 棟/);
+await p.click('#topic [data-k="rent"]'); await p.click('#what [data-k="ry"]');
+await p.evaluate(() => { location.hash = 'causes'; }); await p.waitForSelector('.load'); assert.match(await text(p, '#page'), /資料載入中/); assert.match(await text(p, 'nav [aria-current]'), /繼承與法拍/); await fits(p);
+release(); await p.waitForSelector('svg.sup path', { state: 'attached' }); assert.doesNotMatch(await text(p, '#page'), /個百分點/); // the yield's unit stays on the overview
+await p.waitForLoadState('networkidle'); assert.equal(new Set(asked).size, asked.length, 'each API is read once: ' + asked);
+await p.evaluate(() => { location.hash = 'land'; }); await p.waitForSelector('#again'); assert.match(await text(p, '#page'), /暫時讀不到/); await fits(p);
+down = false; await p.click('#again'); await p.waitForSelector('svg.sup rect', { state: 'attached' }); assert.equal(await p.$('#again'), null);
 // Series endpoint failing alone: keep D1 snapshot, show its two periods.
 p = await browser.newPage(); p.on('pageerror', e => errors.push(e.message));
 await p.route('**/api/v1/series', r => r.fulfill({ status: 500, body: '' })); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));

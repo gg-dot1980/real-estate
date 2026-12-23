@@ -3,6 +3,8 @@
 const $ = id => document.getElementById(id);
 const PAGES = [['overview', '市場總覽'], ['types', '房型價格'], ['index', '價格指數'], ['supply', '供給量'], ['renewal', '都更與社宅'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['buyers', '買方輪廓'], ['land', '公告地價'], ['ages', '屋齡'], ['credit', '房貸與資金'], ['quality', '資料查核']];
 const CITY = ['新北市', '台北市'];
+// 伺服器以批次序辨識版本（ETag），沒有新批次時瀏覽器只問一次就沿用上次的內容。
+const get = path => fetch('api/v1/' + path).then(r => r.ok ? r.json() : Promise.reject(r.status));
 let data = snapshot, origin = '內建快照', L = fromSnapshot(snapshot), H = null; // H：實價登錄房價，取自 /api/v1/prices
 const S = { city: 0, topic: 'deal', kind: 'existing', what: 'hu', rent: 'ru', level: 'qty', met: 'tx', at: {}, wide: false, area: null, mode: 'yoy', sort: 'v', find: '', zoom: 0 };
 
@@ -75,7 +77,7 @@ let older = '';
 function loadAll() {
   if (older === 'busy') return;
   older = 'busy';
-  fetch('api/v1/prices?range=all', { cache: 'no-store', credentials: 'same-origin' }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(h => { if (!h.complete || h.range !== 'all') throw 0; H = h; older = ''; })
+  get('prices?range=all').then(h => { if (!h.complete || h.range !== 'all') throw 0; H = h; older = ''; })
     .catch(() => { older = 'failed'; S.wide = false; }).then(render);
 }
 const partial = () => S.wide && X.wide && X.home && H.range !== 'all';
@@ -326,7 +328,7 @@ function index() {
     const v = d.values[k].slice(from), lo = Math.min(...nums(v)), hi = Math.max(...nums(v)), c = rate(v[n - 1], v[n], 0); let pen = 'M', path = '';
     v.forEach((x, i) => { if (x == null) { pen = 'M'; return; } path += `${pen}${4 + i / (n || 1) * 102} ${26 - (x - lo) / (hi - lo || 1) * 22}`; pen = 'L'; });
     return `<tr><td>${k}</td><td><svg class="sp" style="margin-left:auto" viewBox="0 0 110 30" role="img" aria-label="${v.map(f).join('、')}"><path d="${path}" fill="none" stroke="var(--on)" stroke-width="2"/></svg></td><td>${v[n] == null ? '—' : v[n].toFixed(2)}</td><td class="${cl(c)}">${pc(c)}</td></tr>`;
-  }).join('')}</tbody></table></div><p class="mute">${source(1)}${N ? '　<a href="#index">兩市與各區的完整歷史</a>' : ''}</p>`;
+  }).join('')}</tbody></table></div><p class="mute">${source(1)}${hasTab('index') ? '　<a href="#index">兩市與各區的完整歷史</a>' : ''}</p>`;
 }
 
 // ---------- 房貸與資金、資料查核 ----------
@@ -369,16 +371,58 @@ function draw() {
   if (partial() && older !== 'failed') loadAll();
   head(); timeline(); map(); side(); heat(); index();
 }
-function render() {
-  const h = location.hash.slice(1), pages = PAGES.filter(p => (p[0] !== 'index' || N) && (p[0] !== 'types' || TYPES) && (p[0] !== 'supply' || U) && (p[0] !== 'causes' || T) && (p[0] !== 'people' || FOLKS) && (p[0] !== 'buyers' || BUY) && (p[0] !== 'land' || G) && (p[0] !== 'ages' || AG) && (p[0] !== 'renewal' || W)), page = pages.some(p => p[0] === h) ? h : 'overview', over = page === 'overview';
-  document.querySelector('nav').innerHTML = pages.map(([k, t]) => `<button ${k === page ? 'aria-current="page"' : ''} onclick="location.hash='${k}'">${t}</button>`).join('');
+// ---------- 載入 ----------
+// 先讀快照與數列，畫面就能用；目前這一頁要的資料同時讀，其他頁的在背景讀完，切換時不必等。
+// FEEDS：各介面的資料放進哪個變數，沒有完整資料時是 null。NEED：每一頁要等哪些介面，第一個沒有資料就不出現這一頁。
+const FEEDS = {
+  prices: d => { H = d; }, rents: d => { R = d; }, types: d => { TYPES = d; }, index: d => { N = d?.series || null; BUILD = d?.costs || null; },
+  supply: d => { U = d?.series || null; NC = d?.newcases && Object.keys(d.newcases).length ? d.newcases : null; }, renewal: d => { W = d; }, transfers: d => { T = d; },
+  people: d => { FOLKS = d; }, income: d => { EARN = d; }, buyers: d => { BUY = d?.series || null; }, land: d => { G = d?.series || null; }, ages: d => { AG = d?.cities || null; }, mortgage: d => { M = d?.series || null; },
+};
+const NEED = { overview: ['prices', 'rents'], types: ['types'], index: ['index'], supply: ['supply'], renewal: ['renewal'], causes: ['transfers'], people: ['people', 'income'], buyers: ['buyers'], land: ['land'], ages: ['ages'],
+  credit: ['mortgage', 'supply', 'transfers', 'income'], quality: Object.keys(FEEDS) };
+const HAS = { types: () => TYPES, index: () => N, supply: () => U, renewal: () => W, causes: () => T, people: () => FOLKS, buyers: () => BUY, land: () => G, ages: () => AG };
+const state = {}, jobs = {}; // 各介面：busy 讀取中、done 讀完、failed 讀不到
+let base = location.protocol === 'file:' ? 'off' : 'busy'; // 快照：busy 讀取中、ok 用正式資料、off 用內建快照
+// 還沒讀到的頁先列出，確定沒有資料才拿掉。
+const hasTab = k => !HAS[k] || base !== 'off' && (state[NEED[k][0]] !== 'done' || !!HAS[k]());
+const current = () => { const h = location.hash.slice(1); return PAGES.some(p => p[0] === h) && hasTab(h) ? h : 'overview'; };
+const waiting = page => base !== 'off' && NEED[page].some(n => !['done', 'failed'].includes(state[n]));
+let first = Promise.resolve();
+function load(name) {
+  if (state[name]) return jobs[name];
+  state[name] = 'busy';
+  return jobs[name] = get(name).then(d => ['done', d], () => ['failed', null]).then(async ([s, d]) => {
+    await first; if (base !== 'ok') return;
+    FEEDS[name](d?.complete ? d : null); state[name] = s;
+    const page = shown; if (page !== current() || NEED[page].includes(name) && (page === 'overview' || !waiting(page))) render(); else tabs(page);
+  });
+}
+const loadPage = page => base === 'off' ? null : Promise.all(NEED[page].map(load));
+let shown = 'overview', listed = '';
+function tabs(page) {
+  const list = PAGES.filter(p => hasTab(p[0])), nav = document.querySelector('nav'), key = page + list.map(p => p[0]);
+  if (key === listed) return; listed = key;
+  nav.innerHTML = list.map(([k, t]) => `<button ${k === page ? 'aria-current="page"' : ''} onclick="location.hash='${k}'">${t}</button>`).join('');
   // 手機上分頁比螢幕寬，把目前這一頁捲進畫面。
-  const nav = document.querySelector('nav'), tab = nav.querySelector('[aria-current]'); nav.scrollLeft = tab.offsetLeft - nav.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2;
+  const tab = nav.querySelector('[aria-current]'); nav.scrollLeft = tab.offsetLeft - nav.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2;
+}
+function render() {
+  const page = shown = current(), over = page === 'overview';
+  tabs(page); loadPage(page);
   if (data.version) $('ver').textContent = 'v' + data.version.replace(/\.0$/, '');
-  document.querySelector('.stamp').textContent = (data.origin === 'd1' ? 'D1 已驗證　' : '資料快照　') + data.date + (data.origin === 'd1' ? '' : '　·　' + origin);
+  document.querySelector('.stamp').textContent = (data.origin === 'd1' ? 'D1 已驗證　' : '資料快照　') + data.date + (data.origin === 'd1' ? '' : '　·　' + (base === 'busy' ? '最新資料載入中…' : origin));
   $('overview').hidden = $('ctl').hidden = !over; $('page').hidden = over;
-  if (over) return draw();
-  tip(); title(PAGES.find(p => p[0] === page)[1]); $('why').textContent = page === 'types' ? tyWhy() : page === 'index' ? idxWhy() : page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'people' ? folkWhy() : page === 'buyers' ? buyWhy() : page === 'land' ? landWhy() : page === 'ages' ? ageWhy() : page === 'renewal' ? renewWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
+  if (over) { draw(); if (base === 'busy') $('why').textContent = '最新資料載入中…'; return; }
+  X = {}; // 其他頁的變化一律用百分比，不沿用總覽的指標（毛投報率用百分點）
+  tip(); title(PAGES.find(p => p[0] === page)[1]);
+  const lost = HAS[page] && state[NEED[page][0]] === 'failed';
+  if (lost || waiting(page)) {
+    $('why').textContent = ''; $('page').innerHTML = lost ? '<p class="load">這一頁的資料暫時讀不到。<button id="again">再試一次</button></p>' : '<p class="load" role="status">資料載入中…</p>';
+    if (lost) $('again').onclick = () => { NEED[page].forEach(n => { if (state[n] === 'failed') delete state[n]; }); render(); };
+    return;
+  }
+  $('why').textContent = page === 'types' ? tyWhy() : page === 'index' ? idxWhy() : page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'people' ? folkWhy() : page === 'buyers' ? buyWhy() : page === 'land' ? landWhy() : page === 'ages' ? ageWhy() : page === 'renewal' ? renewWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
   $('page').innerHTML = page === 'types' ? typePage() : page === 'index' ? idxPage() : page === 'supply' ? supplyPage() : page === 'causes' ? movePage() : page === 'people' ? folkPage() : page === 'buyers' ? buyPage() : page === 'land' ? landPage() : page === 'ages' ? agePage() : page === 'renewal' ? renewPage() : page === 'credit' ? credit() : quality();
   if (page === 'types') typeDraw(); else if (page === 'index') idxDraw(); else if (page === 'supply') supplyDraw(); else if (page === 'causes') moveDraw(); else if (page === 'people') folkDraw(); else if (page === 'buyers') buyDraw(); else if (page === 'land') landDraw(); else if (page === 'ages') ageDraw(); else if (page === 'renewal') renewDraw(); else if (page === 'credit' && M) loanDraw();
 }
@@ -389,13 +433,12 @@ document.addEventListener('scroll', () => tip(), { passive: true });
 let width = innerWidth;
 window.onresize = () => { if (innerWidth !== width) { width = innerWidth; render(); } };
 window.onhashchange = () => { scrollTo(0, 0); render(); };
-render();
 // 伺服器版：D1 有完整已驗證批次才換掉內建快照，失敗時保留內建快照與原期別並標示原因。
-if (location.protocol !== 'file:') {
-  const get = p => fetch(p, { cache: 'no-store', credentials: 'same-origin' }).then(r => r.ok ? r.json() : Promise.reject(r.status));
-  Promise.all([get('api/v1/snapshot'), get('api/v1/series').catch(() => null), get('api/v1/prices').catch(() => null), get('api/v1/supply').catch(() => null), get('api/v1/rents').catch(() => null), get('api/v1/mortgage').catch(() => null), get('api/v1/transfers').catch(() => null), get('api/v1/people').catch(() => null), get('api/v1/income').catch(() => null), get('api/v1/land').catch(() => null), get('api/v1/index').catch(() => null), get('api/v1/ages').catch(() => null), get('api/v1/renewal').catch(() => null), get('api/v1/types').catch(() => null), get('api/v1/buyers').catch(() => null)]).then(([d, s, h, u, r, m, t, n, e, g, x, b, w, y, q]) => {
-    if (!d.complete) { origin = 'D1 尚無完整已驗證批次'; return render(); }
-    data = { ...snapshot, ...d, sources: [...d.sources, ...snapshot.sources.slice(3)] }; origin = 'D1';
-    L = s?.complete ? s.series : fromSnapshot(data); H = h?.complete ? h : null; U = u?.complete ? u.series : null; NC = U && u.newcases && Object.keys(u.newcases).length ? u.newcases : null; R = r?.complete ? r : null; M = m?.complete ? m.series : null; T = t?.complete ? t : null; FOLKS = n?.complete ? n : null; EARN = e?.complete ? e : null; G = g?.complete ? g.series : null; N = x?.complete ? x.series : null; BUILD = x?.costs || null; AG = b?.complete ? b.cities : null; W = w?.complete ? w : null; TYPES = y?.complete ? y : null; BUY = q?.complete ? q.series : null; S.at = {}; render();
-  }).catch(() => { origin = '資料介面受阻'; render(); });
-}
+if (base === 'busy') first = Promise.all([get('snapshot'), get('series').catch(() => null)]).then(([d, s]) => {
+  if (!d.complete) { base = 'off'; origin = 'D1 尚無完整已驗證批次'; return render(); }
+  data = { ...snapshot, ...d, sources: [...d.sources, ...snapshot.sources.slice(3)] }; base = 'ok'; origin = 'D1'; L = s?.complete ? s.series : fromSnapshot(data); S.at = {}; render();
+}).catch(() => { base = 'off'; origin = '資料介面受阻'; render(); });
+render();
+// 背景讀其他頁，一次兩個，不和目前這一頁搶資料庫。
+const others = async () => { for (const n in FEEDS) if (!state[n]) await load(n); };
+first.then(() => loadPage(shown)).then(() => { if (base === 'ok') { others(); others(); } });
