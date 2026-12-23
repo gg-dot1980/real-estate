@@ -141,6 +141,27 @@ const LS = (() => {
     return { buy: pay + hold, rent, down: x.price - loan, path, better };
   }
 
+  // ---------- 起始點 ----------
+  const payment = (loan, rate, term) => { const m = rate / 1200, n = term * 12; return m ? loan * m / (1 - (1 + m) ** -n) : loan / n; };
+  // 買方和賣方。price、deed、scrivener 是萬元，rent 是每月元。回傳萬元，pay 與 income 是每月元。
+  function entry(x) {
+    const part = (a, b) => [x.price * a / 100, x.price * b / 100], loan = x.price * x.ltv / 100, down = x.price - loan, agentBuy = part(1, 2), stamp = x.price * .002, pledge = loan * 1.2 * .001, fixed = down + x.deed + pledge + x.scrivener, pay = payment(loan, x.rate, 30) * 1e4;
+    return { ...x, loan, down, agentBuy, agentSell: part(3, 4), agentCap: x.price * .06, stamp, pledge, pay, income: pay * 3, total: [fixed + agentBuy[0], fixed + agentBuy[1] + stamp] };
+  }
+  // 官方造價的物價調整：指數增減超過 2.5% 的部分才調整。
+  const indexed = (unit, ratio) => { const d = ratio - 1; return Math.abs(d) <= .025 ? unit : unit * (1 + Math.sign(d) * (Math.abs(d) - .025)); };
+  // 建商：土地開發分析法 V＝S÷(1＋R)÷(1＋i)－(C＋M)。sale、build 是每坪萬元，費率是 [低, 高] 的 %。
+  function builder(x) {
+    const run = at => {
+      const p = k => at(x[k]) / 100, design = x.build * p('design'), ads = x.sale * p('ads'), admin = x.sale * (p('admin') + p('tax')), cost = x.build + design + ads + admin, net = x.sale / (1 + p('profit'));
+      let land = net - cost, i = 0; // 利息率要用土地占比，土地又要扣利息，重複算到穩定
+      for (let k = 0; k < 60; k++) { const part = Math.max(0, land) / (Math.max(0, land) + x.build); i = x.interest / 100 * x.years * (part + (1 - part) / 2); land = net / (1 + i) - cost; }
+      return { design, ads, admin, land, interest: (land + cost) * i, profit: x.sale - net };
+    };
+    const mid = run(r => (r[0] + r[1]) / 2), lo = run(r => r[0]), hi = run(r => r[1]), both = k => [mid[k], [lo[k], hi[k]]];
+    return { sale: x.sale, build: x.build, land: mid.land, landRange: [hi.land, lo.land], interest: mid.interest, design: both('design'), ads: both('ads'), admin: both('admin'), profit: both('profit') };
+  }
+
   // ---------- 由各介面的資料組成數列 ----------
   // d：{ index, costs, rents, mortgage, transfers, supply, deals }，格式同各 API 的回應。缺任何一項必要資料回傳 null。
   function build(d) {
@@ -157,5 +178,5 @@ const LS = (() => {
     }
     return out;
   }
-  return { qi, qs, pct, build, relations, BUY, RENTING, difficulty, yields, growth, buyOrRent, corr, monthly, quarterly, rank };
+  return { qi, qs, pct, build, relations, BUY, RENTING, difficulty, yields, growth, buyOrRent, entry, builder, indexed, corr, monthly, quarterly, rank };
 })();

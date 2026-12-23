@@ -61,7 +61,8 @@ function anWhy() {
   const c = AN.city, { C } = anData(), s = C[c], tab = anTab();
   if (tab === 'buy') {
     const o = anOf(anRel(), c)[0], r = anRoles(c), of = l => r.list.filter(x => x.level === l).map(x => x.name).join('、');
-    return `${c}最明顯的關係：${anSay(o)}（${AN.kinds[o.k][0]}）。${anQ(r.K)}和自己過去十年比，` + Object.entries(AN.levels).map(([l, t]) => of(l) && `${t}的是${of(l)}`).filter(Boolean).join('；') + '。';
+    const st = startBuyer(c);
+    return (st ? `${c}買 ${SIZE} 坪的房子，一開始約要準備 ${wanRange(...st.total)} 萬元，約占房價${Math.round(100 * st.total[0] / st.price) === Math.round(100 * st.total[1] / st.price) ? '' : ` ${Math.round(100 * st.total[0] / st.price)}% 到`} ${Math.round(100 * st.total[1] / st.price)}%。` : '') + `${c}最明顯的關係：${anSay(o)}（${AN.kinds[o.k][0]}）。${anQ(r.K)}和自己過去十年比，` + Object.entries(AN.levels).map(([l, t]) => of(l) && `${t}的是${of(l)}`).filter(Boolean).join('；') + '。';
   }
   if (tab === 'rent') { const [k, a, b] = anRentNow(c); return `${anRentName(c)}房租指數 ${anQ(k)}比一年前 ${anSign(a, 1)}%，同一季消費者物價 ${anSign(b, 1)}%。${c === '新北市' ? '新北沒有自己的房租指數，這裡用全國數字。' : ''}`; }
   const g = anGap(c), k = Math.max(...g.keys()), past = g.get(k - 24), by = {}; // past：6 年前
@@ -75,8 +76,8 @@ const anGap = c => { const s = anData().C[c], e = anYield(c).est; return new Map
 
 // ---------- 組頁 ----------
 const anHow = {
-  buy: ['誰和誰一起動：每一季和一年前比，看兩個項目在 0 到 8 季後是否同步，再排除巧合。', '難易度：每個指標排在自己過去 40 季的哪個位置，再平均成 0 到 100 分。', '看到一起動，不代表前者造成後者。'],
-  rent: ['房租和物價用官方指數，每一季和一年前比。', '關係強弱的算法和「買房」相同，從 2010 年算起。', '看到一起動，不代表前者造成後者。'],
+  buy: ['起始點：用全市中位數房價和 30 坪估算，每項費用都標明依據和來源。', '誰和誰一起動：每一季和一年前比，看兩個項目在 0 到 8 季後是否同步，再排除巧合。', '難易度：每個指標排在自己過去 40 季的哪個位置，再平均成 0 到 100 分。', '看到一起動，不代表前者造成後者。'],
+  rent: ['起始點：用 30 坪的估算月租，乘上法定上限的月數。', '房租和物價用官方指數，每一季和一年前比。', '關係強弱的算法和「買房」相同，從 2010 年算起。', '看到一起動，不代表前者造成後者。'],
   cmp: ['買的累計淨成本：自備款、本息、持有和買賣成本，扣掉賣房並還清貸款後拿回的錢。租的是付出的房租。', '兩邊付出的錢，都加上原本可以賺的投資報酬（預設每年 2%），才能公平比較。', '結果隨假設改變，不是預測。'],
 };
 function anPage() {
@@ -89,7 +90,7 @@ const anKinds = () => `<div class="key">${Object.values(AN.kinds).map(k => `<spa
 const anRow = (o, tag, attr = '') => `<${tag} ${attr}><span>${AN.names[o.x]} → ${AN.names[o.y]}</span><span>${AN.kinds[o.k][0]}</span><em>最明顯在${o.best.lag ? ' ' : ''}${anLag(o.best.lag)}，相關 ${anSign(o.best.r)}</em></${tag}>`;
 function anBuy() {
   const r = anRoles(AN.city), late = POLICY.filter(p => LS.qi(p[0].slice(0, 7)) > r.K);
-  return group('誰和誰一起動', `<p>都和一年前同一季相比。箭頭是時間先後，不代表前者造成後者。點一條線或一列看細節。</p><div class="cols anc"><div><svg id="annet" role="group" aria-label="四個項目的先後關係圖"></svg>${anKinds()}<div class="rl" id="anlist"></div></div><div id="andet" aria-live="polite"></div></div>`)
+  return startDeal(AN.city) + startMake(AN.city) + group('誰和誰一起動', `<p>都和一年前同一季相比。箭頭是時間先後，不代表前者造成後者。點一條線或一列看細節。</p><div class="cols anc"><div><svg id="annet" role="group" aria-label="四個項目的先後關係圖"></svg>${anKinds()}<div class="rl" id="anlist"></div></div><div id="andet" aria-live="polite"></div></div>`)
     + group('現在對誰比較難', `<p>以 ${anQ(r.K)}為準，和自己過去十年的每一季比。越靠右，代表比越多季難。這是條件的難易度，不是意願。</p><div class="cols">${r.list.map(x => anCard(x, r.K)).join('')}</div>`)
     + group('政策時間點', `${late.length ? `<p>標「還沒反映」的措施，生效時間晚於上面難易度用的資料期。</p>` : ''}${anPolicy(late)}`);
 }
@@ -103,11 +104,11 @@ function anCard(o, K) {
   return `<div class="role"><h3>${o.name}<b>${AN.levels[o.level]}</b></h3><p class="mute">${o.score.toFixed(0)} 分，${o.prev == null ? '沒有一年前的分數' : `一年前 ${o.prev.toFixed(0)} 分，${Math.abs(d) < 10 ? '差不多' : d > 0 ? '現在更難' : '現在比較容易'}`}。${o.robust ? '換算法結論相同。' : '換算法結論會變，先當參考。'}</p>
 <div class="sc" role="img" aria-label="${o.score.toFixed(0)} 分，不同算法在 ${o.lo.toFixed(0)} 到 ${o.hi.toFixed(0)} 分之間"><i style="left:${o.lo}%;width:${o.hi - o.lo}%"></i><u style="left:${o.score}%"></u></div><div class="two-ends"><span>比過去容易</span><span>比過去難</span></div>
 <div class="fit names">${table(['指標', `${LS.qs(K).replace('Q', ' Q')}<br>一年前`, '比過去多少季難', ...(next ? [LS.qs(K + 1).replace('Q', ' Q')] : [])], o.items.map(i => [i.label + (i.scope ? `<br><span class="mute">${i.scope}</span>` : ''), `${anNum(i.now, i.dp)}${u(i)}<br><span class="mute">${anNum(i.prev, i.dp)}${i.prev == null ? '' : u(i)}</span>`, `${i.pc.toFixed(0)}%<br><span class="mute">共 ${i.n} 季</span>`, ...(next ? [i.next == null ? '未公布' : anNum(i.next, i.dp) + u(i)] : [])]))}</div>
-<div class="strip" aria-hidden="true">${o.hist.map(([k, s]) => `<i style="background:var(--d${heat(s)})" data-t="${anQ(k)}：${s.toFixed(0)} 分"></i>`).join('')}</div><div class="two-ends"><span>${anQ(first[0])}</span><span>${anQ(last[0])}</span></div></div>`;
+<div class="strip" aria-hidden="true">${o.hist.map(([k, s]) => `<i style="background:var(--d${heat(s)})" data-t="${anQ(k)}：${s.toFixed(0)} 分"></i>`).join('')}</div><div class="two-ends"><span>${anQ(first[0])}</span><span>${anQ(last[0])}</span></div>${roleLinks(o.name)}</div>`;
 }
 function anRent() {
   const c = AN.city, list = anOf(anRentRel(), c), strong = list.filter(o => o.k !== 'no');
-  return group('房租和物價', `<p>${anRentName(c)}房租指數和全國消費者物價，比一年前增加的百分比。</p><div class="key"><span><i style="background:var(--on)"></i>房租</span><span><i style="background:var(--k0)"></i>消費者物價</span></div><svg class="sup" id="anrent" role="img" aria-label="房租指數與消費者物價的年增率走勢"></svg><p>房租指數包含還在住的舊租約，所以變動比新簽的租金慢。新簽租金請看<a href="#overview">市場總覽</a>的「租金」。</p>`)
+  return startLease(c) + group('房租和物價', `<p>${anRentName(c)}房租指數和全國消費者物價，比一年前增加的百分比。</p><div class="key"><span><i style="background:var(--on)"></i>房租</span><span><i style="background:var(--k0)"></i>消費者物價</span></div><svg class="sup" id="anrent" role="img" aria-label="房租指數與消費者物價的年增率走勢"></svg><p>房租指數包含還在住的舊租約，所以變動比新簽的租金慢。新簽租金請看<a href="#overview">市場總覽</a>的「租金」。</p>`)
     + group('什麼和房租一起動', `<p>${strong.length ? strong.map(o => anSay(o) + `（${AN.kinds[o.k][0]}）`).join('；') + '。其他項目看不出穩定關係。' : `目前看不出${[...new Set(list.map(o => AN.names[o.x === 'rent' ? o.y : o.x]))].join('、')}和房租有穩定的先後關係。數字最高的是${AN.names[list[0].x]}，但還不能排除是巧合。`}</p><div class="rl still">${list.map(o => anRow(o, 'div')).join('')}</div><p>租金補貼沒有放進計算：各縣市核准戶數一年只有一筆，而補貼擴大的那幾年物價也在漲，分不出是誰的影響。</p>`);
 }
 function anCmp() {
@@ -132,7 +133,7 @@ function anMethod(tab) {
     + p('排除巧合', `每組看 0 到 8 季的落後期，再把資料分段打散重排 5,000 次，計算碰巧挑出同樣高數字的機會。兩市${tab === 'buy' ? `共 ${anRel().length} 組` : `共 ${anRentRel().length} 組`}一起檢驗，所以再用 Benjamini–Hochberg 校正。機會低於 5% 才算成立，5% 到 10% 列為「可能有」。`);
   const src = { buy: [[N.taipei, '台北市房價指數'], [N.ntpc, '新北市房價指數'], [M.new_mortgage_ltv, '新承做房貸'], [M.housing_loan_burden, '房貸負擔率'], [M.house_loan_balance, '房貸與建築貸款'], [T, '買賣移轉'], [U.home_permit_floor, '住宅建照'], [BUILD.taipei, '台北市營造成本'], [BUILD.ntpc, '新北市營造成本']],
     rent: [[RENTS?.taipei, '台北市房租指數'], [RENTS?.national, '全國物價與房租指數']], cmp: [[RENTS?.taipei, '台北市房租指數'], [RENTS?.national, '全國房租指數'], [N.taipei, '台北市房價指數'], [N.ntpc, '新北市房價指數'], [M.new_mortgage_rate, '新承做房貸'], [{ source_url: 'https://plvr.land.moi.gov.tw/DownloadOpenData' }, '實價登錄']] }[tab];
-  return `<article class="block how" id="anhow"><h2>完整算法與限制</h2>${tab === 'buy' ? kinds
+  return `<article class="block how" id="anhow"><h2>完整算法與限制</h2>${startHow(tab)}${tab === 'buy' ? kinds
     + p('比較的數字', '利率和成數用百分點差，其他用變動率，都和一年前同一季比，避免季節影響。')
     + p('成數上升不等於貸款變寬', '首購和自住買方變多時，平均成數也會上升。所以成數和成交量同步，可能是貸款條件，也可能是買方組成改變。')
     + p('成交量是登記日', '比簽約晚約一到兩個月，也含預售屋完工後的交屋。')
@@ -241,10 +242,13 @@ function anLags(s, o) {
 // ---------- 買或租 ----------
 const AN_YEARS = 20, AN_STAYS = [5, 10, 20];
 function anDefaults(c) {
-  const s = anData().C[c], k = Math.max(...s.yield.keys()), last = m => s[m].get(Math.max(...s[m].keys()));
-  // 有近四季資料就用近四季，和市場總覽一致，也比單季穩定。
-  const Y = R.year, j = Y?.areas[c]?.y.findLastIndex(v => v != null) ?? -1, pooled = j >= 0 && Y.areas[c].p[j] != null;
-  return { price: Math.round((pooled ? Y.areas[c].p[j] : s.price.get(k)) * 30), yield: pooled ? Y.areas[c].y[j] : s.yield.get(k), ltv: +(s.ltv.get(k) ?? last('ltv')).toFixed(1), rate: s.rate.get(k) ?? last('rate'), rentUp: +(LS.growth(s.rent) ?? 1).toFixed(1), up: NaN, term: 30, invest: 2, hold: .5, trade: 4 };
+  const s = anData().C[c], k = Math.max(...s.yield.keys()), last = m => s[m].get(Math.max(...s[m].keys())), deal = anDeal(c);
+  return { price: Math.round(deal.p * 30), yield: deal.y, ltv: +(s.ltv.get(k) ?? last('ltv')).toFixed(1), rate: s.rate.get(k) ?? last('rate'), rentUp: +(LS.growth(s.rent) ?? 1).toFixed(1), up: NaN, term: 30, invest: 2, hold: .5, trade: 4 };
+}
+// 全市最近的中位數單價（萬元）和毛投報率。有近四季資料就用近四季，和市場總覽一致，也比單季穩定。
+function anDeal(c) {
+  for (const [d, pooled] of [[R?.year, true], [R, false]]) { const a = d?.areas?.[c], j = a?.y ? a.y.findLastIndex((v, i) => v != null && a.p[i] != null) : -1; if (j >= 0) return { p: a.p[j], y: a.y[j], period: d.periods[j], pooled }; }
+  return null;
 }
 const anInput = c => AN.input[c] ||= anDefaults(c);
 // 房價情境：不漲、過去十年平均的一半、過去十年平均，另有讀者自己填的。
@@ -312,8 +316,8 @@ function anSave(tab) {
   const c = AN.city, { C } = anData(), s = C[c], v = (x, d) => x == null ? '' : +x.toFixed(d), q = k => LS.qs(k), file = c === '台北市' ? 'taipei' : 'newtaipei';
   const rel = list => list.map(o => [o.c, AN.names[o.x], AN.names[o.y], AN.kinds[o.k][0], o.best.lag, v(o.best.r, 3), v(o.best.ci[0], 3), v(o.best.ci[1], 3), o.best.n, v(o.p, 4), v(o.q, 4), ...o.parts.map(z => v(z.r, 3))]);
   const head = list => ['城市', '先看的項目', '後看的項目', '判斷', '落後季數', '相關係數', '可能範圍下限', '可能範圍上限', '配對季數', '巧合機會', '校正後', ...list[0].parts.map(z => z.name)];
-  if (tab === 'buy') { const r = anRoles(c); return moveSave(`housing-analysis-buying-${file}.csv`, [head(anRel()), ...rel(anOf(anRel(), c)), [], ['城市', '季', '角色', '分數', '不同算法最低', '不同算法最高', '指標', '範圍', '數值', '一年前', '比過去多少季難%', '比較季數'], ...r.list.flatMap(o => o.items.map(i => [c, q(r.K), o.name, v(o.score, 1), v(o.lo, 1), v(o.hi, 1), i.label, i.scope || c, v(i.now, 3), v(i.prev, 3), v(i.pc, 1), i.n]))]); }
-  if (tab === 'rent') { const a = LS.pct(s.rent), b = LS.pct(s.cpi); return moveSave(`housing-analysis-renting-${file}.csv`, [head(anRentRel()), ...rel(anOf(anRentRel(), c)), [], ['季', `${anRentName(c)}房租指數年增%`, '全國消費者物價年增%'], ...[...a.keys()].sort((x, y) => x - y).map(k => [q(k), v(a.get(k), 2), v(b.get(k), 2)])]); }
+  if (tab === 'buy') { const r = anRoles(c); return moveSave(`housing-analysis-buying-${file}.csv`, [...startRows(c, tab), head(anRel()), ...rel(anOf(anRel(), c)), [], ['城市', '季', '角色', '分數', '不同算法最低', '不同算法最高', '指標', '範圍', '數值', '一年前', '比過去多少季難%', '比較季數'], ...r.list.flatMap(o => o.items.map(i => [c, q(r.K), o.name, v(o.score, 1), v(o.lo, 1), v(o.hi, 1), i.label, i.scope || c, v(i.now, 3), v(i.prev, 3), v(i.pc, 1), i.n]))]); }
+  if (tab === 'rent') { const a = LS.pct(s.rent), b = LS.pct(s.cpi); return moveSave(`housing-analysis-renting-${file}.csv`, [...startRows(c, tab), head(anRentRel()), ...rel(anOf(anRentRel(), c)), [], ['季', `${anRentName(c)}房租指數年增%`, '全國消費者物價年增%'], ...[...a.keys()].sort((x, y) => x - y).map(k => [q(k), v(a.get(k), 2), v(b.get(k), 2)])]); }
   const e = anYield(c).est; moveSave(`housing-analysis-buy-or-rent-${file}.csv`, [...(anBad(anInput(c)).length ? [] : [['住幾年', ...anScenes(c).flatMap(x => [`${x.text} 買（萬元）`, `${x.text} 租（萬元）`])], ...Array.from({ length: AN_YEARS + 1 }, (_, i) => [i, ...anScenes(c).flatMap(x => anRun(c, x.up).path[i * 12].map(z => v(z, 1)))]), []]), ['季', '推估毛投報率%', '實際毛投報率%', '新承做房貸利率%', '推估差距（百分點）'], ...[...e.keys()].sort((x, y) => x - y).map(k => [q(k), v(e.get(k), 3), s.yield.get(k), s.rate.get(k), s.rate.has(k) ? v(e.get(k) - s.rate.get(k), 3) : '']), ...(anDistrictRows(c)?.rows.length ? [[], ['行政區', `近四季毛投報率%（到${anDistrictRows(c).p}）`, '件數', '全市房貸利率%'], ...anDistrictRows(c).rows.map(r => [...r, anDistrictRows(c).rate])] : [])]);
 }
 function anQuality() {

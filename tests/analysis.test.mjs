@@ -86,6 +86,18 @@ test('buy or rent: yearly cost curves match an independent wealth comparison', (
   assert.deepEqual(LS.buyOrRent({ ...x, up: -3 }).better, []); near(LS.buyOrRent({ ...x, rate: 0 }).buy, 1680 / 360 + 1);
   const paidOff = LS.buyOrRent({ ...x, term: 5 }, 10); near(paidOff.path[120][0] - paidOff.path[119][0] * g, 1 - 2400 * (1.01 ** 10 - 1.01 ** (119 / 12) * g) * .98, 1e-6); // after the loan only the holding cost is paid
 });
+test('starting cash: buyer items add up and the income follows the one-third guide', () => {
+  const b = LS.entry({ price: 2000, rent: 40000, ltv: 70, rate: 2.4, deed: 6, scrivener: .95 });
+  near(b.down, 600); near(b.loan, 1400); near(b.pledge, 1.68); near(b.stamp, 4); assert.deepEqual(b.agentBuy, [20, 40]); assert.deepEqual(b.agentSell, [60, 80]); near(b.agentCap, 120);
+  near(b.total[0], 600 + 20 + 6 + 1.68 + .95); near(b.total[1], b.total[0] + 20 + 4); near(b.pay, 1e4 * 1400 * .002 / (1 - 1.002 ** -360), 1e-6); near(b.income, b.pay * 3, 1e-6);
+});
+test('builder: the parts add up to the price, land is what is left, and building cost follows the 2.5% rule', () => {
+  const x = { sale: 100, build: 16, ads: [3, 7], admin: [1.5, 3], tax: [.5, 1.2], design: [2, 3], profit: [14, 26], years: 3, interest: 3 }, b = LS.builder(x);
+  near(b.land + b.build + b.interest + b.design[0] + b.ads[0] + b.admin[0] + b.profit[0], 100, 1e-6); near(b.ads[0], 5); near(b.design[0], .4); near(b.profit[0], 100 - 100 / 1.2);
+  const part = b.land / (b.land + 16), i = .09 * (part + (1 - part) / 2); near(b.land, 100 / 1.2 / (1 + i) - (16 + .4 + 5 + 3.1), 1e-6); // 土地開發分析法
+  assert.ok(b.landRange[0] < b.land && b.land < b.landRange[1]);
+  near(LS.indexed(100, 1.02), 100); near(LS.indexed(100, 1.098), 107.3); near(LS.indexed(100, .9), 92.5);
+});
 test('estimated yield is fitted to the actual quarters; missing data gives no page', () => {
   const s = { rent: wave(60, () => 100), hpi: wave(60, i => i < 50 ? 50 : 100), yield: new Map([56, 57, 58, 59].map(i => [2010 * 4 + i, 2.4])) }, y = LS.yields(s);
   near(y.est.get(2010 * 4), 4.8); near(y.error, 0); assert.equal(y.n, 4); assert.equal(LS.yields({ ...s, yield: new Map() }), null);
