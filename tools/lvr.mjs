@@ -70,13 +70,23 @@ function day(s) { // 民國 YYYMMDD
 }
 const isHome = d => HOME_TYPE.test(d['建物型態']) && (/住/.test(d['主要用途']) || (/^(見其他登記事項|見使用執照)$/.test(d['主要用途']) && +d['建物現況格局-房'] > 0));
 
+// 單戶大樓、華廈、公寓的格局與車位，給 layouts.mjs 用。沒填格局時房、衛都是 0。common 是公設比（預售檔沒有主建物面積，是 null）。
+function layoutOf(d, area, carArea, carPrice) {
+  const one = /建物1車位(\d+)/.exec(d['交易筆棟數']); if (!one || d['建物型態'].startsWith('透天厝')) return null;
+  const cars = +one[1], own = +d['主建物面積'] + +(d['附屬建物面積'] || 0) + +(d['陽台面積'] || 0), share = 1 - own / (area - carArea);
+  return { rooms: +d['建物現況格局-房'] || 0, baths: +d['建物現況格局-衛'] || 0, cars, ping: (cars === 0 || carArea > 0) && area > carArea ? (area - carArea) / PING : null,
+    carPing: carArea / PING, carPrice: carPrice / 1e4, carType: d['車位類別'] || '', project: (d['建案名稱'] || '').trim(), common: +d['主建物面積'] > 0 && (cars === 0 || carArea > 0) && share > 0 && share < .7 ? share : null };
+}
+
 // One CSV → [{ id, pub, city, area, ym, segment, unit, total }]. Unit price is null when the parking space cannot be separated.
-export function parseLvrCsv(text, file, pub = '') {
+// layout: also read rooms, parking and project (home), only needed for the last twelve months.
+export function parseLvrCsv(text, file, pub = '', { layout = false } = {}) {
   const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean); // the files never quote fields
   // 2019 年以前的買賣檔把這一欄寫成「車位移轉總面積(平方公尺)」。
   const head = lines[0].split(',').map(h => h.replace('(平方公尺)', '平方公尺')), presale = file.endsWith('_b.csv'), [city, districts] = CITY[file[0]], out = [];
   for (const h of ['鄉鎮市區', '交易標的', '交易年月日', '建物型態', '主要用途', '建築完成年月', '建物移轉總面積平方公尺', '總價元', '車位移轉總面積平方公尺', '車位總價元', '備註', '編號'])
     need(head.includes(h), `${file} lacks column ${h}`);
+  if (layout) for (const h of ['交易筆棟數', '建物現況格局-房', '建物現況格局-衛', ...(presale ? ['建案名稱', '車位類別'] : ['主建物面積'])]) need(head.includes(h), `${file} lacks column ${h}`);
   for (const line of lines.slice(2)) {
     const v = line.split(','), d = Object.fromEntries(head.map((h, i) => [h, v[i] ?? '']));
     if (!d['交易標的'].startsWith('房地') || !isHome(d) || SPECIAL.test(d['備註']) || (presale && /解約/.test(d['解約情形'] || ''))) continue;
@@ -96,7 +106,7 @@ export function parseLvrCsv(text, file, pub = '') {
     const split = !d['交易標的'].includes('車位') || (pa > 0 && pp > 0);
     const u = single && split && area > pa ? (price - pp) / 1e4 / ((area - pa) / PING) : null;
     out.push({ id: d['編號'], pub, city, area: d['鄉鎮市區'], ym: sold.ym, segment, unit: u >= SANE[0] && u <= SANE[1] ? u : null, total: single && price > 0 ? price / 1e4 : null,
-      type: TYPES[HOME_TYPE.exec(d['建物型態'])[0]], size: single && split && area > pa ? (area - pa) / PING : null, age });
+      type: TYPES[HOME_TYPE.exec(d['建物型態'])[0]], size: single && split && area > pa ? (area - pa) / PING : null, age, ...(layout ? { home: layoutOf(d, area, pa, pp) } : {}) });
   }
   return out;
 }
@@ -224,7 +234,7 @@ export function parseRentCsv(text, file, pub = '') {
   return out;
 }
 
-const newest = list => { const m = new Map(); for (const d of list) if (!m.has(d.id) || (m.get(d.id).pub || '') < (d.pub || '')) m.set(d.id, d); return [...m.values()]; };
+export const newest = list => { const m = new Map(); for (const d of list) if (!m.has(d.id) || (m.get(d.id).pub || '') < (d.pub || '')) m.set(d.id, d); return [...m.values()]; };
 // Leases and sales → batches per quarter. Rents cover from..to; the yield stops at yieldTo, the last quarter whose sales are registered.
 export function buildRentBatches(leases, deals, { from, to, yieldTo, fetched_at }) {
   const rentAt = new Map(), priceAt = new Map(), out = [], push = (m, k, f) => { if (!m.has(k)) m.set(k, { n: {}, unit: [], total: [] }); f(m.get(k)); };

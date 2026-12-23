@@ -39,6 +39,8 @@ export const BUYER_GROUPS = {
   buyer_home_age: { h0: [0, 3], h3: [3, 12], h12: [12, 21], h21: [21, 30], h30: [30] },
 };
 export const OWNER_SEGMENTS = ['h1', 'h2', 'h3', 'h4', 'h5']; // 持有 1、2、3、4 戶、5 戶以上
+// 建商試算列出的房型格局：'1' 是套房或 1 房（登錄分不出來），其他是「房-衛」。
+export const LAYOUT_KEYS = ['1', '2-1', '2-2', '3-2', '3-3', '4-2', '4-3'];
 export const SOCIAL_STAGES = ['done', 'building', 'planned']; // 已完工、興建中（含已決標待開工）、規劃中
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
@@ -121,6 +123,11 @@ export const METRICS = {
   national_cpi: { source: 'dgbas-cpi', unit: '點', period: MONTH, areas: ['全國'], segments: ['all', 'rent'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
+  // 各行政區新承做房貸，含兩市合計，樣本數是貸款筆數。來源不列不到 10 筆的區，所以不要求每區都有。
+  // loan 平均貸款額度、appraisal 平均銀行鑑價；ltv 貸款占鑑價（加權）、ratio 鑑價占成交價。
+  district_loan_amount: { source: 'jcic-cbc', unit: '千元', period: QUARTER, areas: HOME_AREAS, segments: ['loan', 'appraisal'], integer: true, min: 1 },
+  district_loan_ratio: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: HOME_AREAS, segments: ['ltv', 'ratio'], min: 1, max: 200 },
+  district_loan_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 0.01, max: 30 },
   // 買方輪廓：新承做購屋貸款的筆數，只含有貸款的買方。各組相加等於該地區全部筆數，來源進階查詢查不到的個位數筆數除外。
   ...Object.fromEntries(Object.entries(BUYER_GROUPS).map(([m, g]) => [m, { source: 'jcic-cbc', unit: '筆', period: QUARTER, areas: [...CITIES, '全國'], segments: Object.keys(g), integer: true, complete: true, min: 0 }])),
   // 全國數字，沒有縣市別。五大銀行：台銀、合庫、土銀、華銀、一銀。
@@ -142,6 +149,8 @@ export const METRICS = {
   home_type_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: TYPE_SEGMENTS, min: 5, max: 500 },
   home_size_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: SIZE_SEGMENTS, min: 5, max: 500 },
   home_age_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: HOME_AGE_SEGMENTS, min: 5, max: 500 },
+  // 房型格局，每期是到該月為止的 12 個月。件數是單戶大樓、華廈、公寓；各價位的格局、坪數與車位統計是批次附的 doc，存在 batches.detail，每批整份換掉。
+  home_layouts: { source: 'moi-lvr', unit: '件', period: MONTH, areas: CITIES, segments: HOME_SEGMENTS, integer: true, complete: true, total: true, min: 0, doc: 'layouts' },
   // 戶籍統計，月底數，41 區。遷入遷出是當月人數，含同市其他區，不含同一區內搬家。
   households: { source: 'moi-ris', unit: '戶', period: MONTH, areas: DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 1 },
   population: { source: 'moi-ris', unit: '人', period: MONTH, areas: DISTRICTS, segments: AGES, integer: true, complete: true, total: true, min: 0 },

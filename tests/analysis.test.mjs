@@ -76,7 +76,7 @@ test('difficulty: rank within the last forty quarters, ties count half, directio
   assert.equal(LS.rank(wave(40, () => 5), 2010 * 4 + 39, 1).pc, 50); assert.equal(LS.rank(wave(11, i => i), 2010 * 4 + 10, 1), null);
 });
 test('buy or rent: yearly cost curves match an independent wealth comparison', () => {
-  const x = { price: 2400, yield: 2.4, ltv: 70, rate: 2.4, term: 30, invest: 2, hold: .5, buyCost: 2, sellCost: 4, rentUp: 1, up: 1 }, r = LS.buyOrRent(x), pay = 1680 * .002 / (1 - 1.002 ** -360);
+  const x = { price: 2400, yield: 2.4, ltv: 70, rate: 2.4, term: 30, invest: 2, hold: .5, buyCost: 2, sellCost: 4, rentUp: 1, up: 1, self: true }, r = LS.buyOrRent(x), pay = 1680 * .002 / (1 - 1.002 ** -360);
   near(r.buy, pay + 1); near(r.rent, 4.8); near(r.down, 720); assert.equal(r.path.length, 241); near(r.path[0][0], 2400 * .06); near(r.path[0][1], 0); // moving out at once costs both fees
   // Independent check: both sides spend the same each month and invest what is left over; the gap in wealth is the gap in cost.
   let debt = 1680, owner = 0, tenant = 720 + 48; const g = 1.02 ** (1 / 12);
@@ -85,6 +85,15 @@ test('buy or rent: yearly cost curves match an independent wealth comparison', (
   const [from, to] = r.better.at(-1); assert.equal(to, 240); assert.ok(r.path[from][0] < r.path[from][1] && r.path[from - 1][0] >= r.path[from - 1][1]);
   assert.deepEqual(LS.buyOrRent({ ...x, up: -3 }).better, []); near(LS.buyOrRent({ ...x, rate: 0 }).buy, 1680 / 360 + 1);
   const paidOff = LS.buyOrRent({ ...x, term: 5 }, 10); near(paidOff.path[120][0] - paidOff.path[119][0] * g, 1 - 2400 * (1.01 ** 10 - 1.01 ** (119 / 12) * g) * .96, 1e-6); // after the loan only the holding cost is paid
+});
+test('capital gains tax: rate by years held, own-home relief from year six, no tax on a loss', () => {
+  const t = (months, self, sale = 3000) => LS.gainTax({ cost: 2000, sale, fee: 100, months, self }); // gain 900
+  assert.deepEqual([1, 24, 25, 60, 61, 120, 121].map(m => +t(m).toFixed(6)), [405, 405, 315, 315, 180, 180, 135]);
+  near(t(71, true), 180); near(t(72, true), 50); near(t(240, true), 50); near(t(72, true, 2500), 0); near(t(12, false, 2050), 0);
+  near(LS.gainTax({ cost: 2000, sale: 3000, fee: 0, months: 12 }), 970 * .45); near(LS.gainTax({ cost: 500, sale: 800, fee: 0, months: 12 }), 276 * .45); // 3% of the price, at most 30
+  const x = { price: 2400, yield: 2.4, ltv: 70, rate: 2.4, term: 30, invest: 2, hold: .5, buyCost: 2, sellCost: 4, rentUp: 1, up: 5, self: true }, own = LS.buyOrRent(x), other = LS.buyOrRent({ ...x, self: false });
+  const sale = 2400 * 1.05 ** 3; near(own.tax[36], (sale * .96 - 2448) * .35); near(own.tax[36], other.tax[36]); near(own.tax[0], 0);
+  near(other.path[84][0] - own.path[84][0], other.tax[84] - own.tax[84], 1e-6); near(other.path[84][1], own.path[84][1]);
 });
 test('starting cash: buyer items add up and the income follows the one-third guide', () => {
   const b = LS.entry({ price: 2000, ltv: 70, rate: 2.4, deed: 6, scrivener: .95 });

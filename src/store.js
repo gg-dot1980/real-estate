@@ -1,5 +1,6 @@
 // Housing D1 data access. All SQL is fixed and parameterised.
 import { BUYER_GROUPS, METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, CITIES, HOME_SEGMENTS, HOME_TYPES, RENT_SEGMENTS, CAUSES, AGES } from './registry.js';
+import { layoutProblem } from './layouts.js';
 import { sha256hex, b64url, b64decode } from './auth.js';
 
 export class InputError extends Error {
@@ -38,6 +39,7 @@ export function validateBatch(b) {
     need(r && m.areas.includes(r.area), 'area_out_of_scope', r && r.area);
     need(segments.includes(r.segment ?? 'all'), 'segment_out_of_scope', r.segment);
   }
+  need(!!m.doc === (b.doc != null), 'doc_not_expected_or_missing');
   const checks = [], seen = new Set(), rows = [];
   for (const r of b.rows) {
     const seg = r.segment ?? 'all', k = r.area + '|' + seg;
@@ -61,6 +63,8 @@ export function validateBatch(b) {
   if (summary.expected_total != null)
     checks.push({ area: '_batch', segment: 'total', status: Math.abs(summary.expected_total - summary.actual_total) < 1e-6 ? 'ok' : 'invalid',
       reason: `sum ${summary.actual_total} expected ${summary.expected_total}` });
+  // A doc is only stored whole, so a bad one is refused instead of recorded.
+  const problem = m.doc === 'layouts' ? layoutProblem(b.doc, rows, b.period) : null; need(!problem, 'bad_doc', problem);
   const verified = checks.every(c => c.status === 'ok');
   return { metric: m, rows, checks, summary, verified };
 }
@@ -97,7 +101,7 @@ export async function importBatch(db, b) {
     expected_areas,actual_areas,expected_total,actual_total,created_at,verified_at,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(b.batch_id, runId, b.source_id, b.metric, b.period, v.verified ? 'verified' : 'rejected', content, b.raw_sha256 ?? null, b.source_version ?? null,
       b.raw_summary ? String(b.raw_summary).slice(0, 2000) : null, b.source_url, b.published_at ?? null, b.fetched_at, v.rows.length,
-      s.expected_areas, s.actual_areas, s.expected_total, s.actual_total, now, v.verified ? now : null, null));
+      s.expected_areas, s.actual_areas, s.expected_total, s.actual_total, now, v.verified ? now : null, b.doc ? JSON.stringify(b.doc) : null)); // detail: the doc of metrics that have one
   let added = 0;
   for (const r of v.rows) {
     const k = r.area + '|' + r.segment, cur = current.get(k);
@@ -281,6 +285,8 @@ export async function snapshot(db, env = {}) {
 // Time series for the overview page: every period since the first is listed, and a period
 // without a verified value stays null so that gaps are visible (never zero filled).
 const SERIES = ['building_transfers', 'taipei_transactions', 'taipei_transaction_amount', 'housing_price_index', 'taipei_building_transfers', 'presale_cancellations', 'presale_filings'];
+// Series cut out of a wider metric: Taipei homes and other buildings transferred by sale, every month since 2003 (city total only).
+const CUTS = { taipei_monthly_transfers: ['city_transfer_causes', { where: 'AND o.area=? AND o.segment=?', args: ['台北市', 'sale'] }] };
 const WINDOW = 60; // months of home prices sent by default
 function periodRange(first, last) {
   if (last[4] === 'Q') { const q = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1; return Array.from({ length: q(last) - q(first) + 1 }, (_, i) => `${Math.floor((q(first) + i) / 4)}Q${(q(first) + i) % 4 + 1}`); }
@@ -289,14 +295,15 @@ function periodRange(first, last) {
   return Array.from({ length: n(last) - n(first) + 1 }, (_, i) => { const t = n(first) + i; return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0'); });
 }
 export async function series(db, env = {}) {
+  const list = [...SERIES.map(m => [m, m, {}]), ...Object.entries(CUTS).map(([name, [m, only]]) => [name, m, only])];
   const got = await readAll(db, { last: db.prepare("SELECT metric,MAX(period) p FROM batches WHERE status='verified' GROUP BY metric"),
-    ...Object.fromEntries(SERIES.map(m => [m, rowsOf(db, m, { cols: 'o.area,o.period,o.segment,o.unit,o.value' })])) }), { seq } = got, out = {};
-  for (const metric of SERIES) {
-    const rows = got[metric], last = got.last.find(r => r.metric === metric)?.p;
+    ...Object.fromEntries(list.map(([name, m, only]) => [name, rowsOf(db, m, { cols: 'o.area,o.period,o.segment,o.unit,o.value', ...only })])) }), { seq } = got, out = {};
+  for (const [name, metric, only] of list) {
+    const rows = got[name], last = got.last.find(r => r.metric === metric)?.p;
     if (!rows.length) continue;
     const periods = periodRange(rows.reduce((a, r) => r.period < a ? r.period : a, last), last), at = new Map(periods.map((p, i) => [p, i])), values = {};
-    for (const r of rows) (values[r.segment === 'all' ? r.area : r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
-    out[metric] = { unit: rows[0].unit, periods, values };
+    for (const r of rows) (values[r.segment === 'all' || only.where ? r.area : r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
+    out[name] = { unit: rows[0].unit, periods, values };
   }
   return { complete: !!out.building_transfers, batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
 }
@@ -356,9 +363,18 @@ export async function supply(db, env = {}) {
 }
 
 // Mortgages and affordability: new-loan ratio and rate per city (聯徵中心), the national house-loan rate, new lending and loan balances (央行), burden and price-to-income (內政部).
+// districts: the latest quarter that all three district metrics have, both cities included; districts with fewer than 10 loans are absent at the source.
+// price is the median 萬元/坪 of existing homes over the four quarters up to price_period, deals its sample.
+const DISTRICT_LOANS = ['district_loan_amount', 'district_loan_ratio', 'district_loan_rate'];
 export async function mortgage(db, env = {}) {
-  const { seq, out } = await history(db, ['new_mortgage_ltv', 'new_mortgage_rate', 'house_loan_rate', 'housing_loan_burden', 'housing_price_income', 'house_loan_amount', 'house_loan_balance', 'construction_loan_balance']);
-  return { complete: !!(out.house_loan_rate || out.housing_loan_burden), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+  const latest = `AND o.period=(SELECT MIN(p) FROM (SELECT MAX(period) p FROM batches WHERE metric IN ('${DISTRICT_LOANS.join("','")}') AND status='verified' GROUP BY metric))`;
+  const { seq, out, rest } = await history(db, ['new_mortgage_ltv', 'new_mortgage_rate', 'house_loan_rate', 'housing_loan_burden', 'housing_price_income', 'house_loan_amount', 'house_loan_balance', 'construction_loan_balance'],
+    { ...Object.fromEntries(DISTRICT_LOANS.map(m => [m, rowsOf(db, m, { cols: SAMPLED + ',b.source_url', where: latest })])), price: rowsOf(db, 'home_type_price', { cols: SAMPLED, where: `AND o.segment='all' AND o.period=${LAST('home_type_price')}` }) });
+  const areas = {}, [any] = rest.district_loan_rate;
+  for (const r of DISTRICT_LOANS.flatMap(m => rest[m])) Object.assign(areas[r.area] ||= {}, { [r.segment === 'all' ? 'rate' : r.segment]: r.value, n: r.sample });
+  for (const r of rest.price) if (areas[r.area]) Object.assign(areas[r.area], { price: r.value, deals: r.sample });
+  const districts = DISTRICT_LOANS.every(m => rest[m].length) ? { period: any.period, price_period: rest.price[0]?.period ?? null, areas, source_url: any.source_url } : null;
+  return { complete: !!(out.house_loan_rate || out.housing_loan_burden), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out, districts };
 }
 
 // Who takes out new home loans: borrower age, yearly income and the age of the home, loans per group and quarter, for both cities and Taiwan.
@@ -542,4 +558,11 @@ export async function types(db, env = {}, q = null) {
   for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]])
     sales[city] = Object.fromEntries(HOME_TYPES.map(t => [t, at.map((_, i) => { const v = list.map(a => sales[a]?.[t]?.[i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); })]));
   return { ...base, at, areas, sales, series };
+}
+
+// Room layouts, sizes and parking by total price (買賣租賃), twelve months ending at period. The newest batch carries the whole document.
+export async function layouts(db, env = {}) {
+  const { seq, newest: [b] } = await readAll(db, { newest: db.prepare("SELECT period,detail,source_url FROM batches WHERE metric='home_layouts' AND status='verified' ORDER BY period DESC,seq DESC LIMIT 1") });
+  const base = { complete: !!b, batch_seq: seq, version: env.RE_APP_VERSION || null };
+  return b ? { ...base, period: b.period, source_url: b.source_url, ...JSON.parse(b.detail) } : base;
 }

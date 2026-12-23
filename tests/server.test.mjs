@@ -263,6 +263,14 @@ test('series lists every month since the first, keeps gaps null and uses the lat
   }
   const year = (await call('GET', '/api/v1/series', { key: null })).body.series.taipei_building_transfers;
   assert.deepEqual([year.periods, year.values['大安區']], [['2021', '2022', '2023'], [100, null, 120]]);
+  // Taipei monthly transfers by sale are cut out of the causes metric: one city, one cause, gaps kept.
+  assert.equal(r.body.series.taipei_monthly_transfers, undefined);
+  for (const [period, sale] of [['2003-01', 4000], ['2003-03', 5000]]) {
+    const rows = ['台北市', '新北市'].flatMap((area, i) => ['sale', 'auction', 'inherit', 'gift', 'spouse'].map((segment, j) => ({ area, segment, value: sale * (i + 1) + j })));
+    const m = await call('POST', '/api/v1/dev/batches', { body: { batch_id: 'causes-' + period, metric: 'city_transfer_causes', source_id: 'moi-landreg', period, source_url: 'https://statis.moi.gov.tw/x', fetched_at: '2026-12-22', rows } });
+    assert.equal(m.body.status, 'verified', JSON.stringify(m.body));
+  }
+  assert.deepEqual((await call('GET', '/api/v1/series', { key: null })).body.series.taipei_monthly_transfers, { unit: '棟', periods: ['2003-01', '2003-02', '2003-03'], values: { 台北市: [4000, null, 5000] } });
   await add('ntpc-2021-12', '2021-12', 705);
   const full = (await call('GET', '/api/v1/series', { key: null })).body.series.building_transfers;
   assert.equal(full.periods.length, 61); assert.deepEqual(full.values['板橋區'].slice(0, 3), [700, 705, null]);
