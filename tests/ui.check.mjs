@@ -485,6 +485,20 @@ for (const [name, viewport, rents] of [['analysis-wide', { width: 1280, height: 
   const [d9] = await Promise.all([p.waitForEvent('download'), p.click('#ancsv')]); assert.equal(d9.suggestedFilename(), 'housing-analysis-buy-or-rent-newtaipei.csv');
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /房租指數與物價/); await fits(p);
 }
+// Buyer by district: ratio and rate follow the district, the starting price too when it has enough deals, and a price set by hand stays for comparison.
+for (const width of [1280, 360]) {
+  p = await browser.newPage({ viewport: { width, height: 800 } }); p.on('pageerror', e => errors.push(e.message));
+  const routes = structuredClone(analysisRoutes('pooled')), loans = (ltv, ratio, n) => ({ loan: 10 * ltv * 20, appraisal: 20000, ltv, ratio, rate: 2.5, n });
+  routes.mortgage.districts = { period: '2026Q3', price_period: '2026Q2', source_url: 'https://www.jcic.org.tw/', areas: { 台北市: loans(70, 101, 3000), 大安區: { ...loans(60, 100, 300), price: 99, deals: 20 }, 新北市: loans(72, 101, 9000), 板橋區: { ...loans(75, 97.5, 900), price: 57.75, deals: 1900 }, 三芝區: loans(65, 99, 12) } };
+  for (const [k, json] of Object.entries(routes)) await p.route('**/api/v1/' + k, r => r.fulfill({ json }));
+  await p.goto(S + '#analysis'); await p.waitForSelector('#anplace'); const deal = () => text(p, '[data-dial="deal"] output'), down = () => p.$eval('[data-more="buyer"]', e => e.textContent.match(/自備款([\d,]+) 萬元([\d.]+)%/).slice(1)), pick = a => p.selectOption('#anplace', a);
+  assert.equal(await p.$$eval('#anplace option:not([disabled])', l => l.length), 2); assert.equal(await p.$('.placefit'), null); assert.match(await text(p, '#placenote'), /^預設是台北市 30 坪的中位數總價/);
+  await pick('大安區'); assert.deepEqual(await down(), ['720', '40.0']); assert.equal(await deal(), '1,800 萬元'); assert.match(await text(p, '#placenote'), /大安區的成交太少，所以用全市的價格/); assert.match(await text(p, '#why'), /^台北市大安區買 1,800 萬元/); assert.equal(await p.$eval('#placenote details', e => e.open), false); await p.click('#placenote summary'); assert.match(await text(p, '.placefit'), /貸款占鑑價（成數）\s*60\.0%\s*70\.0%/); await fits(p);
+  await pick(''); assert.equal(await p.$('.placefit'), null); assert.notEqual((await down())[1], '40.0');
+  await p.click('#ancity button:nth-child(2)'); await pick('板橋區'); assert.match(await text(p, '#placenote'), /^預設是板橋區 30 坪[^。]*2026 年第 2 季[^。]*1,733 萬元/); assert.equal(await deal(), '1,700 萬元'); assert.match(await text(p, '#placenote'), /鑑價平均比成交價低/); assert.equal((await down())[1], '25.0');
+  await p.click('[data-dial="deal"] [data-by="1"]'); const own = await deal(); await pick('三芝區'); assert.equal(await deal(), own); assert.match(await text(p, '#placenote'), /只有 12 筆貸款/); assert.equal((await down())[1], '35.0'); await fits(p);
+  await p.click('#ancity button:nth-child(1)'); assert.equal(await p.$eval('#anplace', e => e.value), ''); await p.click('#ancity button:nth-child(2)'); assert.equal(await p.$eval('#anplace', e => e.value), '三芝區'); await p.close();
+}
 // Home: 買賣租賃 comes first and opens without a hash, asks for its own data first, and the overview stays one click away.
 p = await browser.newPage({ viewport: { width: 360, height: 800 } }); p.on('pageerror', e => errors.push(e.message));
 let open; const shut = new Promise(r => { open = r; }), order = []; p.on('request', r => { if (/api\/v1/.test(r.url())) order.push(r.url().split('/v1/')[1]); });

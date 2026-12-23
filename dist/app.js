@@ -382,7 +382,7 @@ function draw() {
 const FEEDS = {
   prices: d => { H = d; }, rents: d => { R = d; }, types: d => { TYPES = d; }, index: d => { N = d?.series || null; BUILD = d?.costs || null; RENTS = d?.rents?.taipei && d.rents.national ? d.rents : null; },
   supply: d => { U = d?.series || null; NC = d?.newcases && Object.keys(d.newcases).length ? d.newcases : null; }, renewal: d => { W = d; }, transfers: d => { T = d; },
-  people: d => { FOLKS = d; }, income: d => { EARN = d; }, buyers: d => { BUY = d?.series || null; }, land: d => { G = d?.series || null; }, ages: d => { AG = d?.cities || null; }, mortgage: d => { M = d?.series || null; },
+  people: d => { FOLKS = d; }, income: d => { EARN = d; }, buyers: d => { BUY = d?.series || null; }, land: d => { G = d?.series || null; }, ages: d => { AG = d?.cities || null; }, mortgage: d => { M = d?.series || null; LOANS = d?.districts || null; },
 };
 const NEED = { overview: ['prices', 'rents'], analysis: ['index', 'mortgage', 'transfers', 'supply', 'rents', 'prices'], types: ['types'], index: ['index'], supply: ['supply'], renewal: ['renewal'], causes: ['transfers'], people: ['people', 'income'], buyers: ['buyers'], land: ['land'], ages: ['ages'],
   credit: ['mortgage', 'supply', 'transfers', 'income'], quality: Object.keys(FEEDS) };

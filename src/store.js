@@ -356,9 +356,18 @@ export async function supply(db, env = {}) {
 }
 
 // Mortgages and affordability: new-loan ratio and rate per city (聯徵中心), the national house-loan rate, new lending and loan balances (央行), burden and price-to-income (內政部).
+// districts: the latest quarter that all three district metrics have, both cities included; districts with fewer than 10 loans are absent at the source.
+// price is the median 萬元/坪 of existing homes over the four quarters up to price_period, deals its sample.
+const DISTRICT_LOANS = ['district_loan_amount', 'district_loan_ratio', 'district_loan_rate'];
 export async function mortgage(db, env = {}) {
-  const { seq, out } = await history(db, ['new_mortgage_ltv', 'new_mortgage_rate', 'house_loan_rate', 'housing_loan_burden', 'housing_price_income', 'house_loan_amount', 'house_loan_balance', 'construction_loan_balance']);
-  return { complete: !!(out.house_loan_rate || out.housing_loan_burden), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
+  const latest = `AND o.period=(SELECT MIN(p) FROM (SELECT MAX(period) p FROM batches WHERE metric IN ('${DISTRICT_LOANS.join("','")}') AND status='verified' GROUP BY metric))`;
+  const { seq, out, rest } = await history(db, ['new_mortgage_ltv', 'new_mortgage_rate', 'house_loan_rate', 'housing_loan_burden', 'housing_price_income', 'house_loan_amount', 'house_loan_balance', 'construction_loan_balance'],
+    { ...Object.fromEntries(DISTRICT_LOANS.map(m => [m, rowsOf(db, m, { cols: SAMPLED + ',b.source_url', where: latest })])), price: rowsOf(db, 'home_type_price', { cols: SAMPLED, where: `AND o.segment='all' AND o.period=${LAST('home_type_price')}` }) });
+  const areas = {}, [any] = rest.district_loan_rate;
+  for (const r of DISTRICT_LOANS.flatMap(m => rest[m])) Object.assign(areas[r.area] ||= {}, { [r.segment === 'all' ? 'rate' : r.segment]: r.value, n: r.sample });
+  for (const r of rest.price) if (areas[r.area]) Object.assign(areas[r.area], { price: r.value, deals: r.sample });
+  const districts = DISTRICT_LOANS.every(m => rest[m].length) ? { period: any.period, price_period: rest.price[0]?.period ?? null, areas, source_url: any.source_url } : null;
+  return { complete: !!(out.house_loan_rate || out.housing_loan_burden), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out, districts };
 }
 
 // Who takes out new home loans: borrower age, yearly income and the age of the home, loans per group and quarter, for both cities and Taiwan.

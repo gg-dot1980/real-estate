@@ -134,6 +134,11 @@ CG 更新及驗收正式網站，同一排程每天 08:00、20:00 發布及驗�
 - 房價負擔能力（來源 moi-afford，季，2021Q2～2026Q2）：housing_loan_burden 房貸負擔率、housing_price_income 房價所得比。2022Q3 以前取自內政部新聞稿（附表多為圖片，人工轉錄），2022Q4 起取自地政司的統計成果 PDF，全部是官方值。數字在 tools/mortgage.mjs 的 AFFORD，checkAfford 以表列季變動、年變動逐格核對。只在 --since 時匯入。
 - 不動產資訊平台（pip.moi.gov.tw）與地政司網站拒絕自動程式，不繞過。新的一季須由人下載 PDF 後交給 DEV，加進 AFFORD。
 - 擷取：--source jcic、--source loan、--source afford。首次回補：jcic 用 --since 2009-01，loan 用 --since 1997-01，afford 用 --since 2021-04。需連線 www.jcic.org.tw、www.cbc.gov.tw。站台 status 列出 house_loan_rate 後抓取程式才會送。
+- 各行政區新承做房貸（來源 jcic-cbc，季，2009Q1 起）：聯徵中心表五與表十八（鄉鎮市區別，流量），兩市合計取自表四與表十七。指標 district_loan_amount（千元，loan 平均授信額度、appraisal 平均鑑估值）、district_loan_ratio（%，ltv 貸款占鑑價的加權成數、ratio 鑑價占買賣契約價）、district_loan_rate（平均利率），都附貸款筆數。
+  - 來源不列不到 10 筆的行政區，缺的區不補值。2009Q1～2026Q3 共 71 季：石碇、坪林、烏來、石門、平溪、雙溪、貢寮從未列出，萬里缺 60 季、金山缺 21 季、瑞芳缺 8 季，其他 31 區每季都有。
+  - 匯入前核對：四張表同一格的筆數相同、成數等於貸款除以鑑價、各區筆數相加等於全市（差額不超過未列的區各 9 筆）、各區加權平均和全市相差不到 1%。不符就整份拒收。
+  - GET /api/v1/mortgage 的 districts 只回傳三項指標都有的最近一季，另附各區近四季中古屋單價中位數與件數（取自 home_type_price 的 all），歷史用 /api/v1/observations 查。頁面用在「買賣租賃」的「起始點：買方」：選行政區後，成數和利率改用該區；總價預設改用該區近四季中古屋單價中位數 × 30 坪（和全市的算法相同），不到 30 件的區沿用全市。讀者拖過的總價不變。契稅仍是全市平均，「誰和誰一起動」「難易度」和「買或租」都維持全市。
+  - 擷取：--source loanarea。平常只在下一季該公布時才連線，重算最近 8 季。首次回補 --since 2009-01（213 批，抓取約 10 秒）。站台 status 列出 district_loan_rate 後才會送。
 - 總覽「毛投報率減房貸利率」改用同一季的新承做房貸利率，歷史各季都能比。
 
 ## 買方輪廓（RE-026）

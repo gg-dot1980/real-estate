@@ -121,6 +121,11 @@ export const METRICS = {
   national_cpi: { source: 'dgbas-cpi', unit: '點', period: MONTH, areas: ['全國'], segments: ['all', 'rent'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
+  // 各行政區新承做房貸，含兩市合計，樣本數是貸款筆數。來源不列不到 10 筆的區，所以不要求每區都有。
+  // loan 平均貸款額度、appraisal 平均銀行鑑價；ltv 貸款占鑑價（加權）、ratio 鑑價占成交價。
+  district_loan_amount: { source: 'jcic-cbc', unit: '千元', period: QUARTER, areas: HOME_AREAS, segments: ['loan', 'appraisal'], integer: true, min: 1 },
+  district_loan_ratio: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: HOME_AREAS, segments: ['ltv', 'ratio'], min: 1, max: 200 },
+  district_loan_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 0.01, max: 30 },
   // 買方輪廓：新承做購屋貸款的筆數，只含有貸款的買方。各組相加等於該地區全部筆數，來源進階查詢查不到的個位數筆數除外。
   ...Object.fromEntries(Object.entries(BUYER_GROUPS).map(([m, g]) => [m, { source: 'jcic-cbc', unit: '筆', period: QUARTER, areas: [...CITIES, '全國'], segments: Object.keys(g), integer: true, complete: true, min: 0 }])),
   // 全國數字，沒有縣市別。五大銀行：台銀、合庫、土銀、華銀、一銀。

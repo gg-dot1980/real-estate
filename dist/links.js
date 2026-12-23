@@ -62,7 +62,7 @@ function anWhy() {
   if (tab === 'buy') {
     const o = anOf(anRel(), c)[0], r = anRoles(c), of = l => r.list.filter(x => x.level === l).map(x => x.name).join('、');
     const st = startBuyer(c);
-    return (st ? `${c}買 ${f(st.price)} 萬元的房子，${startSay(st)}。` : '') + `${c}最明顯的關係：${anSay(o)}（${AN.kinds[o.k][0]}）。${anQ(r.K)}和自己過去十年比，` + Object.entries(AN.levels).map(([l, t]) => of(l) && `${t}的是${of(l)}`).filter(Boolean).join('；') + '。';
+    return (st ? `${placeName(c)}買 ${f(st.price)} 萬元的房子，${startSay(st)}。` : '') + `${c}最明顯的關係：${anSay(o)}（${AN.kinds[o.k][0]}）。${anQ(r.K)}和自己過去十年比，` + Object.entries(AN.levels).map(([l, t]) => of(l) && `${t}的是${of(l)}`).filter(Boolean).join('；') + '。';
   }
   if (tab === 'rent') { const [k, a, b] = anRentNow(c); return `${anRentName(c)}房租指數 ${anQ(k)}比一年前 ${anSign(a, 1)}%，同一季消費者物價 ${anSign(b, 1)}%。${c === '新北市' ? '新北沒有自己的房租指數，這裡用全國數字。' : ''}`; }
   const g = anGap(c), k = Math.max(...g.keys()), past = g.get(k - 24), by = {}; // past：6 年前
