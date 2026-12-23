@@ -143,6 +143,8 @@ const LS = (() => {
 
   // ---------- 起始點 ----------
   const payment = (loan, rate, term) => { const m = rate / 1200, n = term * 12; return m ? loan * m / (1 - (1 + m) ** -n) : loan / n; };
+  // 寬限期：前 years 年只繳利息，之後把全部本金在剩下的年限本息平均攤還。loan 是萬元；interest、after（每月）是元，total（全部利息）是萬元。years 是 0 就是沒有寬限期。
+  const grace = (loan, rate, years = 3, term = 30) => { const interest = loan * rate / 1200, after = payment(loan, rate, term - years); return { interest: interest * 1e4, after: after * 1e4, total: interest * years * 12 + after * (term - years) * 12 - loan }; };
   // 買方和賣方。price、deed、scrivener 是萬元。回傳萬元；pay、interest、capital（第一個月）、hold、month、income 是每月元。
   // cap 是貸款成數的上限；usual 是沒有上限時的成數，extra 是因為上限多出的自備款。
   function entry({ cap = 100, ltv: usual, ...x }) {
@@ -180,5 +182,5 @@ const LS = (() => {
     }
     return out;
   }
-  return { qi, qs, pct, build, relations, BUY, RENTING, difficulty, yields, growth, buyOrRent, entry, builder, indexed, corr, monthly, quarterly, rank };
+  return { qi, qs, pct, build, relations, BUY, RENTING, difficulty, yields, growth, buyOrRent, entry, grace, builder, indexed, corr, monthly, quarterly, rank };
 })();

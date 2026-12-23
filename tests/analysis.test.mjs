@@ -93,6 +93,12 @@ test('starting cash: buyer items add up and the income follows the one-third gui
   const x = { price: 8000, ltv: 70, rate: 2.4, deed: 6, scrivener: .95 }, capped = LS.entry({ ...x, cap: 40 }), free = LS.entry(x); // 高價住宅的貸款上限
   near(capped.loan, 3200); near(capped.extra, 2400); near(capped.down - free.down, 2400); near(capped.pay / free.pay, 4 / 7); near(free.extra, 0); near(LS.entry({ ...x, ltv: 35, cap: 40 }).loan, 2800); // 平均已經低於上限時不變
 });
+test('grace period: interest only first, then the whole loan over the years left', () => {
+  const g = LS.grace(1400, 2.4), base = LS.grace(1400, 2.4, 0), b = LS.entry({ price: 2000, ltv: 70, rate: 2.4, deed: 6, scrivener: .95 });
+  near(g.interest, 28000, 1e-6); near(base.after, b.pay, 1e-6); near(g.after, 1e4 * 1400 * .002 / (1 - 1.002 ** -324), 1e-6); assert.ok(g.after > base.after && g.total > base.total);
+  let left = 1400, paid = 0; for (let k = 0; k < 360; k++) { const i = left * .002, pay = k < 36 ? i : g.after / 1e4; paid += i; left += i - pay; } near(left, 0, 1e-6); near(paid, g.total, 1e-6); // 逐月攤還到第 30 年剛好還完
+  near(LS.grace(1400, 0).total, 0, 1e-9);
+});
 test('builder: the parts add up to the price, land is what is left, and building cost follows the 2.5% rule', () => {
   const x = { sale: 100, build: 16, ads: [3, 7], admin: [1.5, 3], tax: [.5, 1.2], design: [2, 3], profit: [14, 26], years: 3, interest: 3 }, b = LS.builder(x);
   near(b.land + b.build + b.interest + b.design[0] + b.ads[0] + b.admin[0] + b.profit[0], 100, 1e-6); near(b.ads[0], 5); near(b.design[0], .4); near(b.profit[0], 100 - 100 / 1.2);
