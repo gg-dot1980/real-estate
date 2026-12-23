@@ -245,7 +245,8 @@ export async function snapshot(db, env = {}) {
   const two = metric => `AND o.period IN (SELECT DISTINCT period FROM batches WHERE metric='${metric}' AND status='verified' ORDER BY period DESC LIMIT 2)`;
   const got = await readAll(db, { ntpc: cur('building_transfers', two('building_transfers')), tpi: cur('housing_price_index', two('housing_price_index')),
     ltv: cur('new_mortgage_ltv'), rate: cur('new_mortgage_rate'), tx: cur('taipei_transactions'), amt: cur('taipei_transaction_amount'), chg: cur('taipei_district_change'),
-    totals: db.prepare("SELECT period,expected_total t FROM batches WHERE metric='building_transfers' AND status='verified' ORDER BY seq") });
+    totals: db.prepare("SELECT period,expected_total t FROM batches WHERE metric='building_transfers' AND status='verified' ORDER BY seq"),
+    newest: db.prepare("SELECT fetched_at f FROM batches WHERE status='verified' ORDER BY seq DESC LIMIT 1") });
   const { seq } = got, latest = rows => [...new Map(rows.map(r => [`${r.period}|${r.area}|${r.segment}`, r])).values()];
   const periods = rows => [...new Set(rows.map(r => r.period))].sort().slice(-2);
   const problems = [];
@@ -272,7 +273,7 @@ export async function snapshot(db, env = {}) {
   const full = [...new Set(dtx.map(r => r.period))].filter(p => dtx.filter(r => r.period === p).length === 12 && damt.filter(r => r.period === p).length === 12).sort();
   const dp = full[full.length - 1];
   const taipeiDistricts = dp ? { periods: full, period: dp, rows: TAIPEI_DISTRICTS.map(a => [a, val(dtx, dp, a), val(damt, dp, a)]) } : null;
-  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, date: fetched.slice(0, 10), origin: 'd1', taipeiDistricts,
+  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, date: fetched.slice(0, 10), data_date: new Date(Date.parse(got.newest[0].f) + 288e5).toISOString().slice(0, 10), origin: 'd1', taipeiDistricts,
     periods: { ntpc: np, taipei: tp, loans: lp }, sources: [src('ntpc-land', ntpc, np[1]), src('taipei-land', tpi, tp[1]), src('jcic-cbc', ltv, lp)],
     districts, taipei, taipeiKpi: kpi, loans, totals: { ntpc: np.map(p => got.totals.findLast(r => r.period === p).t) } };
 }

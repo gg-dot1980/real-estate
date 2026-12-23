@@ -100,3 +100,4 @@ summary{cursor:pointer;min-height:44px;padding:10px 6px;color:var(--on);font-wei
 .model{display:flex;gap:20px 28px;align-items:flex-end;margin:14px 0 6px}.model h3{margin:0 0 8px}.model dl{display:grid;grid-template-columns:repeat(2,minmax(0,auto));gap:4px 32px;margin:0;justify-content:start}.model dl div{display:flex;gap:10px}.model dt{color:var(--mute);white-space:nowrap}.model dd{margin:0}.tower{flex:none;width:170px;height:auto}.tower text{font-size:13px;fill:var(--ink)}
 .models{min-width:620px}.models td,.models th{text-align:left;vertical-align:top}.models small{color:var(--mute)}.models .now{background:var(--panel)}
 @media(max-width:720px){.model{align-items:flex-start;gap:12px}.model dl{grid-template-columns:minmax(0,1fr)}.model dl div{display:block}.model dt{font-size:13px}.tower{width:120px}}
+.brand .dates{margin:1px 0 0;font-size:13px;font-weight:400;color:#cfe3e3}.brand .dates span{white-space:nowrap}

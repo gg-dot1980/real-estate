@@ -179,7 +179,7 @@ test('taipei key PDF: 12 districts that add up to the city totals; release with 
   assert.equal(obs.length, 13); assert.equal(obs.find(o => o.area === '大安區').value, 26.37);
   const snap = (await s.api('GET', '/api/v1/snapshot')).body;
   assert.deepEqual(snap.taipeiKpi.transactions, [485, 423], 'city KPI unaffected by district rows');
-  assert.equal(snap.version, 'test');
+  assert.equal(snap.version, 'test'); assert.equal(snap.data_date, new Date(Date.parse(s.db.raw.prepare("SELECT fetched_at f FROM batches WHERE status='verified' ORDER BY seq DESC LIMIT 1").get().f) + 288e5).toISOString().slice(0, 10)); // the day in Taipei
   assert.deepEqual(snap.taipeiDistricts.periods, ['2026-09']); assert.equal(snap.taipeiDistricts.rows.length, 12);
   assert.deepEqual(snap.taipeiDistricts.rows.find(r => r[0] === '大安區'), ['大安區', 50, 26.37]);
   // Without the 0.3.0 site only district transactions are sent.

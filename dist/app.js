@@ -418,6 +418,7 @@ function render() {
   const page = shown = current(), over = page === 'overview';
   tabs(page); loadPage(page);
   if (data.version) $('ver').textContent = 'v' + data.version.replace(/\.0$/, '');
+  $('datadate').textContent = (data.data_date || data.date).replaceAll('-', '/'); // 最近一批驗證通過的資料是哪天取得的
   document.querySelector('.stamp').textContent = (data.origin === 'd1' ? 'D1 已驗證　' : '資料快照　') + data.date + (data.origin === 'd1' ? '' : '　·　' + (base === 'busy' ? '最新資料載入中…' : origin));
   $('overview').hidden = $('ctl').hidden = !over; $('page').hidden = over;
   if (over) { draw(); if (base === 'busy') $('why').textContent = '最新資料載入中…'; return; }
