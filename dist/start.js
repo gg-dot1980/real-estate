@@ -29,18 +29,71 @@ const BUILT = {
   台北市: { base: '2023-11', index: 'taipei', t: '臺北市都市更新處，2024 年 2 月，中高級建材', u: 'https://www-ws.gov.taipei/Download.ashx?u=LzAwMS9VcGxvYWQvNDU5L3JlbGZpbGUvMjI2MTQvNzkzMjYzOC83NWEyMDg0NC05NTA2LTQ1NmMtYTU0Mi01ZTYxODJhMTZlMWUucGRm&n=6Ie65YyX5biC6YO95biC5pu05paw5LqL5qWtKOmHjeW7uuWNgOautSnlu7rnr4nnianlt6XnqIvpgKDlg7nopoHpoIVfMTEzMDIucGRm&icon=..pdf' },
   新北市: { base: '2023-04', index: 'national', t: '新北市都市更新基準，2023 年 8 月', u: 'https://uract.nlma.gov.tw/uploads/rule/B310212-11208.pdf' },
 };
-// 建商試算用的代表建物，依每戶總價（萬元，含車位）分級。做法和更新方式在 README「建商的代表建物」。
-// 成交：deals 筆，unit 每坪單價、ping 坪數（不含車位）、car 車位 [坪, 萬元]、carRate 買車位的比例、share 公設比 [%, 筆數]。建案：projects 案，floors、homes 是中位數，down 地下層數 [層, 查到的案數]。cost 每坪造價，over 地下室加成。
-const MODEL = {
+// 建商試算的房型格局（人工整理的統計，做法在 README「建商的格局與建物」）。坪數和車位固定，總價不同代表每坪單價不同。
+// 格局：ping 坪數（不含車位）[25%, 中位數, 75%]，unit 每坪單價（萬元）和 price 總價（萬元，含車位）是 [10%, 中位數, 90%]，share 公設比 [%, 筆數]。
+// cars 是 0、1、2 個以上車位的比例，bundle [全部都配車位的案數, 至少 5 筆成交的案數]。
+// sizes：300 筆以上的格局依坪數分成小、中、大三等分，其他只有一種。ping 是中位數，spaces 最常見的車位數，car 該車位數的 [總坪數, 總價]，at 從 900 萬元起每 100 萬元的成交筆數。
+const LAYOUT = {
   台北市: [
-    { from: 1000, deals: 1116, projects: 80, floors: 13, band: '11 到 15 層', bandCases: 52, down: [3, 73], homes: 55, kind: '鋼筋混凝土造', kindOf: '同樓層 52 案中有 50 案', ping: 20.2, unit: 110.3, car: null, carRate: 36, share: [35.3, 382], cost: 49300 * PING, costText: '每平方公尺 49,300 元', over: .026 },
-    { from: 3000, deals: 2442, projects: 113, floors: 15, band: '11 到 15 層', bandCases: 59, down: [4, 100], homes: 82, kind: '鋼筋混凝土造', kindOf: '同樓層 59 案中有 53 案', ping: 32.7, unit: 119.4, car: [9.8, 310], carRate: 87, share: [33.8, 486], cost: 49300 * PING, costText: '每平方公尺 49,300 元', over: .039 },
-    { from: 6000, deals: 1038, projects: 56, floors: 22, band: '21 到 25 層', bandCases: 28, down: [4, 50], homes: 93, kind: '鋼骨鋼筋混凝土造', kindOf: '同樓層 28 案中有 9 案，另有 16 案沒有寫明構造', ping: 48.6, unit: 143.7, car: [11.5, 420], carRate: 96, share: [34.2, 286], cost: 68700 * PING, costText: '每平方公尺 68,700 元', over: .038 },
+    { key: '1', name: '套房或 1 房', deals: 370, cases: 66, ping: [12.0, 15.2, 17.9], unit: [101.0, 123.7, 188.5], price: [1072, 1888, 3797], cars: [81, 19, 0], bundle: [0, 25], share: [37.3, 159], sizes: [
+      { name: '小', ping: 11.0, unit: [101.9,113.0,152.8], price: [917,1290,1881], spaces: 0, car: null, at: [22,11,6,11,26,12,10,3,4,5,2,3,5,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '中', ping: 15.2, unit: [98.9,123.7,152.6], price: [1505,1900,2470], spaces: 0, car: null, at: [0,0,2,1,1,3,10,17,11,10,15,13,12,5,3,3,4,2,4,0,2,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '大', ping: 18.9, unit: [101.0,141.0,220.8], price: [1850,2700,4740], spaces: 0, car: null, at: [0,0,0,0,0,0,0,2,8,2,5,6,8,3,5,0,11,6,8,5,2,1,0,2,2,0,3,5,3,3,4,6,2,0,1,2,3,0,6,2,0,2,2,0,3,0,0,0,0,0,1,1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] } ] },
+    { key: '2-1', name: '2 房 1 衛', deals: 692, cases: 104, ping: [18.9, 21.7, 24.7], unit: [93.2, 119.5, 161.8], price: [1820, 2713, 4029], cars: [55, 45, 1], bundle: [5, 40], share: [34.8, 272], sizes: [
+      { name: '小', ping: 18.1, unit: [87.4,119.0,157.4], price: [1460,2275,3020], spaces: 0, car: null, at: [0,0,0,0,9,14,2,4,12,20,17,8,9,15,17,25,24,10,9,6,3,4,11,1,4,3,0,0,0,0,2,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '中', ping: 21.5, unit: [87.8,114.3,155.0], price: [1922,2560,3366], spaces: 0, car: null, at: [0,0,0,0,0,0,0,0,2,15,6,4,7,14,17,12,27,19,19,10,11,9,13,1,8,4,1,2,3,0,2,6,1,1,1,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '大', ping: 25.8, unit: [105.0,132.5,187.8], price: [2777,3503,5522], spaces: 1, car: [10.7,305], at: [0,0,0,0,0,0,0,0,0,0,1,0,2,0,2,4,2,5,7,10,11,5,20,6,12,14,30,12,7,6,14,17,11,3,3,0,1,0,0,0,1,2,2,4,1,1,6,3,4,5,3,3,2,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] } ] },
+    { key: '2-2', name: '2 房 2 衛', deals: 1045, cases: 104, ping: [24.6, 25.9, 28.4], unit: [92.0, 117.9, 175.1], price: [2550, 3280, 5347], cars: [27, 72, 1], bundle: [9, 53], share: [34.5, 95], sizes: [
+      { name: '小', ping: 23.9, unit: [92.9,114.7,141.1], price: [2330,2880,3549], spaces: 1, car: [8.3,300], at: [0,0,0,0,0,0,0,0,0,0,3,5,14,7,7,6,21,22,39,26,25,30,30,16,19,9,7,6,11,1,3,0,1,0,0,4,1,0,0,1,1,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '中', ping: 25.9, unit: [99.0,114.9,173.6], price: [2695,3240,4625], spaces: 1, car: [8.8,295], at: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,5,11,8,12,6,10,53,44,37,32,24,8,4,7,4,15,16,5,7,9,9,5,5,1,3,0,0,6,5,2,2,0,4,3,2,2,1,2,1,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '大', ping: 29.6, unit: [87.4,137.4,195.5], price: [2773,4279,6525], spaces: 1, car: [10.5,320], at: [0,0,0,0,0,0,0,0,0,0,0,0,1,2,1,1,15,8,6,2,6,4,5,6,7,8,7,10,20,14,14,17,6,11,12,7,6,8,19,9,6,10,7,4,6,5,3,1,5,6,4,1,2,6,8,4,6,4,3,7,4,4,1,1,0,1,1,0,0,0,1,0,0,0,0,0,0,0,0,1,0] } ] },
+    { key: '3-2', name: '3 房 2 衛', deals: 1978, cases: 135, ping: [34.2, 38.1, 44.4], unit: [100.5, 122.3, 163.4], price: [3736, 5150, 6958], cars: [5, 87, 8], bundle: [39, 76], share: [33.0, 318], sizes: [
+      { name: '小', ping: 33.0, unit: [94.5,118.5,166.1], price: [3168,4167,5688], spaces: 1, car: [9.8,315], at: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,1,4,8,13,19,8,8,17,12,18,8,21,28,33,47,38,37,28,26,17,25,34,28,16,8,12,13,8,10,11,11,13,12,15,11,6,3,5,6,4,1,3,1,2,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '中', ping: 38.0, unit: [102.6,121.8,157.9], price: [4160,5045,6485], spaces: 1, car: [10.4,320], at: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,4,11,6,4,3,4,1,4,6,13,26,26,31,43,38,35,23,27,18,24,19,11,14,17,19,24,15,27,22,19,9,17,20,21,7,8,5,6,4,0,2,1,2,3,0,1,2,0,0,0,1,1,1,0,1,0,1,1] },
+      { name: '大', ping: 46.8, unit: [101.1,130.9,171.3], price: [4865,6321,9130], spaces: 1, car: [10.1,330], at: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1,2,0,0,0,3,13,19,24,18,13,13,8,17,14,20,17,23,26,22,22,21,18,22,12,28,18,32,29,36,22,9,3,8,4,6,0,4,2,3,5,4,5,6,3,5,5,4,2,3] } ] },
+    { key: '3-3', name: '3 房 3 衛', deals: 192, cases: 12, ping: [53.6, 56.4, 58.0], unit: [100.3, 106.0, 156.0], price: [5978, 6612, 9150], cars: [3, 40, 58], bundle: [5, 7], share: [34.2, 16], sizes: [
+      { name: '', ping: 56.4, unit: [100.3,106.0,156.0], price: [5978,6612,9150], spaces: 2, car: [15.0,620], at: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,3,1,4,7,9,18,10,9,16,11,9,9,4,7,10,1,0,1,0,2,2,2,2,4,3,4,1,2,2,1,3,0,1,2] } ] },
+    { key: '4-2', name: '4 房 2 衛', deals: 112, cases: 16, ping: [46.8, 48.9, 56.5], unit: [99.3, 134.3, 185.6], price: [4990, 6719, 13768], cars: [5, 54, 40], bundle: [6, 9], share: [32.7, 39], sizes: [
+      { name: '', ping: 48.9, unit: [99.3,134.3,185.6], price: [4990,6719,13768], spaces: 1, car: [8.7,320], at: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,3,1,0,0,0,1,2,1,0,1,3,5,4,6,2,5,3,4,2,2,1,0,0,0,1,1,3,7,2,2,5,0,0,2,0,0,0,0,0,2,0,3,2,1,3,10,5,1,0,0] } ] },
+    { key: '4-3', name: '4 房 3 衛', deals: 31, cases: 4, ping: [65.7, 66.3, 66.4], unit: [141.2, 188.2, 200.0], price: [8415, 13261, 14195], cars: [3, 10, 87], bundle: [2, 2], share: [32.9, 14], sizes: [
+      { name: '', ping: 66.3, unit: [141.2,188.2,200.0], price: [8415,13261,14195], spaces: 2, car: [23.2,760], at: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1,1,0,0,1,0,1,1,0,0] } ] },
   ],
   新北市: [
-    { from: 1000, deals: 2244, projects: 111, floors: 12, band: '11 到 15 層', bandCases: 64, down: [3, 27], homes: 75, kind: '鋼筋混凝土造', kindOf: '同樓層 64 案中有 61 案', ping: 22.5, unit: 56.5, car: [8.4, 200], carRate: 63, share: [34.5, 1116], cost: 155248, costText: '每坪 155,248 元，總樓地板未滿 2,500 坪', over: 0 },
-    { from: 1700, deals: 4829, projects: 163, floors: 14, band: '11 到 15 層', bandCases: 100, down: [3, 33], homes: 126, kind: '鋼筋混凝土造', kindOf: '同樓層 100 案中有 99 案', ping: 28.1, unit: 73.0, car: [8.6, 235], carRate: 86, share: [34.5, 1437], cost: 147815, costText: '每坪 147,815 元，總樓地板 2,500 到 7,500 坪', over: 0 },
-    { from: 3000, deals: 2001, projects: 49, floors: 24, band: '21 到 25 層', bandCases: 22, down: [4, 10], homes: 176, kind: '鋼筋混凝土造', kindOf: '同樓層 22 案中有 17 案', ping: 40.0, unit: 87.2, car: [9.9, 280], carRate: 98, share: [34.8, 568], cost: 178036, costText: '每坪 178,036 元，總樓地板 2,500 到 7,500 坪', over: 0 },
+    { key: '1', name: '套房或 1 房', deals: 576, cases: 60, ping: [15.1, 16.3, 17.8], unit: [56.9, 81.0, 91.9], price: [970, 1339, 1730], cars: [60, 40, 0], bundle: [2, 29], share: [34.5, 273], sizes: [
+      { name: '小', ping: 13.5, unit: [72.3,85.7,96.0], price: [970,1098,1463], spaces: 0, car: null, at: [5,47,50,22,25,6,13,4,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '中', ping: 16.2, unit: [54.9,81.3,92.5], price: [930,1462,1692], spaces: 0, car: null, at: [11,21,7,6,15,24,52,16,34,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '大', ping: 18.2, unit: [55.1,69.7,88.4], price: [1009,1522,1851], spaces: 1, car: [9.6,220], at: [5,11,9,23,11,18,21,27,18,25,15,0,0,0,0,1,0,0,1,0,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] } ] },
+    { key: '2-1', name: '2 房 1 衛', deals: 1957, cases: 162, ping: [19.4, 21.5, 24.1], unit: [49.8, 73.9, 87.4], price: [1138, 1703, 2164], cars: [39, 61, 0], bundle: [19, 89], share: [34.5, 1018], sizes: [
+      { name: '小', ping: 18.5, unit: [54.7,76.8,89.6], price: [1030,1536,1835], spaces: 0, car: null, at: [34,22,33,41,34,41,143,108,78,52,36,9,5,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '中', ping: 21.5, unit: [45.5,76.7,88.3], price: [1138,1774,2110], spaces: 1, car: [7.5,230], at: [5,33,28,22,21,30,36,47,74,140,83,34,57,27,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '大', ping: 25.2, unit: [44.5,68.0,81.3], price: [1270,1895,2285], spaces: 1, car: [8.4,220], at: [1,12,25,20,40,33,27,29,49,55,58,78,61,76,49,17,6,5,3,2,1,1,1,3,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] } ] },
+    { key: '2-2', name: '2 房 2 衛', deals: 2405, cases: 163, ping: [25.0, 26.3, 27.9], unit: [42.1, 71.6, 97.0], price: [1265, 2088, 2843], cars: [18, 81, 1], bundle: [38, 96], share: [34.1, 388], sizes: [
+      { name: '小', ping: 24.3, unit: [38.8,69.1,91.6], price: [1098,1792,2393], spaces: 1, car: [8.2,220], at: [7,24,81,10,17,53,102,28,59,39,58,44,78,56,42,34,35,9,6,4,1,1,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '中', ping: 26.3, unit: [38.3,78.8,109.6], price: [1174,2322,2954], spaces: 1, car: [8.4,230], at: [0,2,58,40,15,21,25,19,33,17,28,23,22,52,70,43,35,66,58,53,45,16,1,7,29,21,7,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '大', ping: 28.4, unit: [51.8,68.8,94.8], price: [1668,2225,2966], spaces: 1, car: [8.8,225], at: [0,0,1,8,5,8,9,36,42,74,87,56,23,80,64,37,40,51,45,35,18,8,14,4,5,17,18,10,5,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] } ] },
+    { key: '3-2', name: '3 房 2 衛', deals: 3730, cases: 245, ping: [32.0, 35.7, 39.1], unit: [49.6, 72.6, 93.9], price: [1825, 2741, 4000], cars: [4, 89, 7], bundle: [92, 136], share: [34.5, 1178], sizes: [
+      { name: '小', ping: 30.3, unit: [50.2,71.8,83.0], price: [1669,2330,2855], spaces: 1, car: [8.4,240], at: [0,0,0,4,26,36,32,21,42,44,66,62,117,100,98,75,122,126,98,44,44,7,7,26,29,10,3,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '中', ping: 35.7, unit: [44.1,70.5,92.4], price: [1788,2718,3557], spaces: 1, car: [8.6,230], at: [0,1,3,6,9,9,36,19,34,22,28,40,77,60,87,59,44,48,57,69,65,45,43,71,64,56,61,39,34,9,4,10,9,7,6,8,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] },
+      { name: '大', ping: 41.3, unit: [53.8,76.1,107.0], price: [2548,3445,4745], spaces: 1, car: [9.5,260], at: [0,0,0,5,2,1,6,21,6,9,7,2,10,9,8,20,19,25,25,29,42,60,66,71,102,81,75,47,44,48,46,40,24,13,24,20,31,42,42,24,15,20,16,10,11,7,8,4,3,0,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0] } ] },
+    { key: '3-3', name: '3 房 3 衛', deals: 57, cases: 9, ping: [43.1, 44.9, 46.8], unit: [60.3, 72.1, 94.6], price: [3094, 3519, 4400], cars: [2, 67, 32], bundle: [3, 3], share: [34.8, 4], sizes: [
+      { name: '', ping: 44.9, unit: [60.3,72.1,94.6], price: [3094,3519,4400], spaces: 1, car: [9.6,280], at: [0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,2,0,0,1,0,0,2,3,4,2,1,15,2,3,1,0,1,5,3,1,4,2,1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1] } ] },
+    { key: '4-2', name: '4 房 2 衛', deals: 188, cases: 28, ping: [45.7, 46.1, 48.8], unit: [54.6, 64.9, 99.3], price: [2691, 3233, 5210], cars: [2, 71, 28], bundle: [7, 8], share: [34.0, 51], sizes: [
+      { name: '', ping: 46.1, unit: [54.6,64.9,99.3], price: [2691,3233,5210], spaces: 1, car: [8.6,250], at: [0,0,0,0,0,1,2,3,1,0,0,1,0,0,1,1,2,4,9,12,18,21,10,11,2,2,0,1,0,3,5,4,5,4,2,1,6,3,0,0,10,5,13,8,3,4,1,1,2,1,1,1,0,0,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0] } ] },
+    { key: '4-3', name: '4 房 3 衛', deals: 174, cases: 14, ping: [50.2, 50.9, 56.2], unit: [35.1, 65.7, 111.2], price: [1920, 4110, 5978], cars: [1, 55, 45], bundle: [5, 6], share: [31.2, 15], sizes: [
+      { name: '', ping: 50.9, unit: [35.1,65.7,111.2], price: [1920,4110,5978], spaces: 1, car: [9.5,241], at: [0,0,0,0,0,0,0,0,0,14,4,3,0,1,1,2,0,0,0,0,1,8,8,4,8,5,2,1,2,3,5,6,22,14,6,2,0,1,1,2,0,0,0,0,1,0,1,3,6,9,8,5,4,2,1,2,2,2,1,0,0,0,0,0,0,0,0,0,0,0,0] } ] },
+  ],
+};
+// 建物本身依每戶總價（萬元）分級：projects 案，floors、homes 是中位數，down 地下層數 [層, 查到的案數]，mix 是 1、2、3、4 房的平均占比（%，mixCases 案）。cost 每坪造價，over 地下室加成。
+const MODEL = {
+  台北市: [
+    { from: 1000, deals: 1116, mix: [28, 56, 16, 0], mixCases: 19, combo: '2 房加 3 房，或套房加 2 房', projects: 80, floors: 13, band: '11 到 15 層', bandCases: 52, down: [3, 73], homes: 55, kind: '鋼筋混凝土造', kindOf: '同樓層 52 案中有 50 案', cost: 49300 * PING, costText: '每平方公尺 49,300 元', over: .026 },
+    { from: 3000, deals: 2442, mix: [2, 35, 60, 3], mixCases: 32, combo: '2 房加 3 房', projects: 113, floors: 15, band: '11 到 15 層', bandCases: 59, down: [4, 100], homes: 82, kind: '鋼筋混凝土造', kindOf: '同樓層 59 案中有 53 案', cost: 49300 * PING, costText: '每平方公尺 49,300 元', over: .039 },
+    { from: 6000, deals: 1038, mix: [2, 18, 71, 10], mixCases: 12, combo: '只有 3 房，或 2、3、4 房都有', projects: 56, floors: 22, band: '21 到 25 層', bandCases: 28, down: [4, 50], homes: 93, kind: '鋼骨鋼筋混凝土造', kindOf: '同樓層 28 案中有 9 案，另有 16 案沒有寫明構造', cost: 68700 * PING, costText: '每平方公尺 68,700 元', over: .038 },
+  ],
+  新北市: [
+    { from: 1000, deals: 2244, mix: [15, 56, 27, 1], mixCases: 34, combo: '2 房加 3 房', projects: 111, floors: 12, band: '11 到 15 層', bandCases: 64, down: [3, 27], homes: 75, kind: '鋼筋混凝土造', kindOf: '同樓層 64 案中有 61 案', cost: 155248, costText: '每坪 155,248 元，總樓地板未滿 2,500 坪', over: 0 },
+    { from: 1700, deals: 4829, mix: [7, 50, 41, 3], mixCases: 59, combo: '2 房加 3 房', projects: 163, floors: 14, band: '11 到 15 層', bandCases: 100, down: [3, 33], homes: 126, kind: '鋼筋混凝土造', kindOf: '同樓層 100 案中有 99 案', cost: 147815, costText: '每坪 147,815 元，總樓地板 2,500 到 7,500 坪', over: 0 },
+    { from: 3000, deals: 2001, mix: [0, 23, 63, 14], mixCases: 21, combo: '2 房加 3 房', projects: 49, floors: 24, band: '21 到 25 層', bandCases: 22, down: [4, 10], homes: 176, kind: '鋼筋混凝土造', kindOf: '同樓層 22 案中有 17 案', cost: 178036, costText: '每坪 178,036 元，總樓地板 2,500 到 7,500 坪', over: 0 },
   ],
 };
 const MIX = [['材料', 64.567], ['人工', 28.713], ['機具', 6.72]]; // 三項合計 100
@@ -67,15 +120,16 @@ const dialText = (k, v) => `${f(v)} ${DIAL[k].unit}`, dialSaid = (k, c, v) => di
 // 門檻的位置。拖動鈕寬 16 px，兩端各內縮一半。
 const dialGate = (k, c) => {
   const d = DIAL[k], mark = (v, t) => `<span class="gate" style="left:calc(8px + (100% - 16px) * ${((v - d.min) / (d.max[c] - d.min)).toFixed(4)})">${t}</span>`;
-  return k === 'deal' ? mark(LUXURY.at[c], `高價住宅 ${f(LUXURY.at[c])} 萬`) : k === 'make' ? MODEL[c].slice(1).map(m => mark(m.from, f(m.from) + ' 萬')).join('') : '';
+  return k === 'deal' ? mark(LUXURY.at[c], `高價住宅 ${f(LUXURY.at[c])} 萬`) : k === 'make' ? MODEL[c].slice(1).map(m => mark(m.from, f(m.from))).join('') : '';
 };
 // 同一種金額可能出現在兩段（買方和賣方），所以用 class 和 data-dial，不用 id。
 const dial = (k, c) => `<div class="dial" data-dial="${k}"><div class="dl"><span>${DIAL[k].name}</span><output>${dialText(k, dialAt(k, c))}</output></div><div class="dr2"><button type="button" data-by="-1" aria-label="減少 ${dialMove(k)}">−</button><div class="tr">${dialGate(k, c)}<input type="range" min="${DIAL[k].min}" max="${DIAL[k].max[c]}" step="${DIAL[k].step}" value="${dialAt(k, c)}" aria-label="${DIAL[k].name}" aria-valuetext="${dialSaid(k, c, dialAt(k, c))}"></div><button type="button" data-by="1" aria-label="增加 ${dialMove(k)}">＋</button></div><div class="two-ends"><span>${dialText(k, DIAL[k].min)}</span><button type="button" class="mid" data-by="0">回到中位數</button><span>${dialText(k, DIAL[k].max[c])}</span></div></div>`;
+const dialShow = c => document.querySelectorAll('.dial').forEach(b => { const k = b.dataset.dial, now = dialAt(k, c); const i = b.querySelector('input'); i.value = now; i.setAttribute('aria-valuetext', dialSaid(k, c, now)); b.querySelector('output').textContent = dialText(k, now); });
 function dialBind(c, draw) {
   document.querySelectorAll('.dial').forEach(box => {
     const k = box.dataset.dial, own = k === 'make' ? 'deal' : k, set = v => {
       if (v == null) delete dialState[c + own]; else if (dialFit(k, c, v) === dialAt(k, c)) return; else dialState[c + own] = dialFit(k, c, v); // 建商已停在最高價時再按＋，不改買方的總價
-      document.querySelectorAll('.dial').forEach(b => { const k = b.dataset.dial, now = dialAt(k, c); const i = b.querySelector('input'); i.value = now; i.setAttribute('aria-valuetext', dialSaid(k, c, now)); b.querySelector('output').textContent = dialText(k, now); });
+      dialShow(c);
       draw(own);
     };
     box.querySelector('input').oninput = e => set(+e.target.value);
@@ -95,13 +149,27 @@ function startRent(c) {
   for (const [d, pooled] of [[R?.year, true], [R, false]]) { const a = d?.areas?.[c]?.t, j = a ? a.findLastIndex(v => v != null) : -1; if (j >= 0) return { v: a[j], period: d.periods[j], pooled }; }
   return null;
 }
-// 總價落在哪一級，就用那一級的代表建物；同一級每坪單價不變，坪數隨總價變。
-const modelAt = (c, price) => MODEL[c].findLast(m => price >= m.from);
+// 總價決定用哪一級的建物，格局決定坪數和車位。
+const modelAt = (c, price) => MODEL[c].findLast(m => price >= m.from), layoutOk = l => l.cases >= 10, layoutPick = {};
+// 總價上下 10% 內，各格局和各坪數的成交筆數。
+function layoutsNear(c, price) {
+  const near = z => z.at.reduce((a, n, i) => a + (Math.abs(900 + i * 100 - price) <= price * .1 ? n : 0), 0), sum = L => L.reduce((a, x) => a + x.n, 0);
+  const list = LAYOUT[c].map(l => { const sizes = l.sizes.map(z => ({ z, n: near(z) })), n = sum(sizes); return { l, n, sizes: sizes.map(x => ({ ...x, part: n ? 100 * x.n / n : 0 })) }; }), all = sum(list);
+  return { all, list: list.map(x => ({ ...x, part: all ? 100 * x.n / all : 0 })) };
+}
+// 自己選的格局或坪數，總價還在它常見的範圍內就保留；否則換成這個價位最常見的。
+const inPrice = (x, price) => price >= Math.floor(x.price[0] / 100) * 100 && price <= Math.ceil(x.price[2] / 100) * 100, most = L => L.reduce((a, x) => x.n > a.n ? x : a);
+function layoutAt(c, price) {
+  const near = layoutsNear(c, price), [key, size] = layoutPick[c] || [], mine = near.list.find(x => x.l.key === key), picked = mine?.sizes[size]?.z;
+  if (picked && inPrice(picked, price)) return { near, l: mine.l, z: picked, own: true };
+  if (mine && inPrice(mine.l, price)) { layoutPick[c] = [key]; return { near, l: mine.l, z: most(mine.sizes).z, own: true }; }
+  delete layoutPick[c]; const x = most(near.list.filter(x => layoutOk(x.l))); return { near, l: x.l, z: most(x.sizes).z, own: false };
+}
 function startBuilder(c, price = dialAt('make', c)) {
   const b = BUILT[c], I = BUILD?.[b.index]; if (!I) return null;
   const from = I.values['總指數'][I.periods.indexOf(b.base)], now = I.values['總指數'].at(-1); if (!from || !now) return null;
-  const m = modelAt(c, price), [carPing, carPrice] = m.car || [0, 0], ping = (price - carPrice) / m.unit, area = ping + carPing; // 造價算的是總樓地板，所以連車位的面積一起算
-  return { ...LS.builder({ sale: price / area, build: LS.indexed(m.cost, now / from) * (1 + m.over) / 1e4, ...FEES }), m, price, ping, area, month: I.periods.at(-1) };
+  const m = modelAt(c, price), pick = layoutAt(c, price), { z } = pick, [carPing, carPrice] = z.car || [0, 0], area = z.ping + carPing; // 造價算的是總樓地板，所以連車位的面積一起算
+  return { ...LS.builder({ sale: price / area, build: LS.indexed(m.cost, now / from) * (1 + m.over) / 1e4, ...FEES }), ...pick, m, price, unit: (price - carPrice) / z.ping, area, month: I.periods.at(-1) };
 }
 
 // ---------- 堆疊直條圖 ----------
@@ -130,10 +198,30 @@ const startNote = '<p class="mute">圖上的刻度單位是萬元，會隨金額
 // 一段：滑桿、會更新的圖、可展開的明細、相關頁面。明細打開後拖動滑桿不會收起來。
 const startBlock = (name, role, intro, k, c, part) => group(name, `<p>${intro}</p>${dial(k, c)}<p class="verdict" data-say="${part}" aria-live="polite"></p><div data-part="${part}"></div>${startNote}<details class="more"><summary>每一項的金額、依據和來源</summary><div class="start" data-more="${part}"></div></details>${roleLinks(role)}`);
 const startSay = b => `先準備約 ${f(Math.round(b.first))} 萬元，之後每個月約 ${(b.month / 1e4).toFixed(1)} 萬元`;
+// 這個總價可能買到的房子：預售屋、新成屋、中古屋各列最常見的格局。
+const homeName = k => k === '1' ? '套房或 1 房' : k.replace('-', ' 房 ') + ' 衛';
+// 成交件數前三名的行政區：用網站最新的房價資料，近 12 個月加總，匯入新資料就跟著變。
+function homeRank(c, kind) {
+  const n = H?.periods?.length || 0; if (n < 12) return [];
+  return geo.filter(g => CITY[g.c] === c).map(g => ({ a: g.n, v: (H.areas[g.n]?.[kind]?.n || []).slice(-12).reduce((t, x) => t + (x || 0), 0) })).filter(x => x.v).sort((x, y) => y.v - x.v).slice(0, 3);
+}
+// 該區在這個價位的例子。最多的格局不到 5 筆就只寫筆數。
+function homeArea(x) {
+  if (!x) return '沒有這一區的房型統計'; const [n, key, count, ping, age] = x;
+  return n < 10 ? `此價位成交少（${n} 筆）` : `此價位 ${f(n)} 筆${count >= 5 ? `，最多是${key === '1' ? '' : ' '}${homeName(key)}，約 ${ping} 坪${age == null ? '' : `、屋齡 ${age} 年`}` : ''}`;
+}
+function startHomes(c, price) {
+  const G = HOMES.grid, i = G.reduce((a, g, i) => Math.abs(Math.log(g / price)) < Math.abs(Math.log(G[a] / price)) ? i : a, 0); let ranked = false;
+  const cols = [['預售屋', 'presale'], ['新成屋', 'new'], ['中古屋', 'existing']].map(([k, kind]) => {
+    const [n, top] = HOMES[c][k].at[i], rank = homeRank(c, kind); ranked ||= rank.length > 0;
+    return `<div><h4>${k}<small>${n ? `${f(n)} 筆成交` : '沒有成交'}</small></h4>${top.map(([key, count, lo, mid, hi, car, age]) => `<div class="hm"><b>${homeName(key)}</b><span>${Math.round(100 * count / n)}%</span><i style="width:${100 * count / n}%"></i><p>約 ${mid} 坪${lo < hi ? `，多在 ${lo} 到 ${hi} 坪` : ''}<br>${car < 1 ? '沒有車位' : `${car}% 有車位`}${age == null ? '' : `，屋齡約 ${age} 年`}</p></div>`).join('') || (n ? '<p class="mute">樣本不足，不列格局。</p>' : '')}${rank.length ? `<div class="ex"><b>${k}成交前三名</b><ol>${rank.map(r => `<li>${r.a}　${f(r.v)} 件<br><small>${homeArea(HOMES[c][k].areas[r.a]?.[i])}</small></li>`).join('')}</ol></div>` : ''}</div>`;
+  }).join('');
+  return `<h3>這個總價可能買到的房子</h3><div class="homes">${cols}</div>${ranked ? `<p class="mute">前三名依全部價位的成交件數，統計 ${ym(H.periods.at(-12))}到 ${ym(H.periods.at(-1))}，資料日期 ${(data.data_date || data.date).replaceAll('-', '/')}，匯入新資料時會自動重算。</p>` : ''}<p class="mute">房型是全市總價約 ${f(Math.round(G[i] / 1.1))} 到 ${f(Math.round(G[i] * 1.1))} 萬元的成交，2025 年 5 月到 2026 年 8 月，不會自動更新。各行政區差異很大，同樣的錢在不同區買到的坪數和屋齡可能差很多。坪數不含車位；中古大樓有些車位沒有分開登記，坪數可能偏大、有車位的比例可能偏低。新成屋是完工不滿 2 年，不含預售屋交屋。房型統計不含透天，前三名的件數包含透天。</p>`;
+}
 const VIEW = {
   buyer(c) {
     const b = startBuyer(c), all = b.price, row = (n, [lo, hi], ref, max) => costLine(n, `${max ? '最多 ' : ''}${wanRange(lo, hi)} 萬元`, (max ? '最多 ' : '') + pctOf(lo, hi, all), ref), fees = b.deed + b.stamp + b.pledge + b.scrivener, top = b.price >= LUXURY.at[c];
-    return [`買 ${f(all)} 萬元的房子，${startSay(b)}。`, `${top ? `<p class="over">總價到了高價住宅門檻 ${f(LUXURY.at[c])} 萬元，央行規定貸款最高 ${LUXURY.ltv / 10} 成，低於平均的 ${b.usual.toFixed(1)}%，所以自備款要多準備約 <b>${f(Math.round(b.extra))} 萬元</b>。貸款變少，每月房貸也跟著變少。</p>` : ''}<div class="stks">${stack('一開始，一次付', [['自備款', b.down - b.extra, C1], ...(b.extra > 0 ? [['限貸多付', b.extra, 'var(--d5)']] : []), ['仲介費', b.agent, C3], ['稅和規費', fees, C4]])}${stack('之後，每個月付', [['房貸利息', b.interest / 1e4, C2], ['房貸本金', b.capital / 1e4, C5], ['持有費用', b.hold / 1e4, C4]])}${stack('建議的月收入', [['房貸', b.pay / 1e4, C2], ['其他開銷', (b.income - b.pay) / 1e4, 'var(--d3)']])}</div><p>一開始約是房價的 ${Math.round(100 * b.first / all)}%。月收入用官方建議的「房貸不超過收入 1/3」估算，不是核貸門檻。</p>${top ? '<p class="mute">查不到高價住宅單獨的費用統計。利率、仲介費率和持有費用沿用一般估算，契稅沿用全市平均，實際的契稅可能高很多。</p>' : ''}`,
+    return [`買 ${f(all)} 萬元的房子，${startSay(b)}。`, `${top ? `<p class="over">總價到了高價住宅門檻 ${f(LUXURY.at[c])} 萬元，央行規定貸款最高 ${LUXURY.ltv / 10} 成，低於平均的 ${b.usual.toFixed(1)}%，所以自備款要多準備約 <b>${f(Math.round(b.extra))} 萬元</b>。貸款變少，每月房貸也跟著變少。</p>` : ''}<div class="stks">${stack('一開始，一次付', [['自備款', b.down - b.extra, C1], ...(b.extra > 0 ? [['限貸多付', b.extra, 'var(--d5)']] : []), ['仲介費', b.agent, C3], ['稅和規費', fees, C4]])}${stack('之後，每個月付', [['房貸利息', b.interest / 1e4, C2], ['房貸本金', b.capital / 1e4, C5], ['持有費用', b.hold / 1e4, C4]])}${stack('建議的月收入', [['房貸', b.pay / 1e4, C2], ['其他開銷', (b.income - b.pay) / 1e4, 'var(--d3)']])}</div><p>一開始約是房價的 ${Math.round(100 * b.first / all)}%。月收入用官方建議的「房貸不超過收入 1/3」估算，不是核貸門檻。</p>${top ? '<p class="mute">查不到高價住宅單獨的費用統計。利率、仲介費率和持有費用沿用一般估算，契稅沿用全市平均，實際的契稅可能高很多。</p>' : ''}${startHomes(c, all)}`,
       `<h4>一開始</h4>` + row('自備款', [b.down, b.down], top ? REF.luxury : REF.ltv) + row('仲介費', b.agentBuy, REF.split) + row('契稅', [b.deed, b.deed], ['官方統計', DEED[c].t + '。不隨滑桿改變', DEED[c].u]) + row('印花稅、移轉登記費', [b.stamp, b.stamp], REF.stamp, true) + row('抵押權設定費', [b.pledge, b.pledge], REF.pledge) + row('代書費', [b.scrivener, b.scrivener], REF.scrivener)
       + '<h4>之後每個月</h4>' + costLine('貸款', `${f(Math.round(b.loan))} 萬元`, pctOf(b.loan, b.loan, all)) + costLine('房貸本息', `${f(Math.round(b.pay))} 元`, '30 年') + costLine('持有費用', `${f(Math.round(b.hold))} 元`, '', ['本站假設', '稅、管理費和修繕，每年是房價的 0.5%，和「買或租」相同']) + costLine('建議月收入', `至少 ${f(Math.ceil(b.income / 1000) * 1000)} 元`, '', REF.third)
       + '<p class="mute">圖上的仲介費取 1.5%，印花稅和登記費取最高值。利息和本金是第一個月的，之後利息會慢慢變少。各銀行自訂審核條件和要附的財力文件，查不到統一的官方標準。每個人能貸的成數也不同。</p>'];
@@ -169,14 +257,27 @@ function modelPicture(m) {
   return `<svg class="tower" viewBox="0 0 170 ${ground + m.down[0] * h + 8}" role="img" aria-label="地上 ${m.floors} 層，地下 ${m.down[0]} 層">${Array.from({ length: m.floors }, (_, i) => bar(top + i * h, 18, w, C2)).join('')}<path d="M4 ${ground}H96" stroke="var(--ink)"/>${Array.from({ length: m.down[0] }, (_, i) => bar(ground + 2 + i * h, 10, w + 16, C4)).join('')}<text class="nm" x="104" y="${top + m.floors * h / 2 + 4}">地上 ${m.floors} 層</text><text class="nm" x="104" y="${ground + 2 + m.down[0] * h / 2 + 4}">地下 ${m.down[0]} 層</text></svg>`;
 }
 const modelSpan = (c, i) => { const next = MODEL[c][i + 1]; return next ? `${f(MODEL[c][i].from)} 到 ${f(next.from)} 萬元` : `${f(MODEL[c][i].from)} 萬元以上`; };
-function startModel(c, b) {
-  const m = b.m, row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
-  return `<div class="model">${modelPicture(m)}<div><h3>假設的建案：每戶 ${modelSpan(c, MODEL[c].indexOf(m))}</h3><dl>${row('構造', m.kind)}${row('整棟戶數', `${m.homes} 戶`)}${row('這一戶', `約 ${b.ping.toFixed(1)} 坪，不含車位`)}${row('其中公設', `約 ${(b.ping * m.share[0] / 100).toFixed(1)} 坪，公設比 ${m.share[0]}%`)}${row('車位', m.car ? `1 個，${m.car[0]} 坪，${m.car[1]} 萬元` : '不含，多數人沒有買')}${row('每坪售價', `${m.unit.toFixed(1)} 萬元，不含車位`)}</dl></div></div><p class="mute">滑桿跨過 ${MODEL[c].slice(1).map(x => f(x.from)).join(' 或 ')} 萬元時會換成另一棟代表建物，所以坪數、造價和土地會一起跳動，不是市場在那個價格突然改變。同一級距內每坪售價固定，坪數隨總價增減。</p>`;
+// 格局和坪數按鈕：每個都寫這個價位有多少成交是這一種。
+const partText = v => `${v && v < 1 ? '不到 1' : Math.round(v)}%`;
+function layoutPicker(c, b) {
+  const { near, l, z } = b, button = (key, on, name, part) => `<button type="button" data-lay="${key}" aria-pressed="${on}"><b>${name}</b><span>${partText(part)}</span><i style="width:${part}%"></i></button>`, sizes = near.list.find(x => x.l === l).sizes;
+  return `<div class="lay" role="group" aria-label="房型格局">${near.list.filter(x => layoutOk(x.l)).map(x => button(x.l.key, x.l === l, x.l.name, x.part)).join('')}</div>${sizes.length > 1 ? `<div class="lay" role="group" aria-label="${l.name}的坪數">${sizes.map((x, i) => button(`${l.key}/${i}`, x.z === z, `${x.z.name}：${x.z.ping} 坪`, x.part)).join('')}</div>` : ''}
+    <p class="mute">百分比是總價 ${f(b.price)} 萬元上下 10% 的預售成交裡，各格局占多少，共 ${f(near.all)} 筆${near.all < 30 ? '，筆數很少，參考性低' : ''}${sizes.length > 1 ? '；坪數的百分比是在這種格局裡占多少' : ''}。${b.own ? '現在用你選的格局。' : '現在用這個價位最常見的格局和坪數，也可以自己選。'}</p>`;
 }
+const layCar = z => z.car ? `${z.spaces} 個，共 ${z.car[0]} 坪、${z.car[1]} 萬元` : '不含，多數人沒買';
+function startModel(c, b) {
+  const { m, l, z } = b, row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, [lo, , hi] = z.unit, where = b.unit > hi ? '，現在比九成的成交貴' : b.unit < lo ? '，現在比九成的成交便宜' : '';
+  return `${layoutPicker(c, b)}<div class="model">${modelPicture(m)}<div><h3>假設的建案：賣一戶 ${l.name}</h3><dl>${row('這一戶', `${z.ping} 坪，不含車位`)}${row('其中公設', `約 ${(z.ping * l.share[0] / 100).toFixed(1)} 坪，公設比 ${l.share[0]}%`)}${row('車位', layCar(z))}${row('每坪售價', `${b.unit.toFixed(1)} 萬元，不含車位`)}${row('構造', m.kind)}${row('整棟', `${m.homes} 戶，常見 ${m.combo}`)}</dl></div></div>
+    <p>這種格局和坪數，每坪多半賣 ${Math.round(lo)} 到 ${Math.round(hi)} 萬元${where}。坪數和車位是固定的，所以同一種房型的總價不同，代表每坪單價不同，主要反映地段和建案條件，多出來的錢大多算進土地。</p><p class="mute">換格局或坪數時，坪數、車位和成本會一起跳動。跨過 ${MODEL[c].slice(1).map(x => f(x.from)).join(' 或 ')} 萬元時會換一棟建物，造價和土地也會跳動，不是市場突然改變。</p>`;
+}
+const carText = l => `${l.cars[0]}% 沒買、${l.cars[1]}% 買 1 個${l.cars[2] ? `、${l.cars[2]}% 買 2 個以上` : ''}`;
 function startModels(c, b) {
-  const M = MODEL[c], line = (k, v) => `<tr><th scope="row">${k}</th>${M.map((m, i) => `<td${m === b.m ? ' class="now"' : ''}>${v(m, i)}</td>`).join('')}</tr>`;
-  return `<h4>${c}三種代表建物</h4><div class="scroll"><table class="models"><thead><tr><th>每戶總價</th>${M.map((m, i) => `<th scope="col">${modelSpan(c, i)}</th>`).join('')}</tr></thead><tbody>${line('地上樓層', m => `${m.floors} 層<br><small>${m.projects} 案中位數，${m.bandCases} 案是 ${m.band}</small>`)}${line('地下樓層', m => `${m.down[0]} 層<br><small>查到執照的 ${m.down[1]} 案</small>`)}${line('構造', m => `${m.kind}<br><small>${m.kindOf}</small>`)}${line('整棟戶數', m => `${m.homes} 戶`)}${line('每戶坪數', m => `${m.ping.toFixed(1)} 坪<br><small>${f(m.deals)} 筆成交</small>`)}${line('公設比', m => `${m.share[0]}%<br><small>${f(m.share[1])} 筆新成屋</small>`)}${line('每坪售價', m => `${m.unit.toFixed(1)} 萬元`)}${line('有買車位', m => `${m.carRate}%`)}${line('官方造價', m => m.costText)}</tbody></table></div>`
-    + `<p class="mute">數字是中位數。樓層、構造、坪數、單價和車位取自實價登錄預售屋，2025 年 5 月到 2026 年 8 月成交；每案依成交總價的中位數歸到一個級距。戶數取自預售備查建案清冊。${c === '台北市' ? '地下樓層取自建造執照摘要。' : '地下樓層取自使用執照存根，只查得到已完工的建案，3,000 萬元以上只有 10 案，參考性較低。'}預售登錄沒有公設面積，公設比改用同一總價級距、完工 2 年內的新成屋計算，公設包含樓梯、電梯和機房，不含車位。${c === '新北市' ? '級距讓三級的成交占比和台北市相近，約 2.5 成、5 成、2 成。' : ''}${c === '台北市' ? '約 93% 的預售成交在 8,000 萬元以下。' : '5,000 萬元以上只有約 2% 的成交，那一段參考性較低。'}</p><div class="refs">${refOf(['官方資料', '實價登錄和預售備查建案清冊（內政部）', 'https://plvr.land.moi.gov.tw/DownloadOpenData'])}${c === '台北市' ? refOf(['官方資料', '建造執照摘要（臺北市建築管理工程處）', ['https://data.gov.tw/dataset/128204', 'https://data.gov.tw/dataset/128200']]) : refOf(['官方資料', '建築執照存查（新北市政府工務局）', 'https://data.gov.tw/dataset/123639'])}</div>`;
+  const M = MODEL[c], tpe = c === '台北市', line = (k, v) => `<tr><th scope="row">${k}</th>${M.map((m, i) => `<td${m === b.m ? ' class="now"' : ''}>${v(m, i)}</td>`).join('')}</tr>`;
+  return `<h4>${c}各種格局</h4><div class="scroll"><table class="models lays"><thead><tr><th>格局</th><th scope="col">坪數</th><th scope="col">每坪售價</th><th scope="col">總價</th><th scope="col">車位</th><th scope="col">公設比</th></tr></thead><tbody>${LAYOUT[c].map(l => `<tr${l === b.l ? ' class="now"' : ''}><th scope="row">${l.name}<br><small>${f(l.deals)} 筆，${l.cases} 案${layoutOk(l) ? '' : '，樣本不足，不試算'}</small></th><td>${l.sizes.map(z => z.ping).join('／')} 坪<br><small>${l.sizes.length > 1 ? '小／中／大' : `${l.ping[0]} 到 ${l.ping[2]}`}</small></td><td>${l.unit[1]} 萬<br><small>${Math.round(l.unit[0])} 到 ${Math.round(l.unit[2])}</small></td><td>${f(l.price[1])} 萬<br><small>${f(l.price[0])} 到 ${f(l.price[2])}</small></td><td>${l.sizes.map(z => z.car ? `${z.spaces} 個 ${z.car[1]} 萬` : '沒買').filter((v, i, a) => l.sizes.length > 1 || !i).join('／')}<br><small>${carText(l)}</small></td><td>${l.share[0]}%<br><small>${f(l.share[1])} 筆新成屋</small></td></tr>`).join('')}</tbody></table></div>
+    <p class="mute">大字是中位數。成交 300 筆以上的格局，依坪數分成小、中、大各三分之一，坪數和車位各用自己的常見值；其他格局的坪數小字是中間一半的範圍。單價和總價的小字是中間八成的範圍。坪數和每坪售價不含車位，總價含車位。資料是實價登錄預售屋，2025 年 5 月到 2026 年 8 月成交。登錄無法分辨套房和 1 房，所以合在一起；${tpe ? '176 筆沒有填格局' : '26 筆沒有填格局'}，沒有列入。預售登錄沒有公設面積，公設比改用同格局、完工 2 年內的新成屋計算，包含樓梯、電梯和機房，不含車位。</p>
+    <h4>車位怎麼配</h4><p>${tpe ? '平面車位一個約 320 萬元，機械車位約 220 萬元。小坪數多半不配車位，套房或 1 房有 81% 沒買；3 房以上幾乎都有。' : '平面車位一個約 235 萬元，機械車位約 180 萬元。連 2 房 1 衛都有 61% 買車位，3 房以上幾乎都有。'}</p><p class="mute">3 房 2 衛在 ${LAYOUT[c][3].bundle[1]} 個成交 5 筆以上的建案裡，有 ${LAYOUT[c][3].bundle[0]} 案每一戶都買了車位，可能是一起賣，也可能是買方都需要，登錄沒有寫明。車位價格是申報時拆出來的金額，建商可以調整房屋和車位之間的分配。</p>
+    <h4>整棟建物</h4><div class="scroll"><table class="models"><thead><tr><th>每戶總價</th>${M.map((m, i) => `<th scope="col">${modelSpan(c, i)}</th>`).join('')}</tr></thead><tbody>${line('地上樓層', m => `${m.floors} 層<br><small>${m.projects} 案中位數，${m.bandCases} 案是 ${m.band}</small>`)}${line('地下樓層', m => `${m.down[0]} 層<br><small>查到執照的 ${m.down[1]} 案</small>`)}${line('構造', m => `${m.kind}<br><small>${m.kindOf}</small>`)}${line('整棟戶數', m => `${m.homes} 戶`)}${line('格局組合', m => `${m.combo}<br><small>${m.mixCases} 案平均：${['1 房以下', '2 房', '3 房', '4 房以上'].map((n, i) => m.mix[i] ? `${n} ${m.mix[i]}%` : '').filter(Boolean).join('、')}</small>`)}${line('官方造價', m => m.costText)}</tbody></table></div>`
+    + `<p class="mute">每案依成交總價的中位數歸到一個級距。格局組合只看這段期間成交 20 筆以上的建案，是已成交的戶數，不是整棟的銷售規劃。戶數取自預售備查建案清冊。${tpe ? '地下樓層取自建造執照摘要。約 93% 的預售成交在 8,000 萬元以下。' : '地下樓層取自使用執照存根，只查得到已完工的建案，3,000 萬元以上只有 10 案，參考性較低。5,000 萬元以上只有約 2% 的成交，那一段參考性也較低。'}</p><div class="refs">${refOf(['官方資料', '實價登錄和預售備查建案清冊（內政部）', 'https://plvr.land.moi.gov.tw/DownloadOpenData'])}${tpe ? refOf(['官方資料', '建造執照摘要（臺北市建築管理工程處）', ['https://data.gov.tw/dataset/128204', 'https://data.gov.tw/dataset/128200']]) : refOf(['官方資料', '建築執照存查（新北市政府工務局）', 'https://data.gov.tw/dataset/123639'])}</div>`;
 }
 const DIAL_PARTS = { deal: ['buyer', 'seller'], make: ['maker'], rent: ['tenant', 'owner'] };
 function startDeal(c) {
@@ -186,7 +287,7 @@ function startDeal(c) {
 }
 function startMake(c) {
   if (!startBuilder(c, LUXURY.at[c])) return '';
-  return startBlock('起始點：建商', '建商', `賣一戶預售屋，錢花在哪裡。總價含車位，每個級距用一棟代表建物試算。總價和買方連動，最高到央行高價住宅門檻 ${f(LUXURY.at[c])} 萬元，買方超過時建商停在這個價格。土地是用房價扣掉其他成本和利潤倒推的，誤差最大。`, 'make', c, 'maker');
+  return startBlock('起始點：建商', '建商', `賣一戶預售屋，錢花在哪裡。先選格局，坪數和車位用該格局的常見值，總價含車位。總價和買方連動，最高到央行高價住宅門檻 ${f(LUXURY.at[c])} 萬元，買方超過時建商停在這個價格。土地是用房價扣掉其他成本和利潤倒推的，誤差最大。`, 'make', c, 'maker');
 }
 function startLease(c) {
   const r = startRent(c); if (!r) return '';
@@ -194,9 +295,16 @@ function startLease(c) {
 }
 function startDraw(c) {
   const draw = k => DIAL_PARTS[k].forEach(n => { const live = document.querySelector(`[data-part="${n}"]`); if (!live) return; const [say, a, b] = VIEW[n](c); document.querySelector(`[data-say="${n}"]`).textContent = say; live.innerHTML = a; document.querySelector(`[data-more="${n}"]`).innerHTML = b; });
+  const pick = document.querySelector('[data-part="maker"]');
+  if (pick) pick.onclick = e => {
+    const key = e.target.closest('[data-lay]')?.dataset.lay; if (!key) return;
+    const [k, i] = key.split('/'), l = LAYOUT[c].find(x => x.key === k), x = i ? l.sizes[i] : l, now = dialAt('make', c); layoutPick[c] = i ? [k, +i] : [k];
+    if (!inPrice(x, now)) dialState[c + 'deal'] = dialFit('make', c, x.price[1]); // 這個總價很少有這種格局，移到它的中位數
+    dialShow(c); draw('deal'); draw('make'); $('why').textContent = anWhy(); pick.querySelector(`[data-lay="${key}"]`)?.focus({ preventScroll: true });
+  };
   Object.keys(DIAL_PARTS).forEach(draw); dialBind(c, k => { draw(k); if (k === 'deal') { draw('make'); $('why').textContent = anWhy(); } });
 }
-const startHow = tab => tab === 'buy' ? `<p><b>起始點：買方</b>自備款是房價減掉平均貸款。總價到央行的高價住宅門檻（台北 8,000 萬、新北 7,000 萬元，2026/12/18 起）改用上限 4 成，已經不高於 4 成時不變。高價住宅沒有寬限期，這裡本來就從第一個月開始還本金。貸款 30 年本息平均攤還，利率用同一季的新承做房貸利率。總額用 1.5% 仲介費，印花稅和登記費用最高值。每月的持有費用是房價的 0.5% 除以 12。沒有算裝潢、搬家、保險和銀行手續費。</p><p><b>起始點：建商</b>房價 ÷（1＋利潤率）÷（1＋利息率）－ 營造、設計、廣告銷售、管理和稅捐＝土地。利息率＝年利率 ×（土地占比＋建物占比的一半）× 年數。費率取範圍的中間值，再用最低和最高算出範圍。造價用代表建物的官方單價，乘上一戶連車位的坪數。車位的售價和造價都算在內。高樓蓋得比較久，這裡仍一律用 3 年，利息可能偏低。</p>`
+const startHow = tab => tab === 'buy' ? `<p><b>起始點：買方</b>自備款是房價減掉平均貸款。總價到央行的高價住宅門檻（台北 8,000 萬、新北 7,000 萬元，2026/12/18 起）改用上限 4 成，已經不高於 4 成時不變。高價住宅沒有寬限期，這裡本來就從第一個月開始還本金。貸款 30 年本息平均攤還，利率用同一季的新承做房貸利率。總額用 1.5% 仲介費，印花稅和登記費用最高值。每月的持有費用是房價的 0.5% 除以 12。沒有算裝潢、搬家、保險和銀行手續費。</p><p><b>起始點：建商</b>房價 ÷（1＋利潤率）÷（1＋利息率）－ 營造、設計、廣告銷售、管理和稅捐＝土地。利息率＝年利率 ×（土地占比＋建物占比的一半）× 年數。費率取範圍的中間值，再用最低和最高算出範圍。坪數和車位用該格局小、中、大三種常見值，不隨總價放大。造價用該價位常見建物的官方單價，乘上一戶連車位的坪數。車位的售價和造價都算在內。高樓蓋得比較久，這裡仍一律用 3 年，利息可能偏低。</p>`
   : tab === 'rent' ? '<p><b>起始點：租客和房東</b>預設是全市整戶月租的中位數，不分坪數，所以和「買或租」用 30 坪估算的月租不同。押金和仲介費都用法定上限，實際可以更少。</p>' : '';
 function startRows(c, tab) {
   const b = tab === 'buy' && startBuyer(c), r = (n, lo, hi, u) => [c, n, +lo.toFixed(2), +hi.toFixed(2), u], out = [];
@@ -204,6 +312,6 @@ function startRows(c, tab) {
   const m0 = tab === 'rent' && startRent(c) && dialAt('rent', c);
   if (m0) out.push(r('月租', m0, m0, '元'), r('租客：押金', 0, m0 * 2, '元'), r('租客：第一個月租金', m0, m0, '元'), r('租賃仲介費（雙方合計）', 0, m0 * 1.5, '元'));
   const m = tab === 'buy' && startBuilder(c);
-  if (m) out.push(r('建商：一戶總價', m.price, m.price, '萬元'), r('建商：土地', ...m.landRange.map(v => v * m.area), '萬元'), r('建商：營造', m.build * m.area, m.build * m.area, '萬元'), r('建商：設計', ...m.design[1].map(v => v * m.area), '萬元'), r('建商：廣告與代銷', ...m.ads[1].map(v => v * m.area), '萬元'), r('建商：管理和稅捐', ...m.admin[1].map(v => v * m.area), '萬元'), r('建商：利息', m.interest * m.area, m.interest * m.area, '萬元'), r('建商：利潤', ...m.profit[1].map(v => v * m.area), '萬元'));
+  if (m) out.push(r('建商：一戶總價', m.price, m.price, '萬元'), r(`建商：坪數（${m.l.name}，不含車位）`, m.z.ping, m.z.ping, '坪'), r('建商：土地', ...m.landRange.map(v => v * m.area), '萬元'), r('建商：營造', m.build * m.area, m.build * m.area, '萬元'), r('建商：設計', ...m.design[1].map(v => v * m.area), '萬元'), r('建商：廣告與代銷', ...m.ads[1].map(v => v * m.area), '萬元'), r('建商：管理和稅捐', ...m.admin[1].map(v => v * m.area), '萬元'), r('建商：利息', m.interest * m.area, m.interest * m.area, '萬元'), r('建商：利潤', ...m.profit[1].map(v => v * m.area), '萬元'));
   return out.length ? [['城市', '起始點項目', '低', '高', '單位'], ...out, []] : [];
 }
