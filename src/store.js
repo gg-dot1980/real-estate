@@ -1,5 +1,6 @@
 // Housing D1 data access. All SQL is fixed and parameterised.
 import { BUYER_GROUPS, METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, CITIES, HOME_SEGMENTS, HOME_TYPES, RENT_SEGMENTS, CAUSES, AGES } from './registry.js';
+import { layoutProblem } from './layouts.js';
 import { sha256hex, b64url, b64decode } from './auth.js';
 
 export class InputError extends Error {
@@ -38,6 +39,7 @@ export function validateBatch(b) {
     need(r && m.areas.includes(r.area), 'area_out_of_scope', r && r.area);
     need(segments.includes(r.segment ?? 'all'), 'segment_out_of_scope', r.segment);
   }
+  need(!!m.doc === (b.doc != null), 'doc_not_expected_or_missing');
   const checks = [], seen = new Set(), rows = [];
   for (const r of b.rows) {
     const seg = r.segment ?? 'all', k = r.area + '|' + seg;
@@ -61,6 +63,8 @@ export function validateBatch(b) {
   if (summary.expected_total != null)
     checks.push({ area: '_batch', segment: 'total', status: Math.abs(summary.expected_total - summary.actual_total) < 1e-6 ? 'ok' : 'invalid',
       reason: `sum ${summary.actual_total} expected ${summary.expected_total}` });
+  // A doc is only stored whole, so a bad one is refused instead of recorded.
+  const problem = m.doc === 'layouts' ? layoutProblem(b.doc, rows, b.period) : null; need(!problem, 'bad_doc', problem);
   const verified = checks.every(c => c.status === 'ok');
   return { metric: m, rows, checks, summary, verified };
 }
@@ -97,7 +101,7 @@ export async function importBatch(db, b) {
     expected_areas,actual_areas,expected_total,actual_total,created_at,verified_at,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(b.batch_id, runId, b.source_id, b.metric, b.period, v.verified ? 'verified' : 'rejected', content, b.raw_sha256 ?? null, b.source_version ?? null,
       b.raw_summary ? String(b.raw_summary).slice(0, 2000) : null, b.source_url, b.published_at ?? null, b.fetched_at, v.rows.length,
-      s.expected_areas, s.actual_areas, s.expected_total, s.actual_total, now, v.verified ? now : null, null));
+      s.expected_areas, s.actual_areas, s.expected_total, s.actual_total, now, v.verified ? now : null, b.doc ? JSON.stringify(b.doc) : null)); // detail: the doc of metrics that have one
   let added = 0;
   for (const r of v.rows) {
     const k = r.area + '|' + r.segment, cur = current.get(k);
@@ -542,4 +546,11 @@ export async function types(db, env = {}, q = null) {
   for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]])
     sales[city] = Object.fromEntries(HOME_TYPES.map(t => [t, at.map((_, i) => { const v = list.map(a => sales[a]?.[t]?.[i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); })]));
   return { ...base, at, areas, sales, series };
+}
+
+// Room layouts, sizes and parking by total price (買賣租賃), twelve months ending at period. The newest batch carries the whole document.
+export async function layouts(db, env = {}) {
+  const { seq, newest: [b] } = await readAll(db, { newest: db.prepare("SELECT period,detail,source_url FROM batches WHERE metric='home_layouts' AND status='verified' ORDER BY period DESC,seq DESC LIMIT 1") });
+  const base = { complete: !!b, batch_seq: seq, version: env.RE_APP_VERSION || null };
+  return b ? { ...base, period: b.period, source_url: b.source_url, ...JSON.parse(b.detail) } : base;
 }

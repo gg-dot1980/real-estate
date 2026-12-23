@@ -39,6 +39,8 @@ export const BUYER_GROUPS = {
   buyer_home_age: { h0: [0, 3], h3: [3, 12], h12: [12, 21], h21: [21, 30], h30: [30] },
 };
 export const OWNER_SEGMENTS = ['h1', 'h2', 'h3', 'h4', 'h5']; // 持有 1、2、3、4 戶、5 戶以上
+// 建商試算列出的房型格局：'1' 是套房或 1 房（登錄分不出來），其他是「房-衛」。
+export const LAYOUT_KEYS = ['1', '2-1', '2-2', '3-2', '3-3', '4-2', '4-3'];
 export const SOCIAL_STAGES = ['done', 'building', 'planned']; // 已完工、興建中（含已決標待開工）、規劃中
 const HOME_AREAS = [...TAIPEI_DISTRICTS, ...NTPC_DISTRICTS, ...CITIES];
 
@@ -142,6 +144,8 @@ export const METRICS = {
   home_type_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: TYPE_SEGMENTS, min: 5, max: 500 },
   home_size_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: SIZE_SEGMENTS, min: 5, max: 500 },
   home_age_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: HOME_AGE_SEGMENTS, min: 5, max: 500 },
+  // 房型格局，每期是到該月為止的 12 個月。件數是單戶大樓、華廈、公寓；各價位的格局、坪數與車位統計是批次附的 doc，存在 batches.detail，每批整份換掉。
+  home_layouts: { source: 'moi-lvr', unit: '件', period: MONTH, areas: CITIES, segments: HOME_SEGMENTS, integer: true, complete: true, total: true, min: 0, doc: 'layouts' },
   // 戶籍統計，月底數，41 區。遷入遷出是當月人數，含同市其他區，不含同一區內搬家。
   households: { source: 'moi-ris', unit: '戶', period: MONTH, areas: DISTRICTS, segments: ['all'], integer: true, complete: true, total: true, min: 1 },
   population: { source: 'moi-ris', unit: '人', period: MONTH, areas: DISTRICTS, segments: AGES, integer: true, complete: true, total: true, min: 0 },

@@ -1,7 +1,7 @@
 // 雙北房市觀測站 server. Bindings: HOUSING_DB (D1), ASSETS (static dist/),
 // RE_DEV_PUBLIC_KEY (secret, Slime DEV Ed25519 public key), optional RE_SITE_HOST, RE_READ_TOKEN, RE_APP_VERSION.
 import { verifyRequest, AuthError } from './auth.js';
-import { importBatch, recordChecks, upsertReleases, listObservations, headSeq, status, snapshot, series, prices, supply, rents, mortgage, buyers, transfers, people, income, land, priceIndex, ages, renewal, types, InputError } from './store.js';
+import { importBatch, recordChecks, upsertReleases, listObservations, headSeq, status, snapshot, series, prices, supply, rents, mortgage, buyers, transfers, people, income, land, priceIndex, ages, renewal, types, layouts, InputError } from './store.js';
 import { LIMITS } from './registry.js';
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
@@ -17,6 +17,7 @@ const READ = { '/api/v1/status': (db, q, env) => status(db, env), '/api/v1/obser
   '/api/v1/index': (db, q, env) => priceIndex(db, env),
   '/api/v1/ages': (db, q, env) => ages(db, env),
   '/api/v1/types': (db, q, env) => types(db, env, q),
+  '/api/v1/layouts': (db, q, env) => layouts(db, env),
   '/api/v1/renewal': (db, q, env) => renewal(db, env) };
 // Page data changes only when a batch is verified or the code changes, so version + batch sequence identify a response (ETag).
 // A returning browser gets 304 after one short query; other visitors share the text kept in this isolate until the next batch.
