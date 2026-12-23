@@ -2,6 +2,8 @@
 // 市場總覽：地圖、時間軸與各區熱度共用同一組狀態 S。數列取自 /api/v1/series，頁面快照取自 /api/v1/snapshot。
 const $ = id => document.getElementById(id);
 const PAGES = [['analysis', '買賣租賃'], ['overview', '市場總覽'], ['types', '房型價格'], ['index', '價格指數'], ['supply', '供給量'], ['renewal', '都更與社宅'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['buyers', '買方輪廓'], ['land', '公告地價'], ['ages', '屋齡'], ['credit', '房貸與資金'], ['quality', '資料查核']];
+// 選單兩層：上排最多五項，有下排分頁的是分類。頁面的網址（#types 等）和分類無關。
+const MENU = [['買賣租賃', ['analysis']], ['市場總覽', ['overview']], ['房價與供給', ['types', 'index', 'land', 'supply', 'renewal', 'ages']], ['買方與資金', ['buyers', 'people', 'credit', 'causes']], ['資料', ['quality']]];
 const CITY = ['新北市', '台北市'];
 // 伺服器以批次序辨識版本（ETag），沒有新批次時瀏覽器只問一次就沿用上次的內容。
 const get = path => fetch('api/v1/' + path).then(r => r.ok ? r.json() : Promise.reject(r.status));
@@ -427,11 +429,13 @@ function load(name) {
 const loadPage = page => base === 'off' ? null : Promise.all(NEED[page].map(load));
 let shown = current(), listed = '';
 function tabs(page) {
-  const list = PAGES.filter(p => hasTab(p[0])), nav = document.querySelector('nav'), key = page + list.map(p => p[0]);
+  const menu = MENU.map(([name, all]) => ({ name, all, pages: all.filter(hasTab) })).filter(m => m.pages.length), on = menu.find(m => m.pages.includes(page)), key = page + menu.map(m => m.pages);
   if (key === listed) return; listed = key;
-  nav.innerHTML = list.map(([k, t]) => `<button ${k === page ? 'aria-current="page"' : ''} onclick="location.hash='${k}'">${t}</button>`).join('');
-  // 手機上分頁比螢幕寬，把目前這一頁捲進畫面。
-  const tab = nav.querySelector('[aria-current]'); nav.scrollLeft = tab.offsetLeft - nav.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2;
+  const button = (k, t, now) => `<button ${now ? `aria-current="${now}"` : ''} onclick="location.hash='${k}'">${t}</button>`, sub = $('sub'), two = on.all.length > 1;
+  // 點分類會開啟該類的第一頁；已經在這一類時留在目前這一頁。
+  $('menu').innerHTML = menu.map(m => button(m === on ? page : m.pages[0], m.name, m === on && (two ? 'true' : 'page'))).join('');
+  sub.hidden = !two; sub.setAttribute('aria-label', on.name);
+  sub.innerHTML = two ? on.pages.map(k => button(k, PAGES.find(p => p[0] === k)[1], k === page && 'page')).join('') : '';
 }
 function render() {
   const page = shown = current(), over = page === 'overview';

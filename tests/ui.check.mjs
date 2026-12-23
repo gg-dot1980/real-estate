@@ -18,6 +18,12 @@ async function page(url, viewport) {
   return p;
 }
 const text = (p, s) => p.$eval(s, e => e.textContent);
+// Every page the menu offers: opens each category in turn and reads its second row, then goes back.
+const menu = p => p.evaluate(async () => {
+  const back = location.hash, out = [], wait = () => new Promise(r => setTimeout(r, 30)), top = [...document.querySelectorAll('#menu button')].map(b => b.textContent);
+  for (const name of top) { [...document.querySelectorAll('#menu button')].find(b => b.textContent === name).click(); await wait(); const sub = document.querySelector('#sub'); out.push(...sub.hidden ? [name] : [...sub.children].map(b => b.textContent)); }
+  location.hash = back; await wait(); return out;
+});
 const fits = async p => assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 const shot = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png`, fullPage: true });
 const S = 'http://localhost:8787/';
@@ -103,7 +109,7 @@ const supplyRoute = r => r.fulfill({ json: { complete: true, series: {
   home_permit_cases: { unit: '件', periods: pm, values: { 台北市: { build: pm.map(() => 15), use: pm.map(() => 12) }, 新北市: { build: pm.map(() => 40), use: pm.map(() => 30) } }, source_url: 'https://statis.moi.gov.tw/' },
   unsold_new_homes: { unit: '宅', periods: qs, values: { 台北市: { all: qs.map((_, i) => i === 30 ? null : 3000 + i * 25) }, 新北市: { all: qs.map((_, i) => i === 39 ? 19233 : 20542) } }, source_url: 'https://www.moi.gov.tw/' },
   low_use_homes: { unit: '宅', periods: hs, values: { 台北市: { low: hs.map((_, i) => i === 3 ? null : 62000 - i * 300), all: hs.map(() => 900000) }, 新北市: { low: hs.map((_, i) => 130000 - i * 1000), all: hs.map(() => 1700000) } }, source_url: 'https://www.moi.gov.tw/' } } } });
-assert.equal(await p.evaluate(() => /供給量/.test(document.querySelector('nav').textContent)), false);
+assert.equal((await menu(p)).includes('供給量'), false);
 // Building age (synthetic): Taipei cannot tell undated buildings apart; a district with many undated ones is marked.
 const ageBand = (n, undated) => ({ lt10: [10 * n], y10: [10 * n], y20: [20 * n], y30: [30 * n], y40: [20 * n], y50: [10 * n], ...(undated == null ? {} : { undated: [undated] }) });
 const ageRoute = r => r.fulfill({ json: { complete: true, cities: { '新北市': { periods: ['2026-12'], values: { '板橋區': ageBand(3, 100), '林口區': { ...ageBand(1, 0), y30: [0], lt10: [40] } } }, '台北市': { periods: ['2026-12'], values: { '大安區': { ...ageBand(1), y20: [0], y50: [30] } } } } } });
@@ -149,7 +155,7 @@ const last12 = k => Object.fromEntries(Object.entries(kinds).map(([s, v]) => [s,
 const moveRoute = r => r.fulfill({ json: { complete: true, periods: pm, cities: { 台北市: moved(.5), 新北市: moved(1) }, source_url: 'https://statis.moi.gov.tw/', districts: {
   新北市: { years: ['2021', '2025'], values: { 板橋區: yearOf(1, true), 平溪區: yearOf(.01, true) }, recent: { from: '2025-12', to: '2026-11', values: { 板橋區: last12(1), 平溪區: last12(.01) } }, source_url: 'https://i.land.ntpc.gov.tw/' },
   台北市: { years: ['2025'], values: { 大安區: yearOf(.5) }, source_url: 'https://land.gov.taipei/' } } } });
-assert.equal(await p.evaluate(() => /繼承與法拍/.test(document.querySelector('nav').textContent)), false);
+assert.equal((await menu(p)).includes('繼承與法拍'), false);
 for (const [name, viewport] of [['causes-wide', { width: 1280, height: 900 }], ['causes-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/transfers', moveRoute); await p.goto(S + '#causes'); await p.waitForFunction(() => document.querySelector('svg.sup path'));
@@ -173,7 +179,7 @@ const landRoute = r => r.fulfill({ json: { complete: true, series: {
   ntpc_land_change: { unit: '%', periods: ly, values: { 新北市: chg(4.76, 10.05), 板橋區: chg(10, 8), 平溪區: chg(2, 1) }, source_url: 'https://data.ntpc.gov.tw/' },
   taipei_land_avg: { unit: '元/平方公尺', periods: ly, values: { 台北市: avg(130102), 大安區: avg(500000) }, source_url: 'https://data.taipei/' },
   ntpc_land_avg: { unit: '元/平方公尺', periods: ly, values: { 新北市: avg(18944), 板橋區: avg(193422), 平溪區: avg(1507) }, source_url: 'https://i.land.ntpc.gov.tw/' } } } });
-assert.equal(await p.evaluate(() => /公告地價/.test(document.querySelector('nav').textContent)), false);
+assert.equal((await menu(p)).includes('公告地價'), false);
 for (const [name, viewport] of [['land-wide', { width: 1280, height: 900 }], ['land-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/land', landRoute); await p.goto(S + '#land'); await p.waitForFunction(() => document.querySelector('svg.sup rect'));
@@ -199,7 +205,7 @@ const indexRoute = r => r.fulfill({ json: { complete: true, series: {
 const cm = Array.from({ length: 323 }, (_, i) => `${2000 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`), cost = P => P.map(p => p < '2021' ? 80 : p < '2026' ? 100 : 110), parts = ['總指數', '材料類', '金屬製品類', '勞務類', '工資類'];
 const costData = { taipei: { base: 2021, periods: cm, values: Object.fromEntries(parts.map(s => [s, cost(cm).map((v, i) => s !== '總指數' && i < 36 ? null : v)])), source_url: 'https://data.gov.tw/dataset/133203' }, ntpc: { base: 2021, periods: cm.slice(156, -1), values: { 總指數: cost(cm.slice(156, -1)) }, source_url: 'https://data.gov.tw/dataset/125690' },
   national: { base: 2021, periods: cm, values: Object.fromEntries([...parts, '建築工程'].map(s => [s, cost(cm)])), source_url: 'https://data.gov.tw/dataset/8246' } };
-assert.equal(await p.evaluate(() => /價格指數/.test(document.querySelector('nav').textContent)), false);
+assert.equal((await menu(p)).includes('價格指數'), false);
 for (const [name, viewport] of [['index-wide', { width: 1280, height: 900 }], ['index-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/index', indexRoute); await p.goto(S + '#index'); await p.waitForFunction(() => document.querySelector('svg.sup path'));
@@ -228,7 +234,7 @@ const plans = (c, from, through, segs) => { const years = Array.from({ length: 2
 const homesOf = (names, segs) => ({ period: '2026-12', source_url: 'https://sh.hurc.org.tw/', areas: Object.fromEntries(names.map(a => [a, Object.fromEntries(Object.entries(segs).map(([s, n]) => [s, ['大安區', '板橋區', '台北市', '新北市'].includes(a) ? [n, 1] : [0, 0]]))])) });
 const renewData = { complete: true, plans: { renewal: { 台北市: plans('台北市', 2002, '2026-11-30', { approved: 1, building: 1, done: 1 }), 新北市: plans('新北市', 2002, '2026-07-08', { all: 3 }) }, unsafe: { 台北市: plans('台北市', 2017, '2026-11-30', { valid: 20, void: 5 }), 新北市: plans('新北市', 2017, '2026-11-25', { all: 10 }) } },
   social: { taipei: homesOf([...of('台北市'), '台北市'], { done: 1000, building: 200, planned: 0, shared: 5228 }), ntpc: homesOf([...of('新北市'), '新北市'], { done: 400, building: 50, planned: 7 }), central: homesOf(geoNames.map(g => g[0]), { done: 30, building: 60, planned: 0 }) } };
-assert.equal(await p.evaluate(() => /都更與社宅/.test(document.querySelector('nav').textContent)), false);
+assert.equal((await menu(p)).includes('都更與社宅'), false);
 for (const [name, viewport] of [['renewal-wide', { width: 1280, height: 900 }], ['renewal-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/renewal', r => r.fulfill({ json: renewData })); await p.goto(S + '#renewal'); await p.waitForFunction(() => document.querySelector('svg.sup rect'));
@@ -248,7 +254,7 @@ const tq = Array.from({ length: 21 }, (_, i) => `${2021 + Math.floor((i + 1) / 4
 const tcell = (v, n = 50) => Object.fromEntries(tkeys.map(k => [k, { v: [k.startsWith('walkup') ? v / 2 : v, v * .8, v * .5], n: [n, n, n] }])), tline = v => Object.fromEntries(tkeys.map(k => [k, { v: tq.map((_, i) => v + i), n: tq.map(() => 50) }]));
 const typeData = { complete: true, periods: tq, at: ['2026Q2', '2025Q2', '2021Q2'], areas: { 台北市: tcell(80), 新北市: tcell(50), 大安區: tcell(100), 板橋區: tcell(60), 平溪區: tcell(9, 3) },
   sales: Object.fromEntries(['台北市', '新北市'].map(c => [c, { tower: [60, 60, 60], mid: [20, 20, 20], walkup: [15, 15, 15], house: [5, 5, 5] }])), series: { 台北市: tline(60), 新北市: tline(30) } };
-assert.equal(await p.evaluate(() => /房型價格/.test(document.querySelector('nav').textContent)), false);
+assert.equal((await menu(p)).includes('房型價格'), false);
 for (const [name, viewport] of [['types-wide', { width: 1280, height: 900 }], ['types-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message)); let fail = true;
   await p.route('**/api/v1/types*', r => !/area=/.test(r.request().url()) ? r.fulfill({ json: typeData }) : fail ? r.fulfill({ status: 503, body: '' }) : r.fulfill({ json: { complete: true, periods: tq, series: { 大安區: tline(90) } } }));
@@ -291,7 +297,7 @@ for (const [name, viewport] of [['loan-wide', { width: 1280, height: 900 }], ['l
 const loans = (n, shares) => Object.fromEntries(Object.entries(shares).map(([g, s]) => [g, Array.from({ length: 71 }, (_, i) => n * (s + (g === Object.keys(shares)[0] ? i : g === Object.keys(shares).at(-1) ? 70 - i : 0) / 10) / 100)]));
 const buyQs = Array.from({ length: 71 }, (_, i) => `${2009 + Math.floor(i / 4)}Q${i % 4 + 1}`), buyers = (...g) => ({ unit: '筆', periods: buyQs, source_url: 'https://member.jcic.org.tw/main_member/MorgageQuery.aspx', values: Object.fromEntries([['台北市', 3000], ['新北市', 9000], ['全國', 40000]].map(([a, n], k) => [a, loans(n, Object.fromEntries(g.map((x, j) => [x, [10 + k, 30, 25, 18, 10 - k][j]])))])) });
 const buyData = { complete: true, series: { buyer_age: buyers('a20', 'a30', 'a40', 'a50', 'a60'), buyer_income: buyers('i0', 'i60', 'i100', 'i200', 'i300'), buyer_home_age: buyers('h0', 'h3', 'h12', 'h21', 'h30') } };
-assert.equal(await p.evaluate(() => /買方輪廓/.test(document.querySelector('nav').textContent)), false);
+assert.equal((await menu(p)).includes('買方輪廓'), false);
 for (const [name, viewport] of [['buyers-wide', { width: 1280, height: 900 }], ['buyers-phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/buyers', r => r.fulfill({ json: buyData })); await p.goto(S + '#buyers'); await p.waitForFunction(() => document.querySelectorAll('svg.buy path').length === 9);
@@ -332,12 +338,16 @@ for (const [name, viewport] of [['people-wide', { width: 1280, height: 900 }], [
 p = await browser.newPage({ viewport: { width: 360, height: 800 } }); p.on('pageerror', e => errors.push(e.message));
 for (const [k, r] of [['transfers', moveRoute], ['land', landRoute], ['index', indexRoute], ['people', folkRoute], ['income', earnRoute], ['ages', ageRoute], ['renewal', r => r.fulfill({ json: renewData })]]) await p.route('**/api/v1/' + k, r);
 await p.goto(S + '#index'); await p.waitForFunction(() => document.querySelector('svg.sup path')); await p.waitForLoadState('networkidle'); // tabs without data go once their API has answered
-assert.equal(await p.$$eval('nav button', l => l.map(e => e.textContent).filter(t => t !== '供給量').join()), '市場總覽,價格指數,都更與社宅,繼承與法拍,人口與所得,公告地價,屋齡,房貸與資金,資料查核');
+assert.equal((await menu(p)).filter(t => t !== '供給量').join(), '市場總覽,價格指數,公告地價,都更與社宅,屋齡,人口與所得,房貸與資金,繼承與法拍,資料');
+assert.deepEqual(await p.$$eval('#menu button', l => l.map(e => e.textContent)), ['市場總覽', '房價與供給', '買方與資金', '資料']);
 const cityKeys = () => p.$$eval('.key span', l => Object.fromEntries(l.filter(e => /^(台北市|新北市)$/.test(e.textContent)).map(e => [e.textContent, getComputedStyle(e.querySelector('i')).backgroundColor])));
 const indexKeys = await cityKeys(); assert.equal(Object.keys(indexKeys).length, 2);
 for (const h of ['index', 'renewal', 'causes', 'people', 'land', 'ages', 'credit', 'quality', 'overview']) {
   await p.evaluate(h => { location.hash = h; }, h); await p.waitForTimeout(100); await fits(p);
-  assert.equal(await p.evaluate(() => { const r = document.querySelector('nav [aria-current]').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), true, h);
+  assert.equal(await p.evaluate(() => [...document.querySelectorAll('nav button')].filter(e => e.offsetParent).every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.height >= 40; })), true, h);
+  const top = ['index', 'renewal', 'land', 'ages'].includes(h) ? '房價與供給' : ['causes', 'people', 'credit'].includes(h) ? '買方與資金' : null;
+  assert.equal(await p.isVisible('#sub'), !!top, h); assert.equal(await p.$$eval('nav [aria-current="page"]', l => l.length), 1, h);
+  if (top) { assert.equal(await text(p, '#menu [aria-current]'), top); await p.click('#menu [aria-current]'); assert.equal(await p.evaluate(() => location.hash), '#' + h); }
   if (h === 'land') assert.deepEqual(await cityKeys(), indexKeys);
 }
 // Rents (synthetic API response): quarters; the yield lags the rent by one quarter; one district below the floor.
@@ -449,7 +459,7 @@ const analysisRoutes = rents => ({ index: { complete: true, series: { taipei: id
   prices: { complete: true, range: 'recent', first: {}, periods: am.slice(-24), areas: Object.fromEntries([...['台北市', '新北市'].map((c, k) => [c, { presale: { u: am.slice(-24).map((_, i) => i === 20 ? null : 120 - 45 * k) } }]), ...[['大同區', 1], ['中山區', 2], ['大安區', 3], ['信義區', 0]].map(([a, n]) => [a, { existing: { n: am.slice(-24).map((_, i) => i < 12 ? 9 : n) } }])]) },
   rents: { complete: true, periods: aq.slice(-8), areas: Object.fromEntries(['台北市', '新北市'].map(c => [c, Object.fromEntries([['r', 1500], ['rn', 50], ['t', 40000], ['tn', 50], ['y', 2.4], ['yn', 50], ['p', 80], ['market', 50], ['social', 5], ['sublet', 5]].map(([k, v]) => [k, aq.slice(-8).map((_, i) => i === 7 && 'yp'.includes(k[0]) ? null : v)]))])),
     ...(rents === 'pooled' && { year: { periods: aq.slice(-4), areas: Object.fromEntries([['台北市', 2.5, 300], ['新北市', 2.5, 300], ['板橋區', 3.2, 60], ['林口區', 1.1, 30], ['三芝區', 5, 12]].map(([a, y, n]) => [a, Object.fromEntries([['r', 1500], ['rn', n], ['t', 40000], ['tn', n], ['y', y], ['yn', n], ['p', 60], ['s', null], ['sn', null]].map(([k, v]) => [k, aq.slice(-4).map((_, i) => i === 3 && 'yp'.includes(k[0]) ? null : v)]))])) } }) } });
-assert.equal(await p.evaluate(() => /買賣租賃/.test(document.querySelector('nav').textContent)), false);
+assert.equal((await menu(p)).includes('買賣租賃'), false);
 // Before the first import of the layouts, the builder and the list of homes stay away and the rest of the page works.
 p = await browser.newPage({ viewport: { width: 360, height: 800 } }); p.on('pageerror', e => errors.push(e.message));
 for (const [k, json] of Object.entries({ ...analysisRoutes(true), layouts: { complete: false } })) await p.route('**/api/v1/' + k, r => r.fulfill({ json }));
@@ -542,14 +552,14 @@ p = await browser.newPage({ viewport: { width: 360, height: 800 } }); p.on('page
 let open; const shut = new Promise(r => { open = r; }), order = []; p.on('request', r => { if (/api\/v1/.test(r.url())) order.push(r.url().split('/v1/')[1]); });
 for (const [k, json] of Object.entries(analysisRoutes(true))) await p.route('**/api/v1/' + k, async r => { await shut; await r.fulfill({ json }); });
 await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent)); assert.match(await text(p, '#h1'), /^買賣租賃$/); assert.match(await text(p, '#page'), /資料載入中/); assert.equal(await p.isVisible('#ovw'), false); await fits(p);
-open(); await p.waitForSelector('#annet .e'); assert.deepEqual(await p.$$eval('nav button', l => l.slice(0, 2).map(e => e.textContent)), ['買賣租賃', '市場總覽']); assert.equal(await text(p, 'nav [aria-current]'), '買賣租賃');
+open(); await p.waitForSelector('#annet .e'); assert.deepEqual(await p.$$eval('#menu button', l => l.slice(0, 2).map(e => e.textContent)), ['買賣租賃', '市場總覽']); assert.equal(await text(p, 'nav [aria-current="page"]'), '買賣租賃');
 await p.waitForLoadState('networkidle'); assert.deepEqual(order.slice(0, 8).sort(), ['index', 'mortgage', 'prices', 'rents', 'series', 'snapshot', 'supply', 'transfers']); assert.equal(new Set(order).size, order.length, 'each API is read once: ' + order);
-await p.click('nav button:nth-child(2)'); await p.waitForSelector('#ctl'); assert.equal(await p.evaluate(() => location.hash), '#overview'); assert.match(await text(p, '#h1'), /3,800 棟/); assert.equal(await p.isVisible('#ctl'), true);
+await p.click('#menu button:nth-child(2)'); await p.waitForSelector('#ctl'); assert.equal(await p.evaluate(() => location.hash), '#overview'); assert.match(await text(p, '#h1'), /3,800 棟/); assert.equal(await p.isVisible('#ctl'), true);
 await p.goBack(); await p.waitForSelector('#annet .e'); assert.match(await text(p, '#h1'), /^買賣租賃$/);
 // A direct link to the overview opens at the top of the page.
 p = await page(S + '#overview', { width: 360, height: 800 }); assert.equal(await p.evaluate(() => scrollY), 0);
 // Without its data the home page is the overview.
-p = await page(S, { width: 360, height: 800 }); await p.waitForFunction(() => /3,800 棟/.test(document.querySelector('#h1').textContent)); assert.equal(await text(p, 'nav [aria-current]'), '市場總覽');
+p = await page(S, { width: 360, height: 800 }); await p.waitForFunction(() => /3,800 棟/.test(document.querySelector('#h1').textContent)); assert.equal(await text(p, 'nav [aria-current="page"]'), '市場總覽');
 // Loading order: the overview does not wait for the other pages, a page still loading says so, and a failed page can be retried.
 p = await browser.newPage({ viewport: { width: 360, height: 800 } }); p.on('pageerror', e => errors.push(e.message));
 let release, down = true; const held = new Promise(r => { release = r; }), asked = [];
@@ -558,7 +568,7 @@ await p.route('**/api/v1/transfers', async r => { await held; await moveRoute(r)
 await p.route('**/api/v1/land', r => down ? r.fulfill({ status: 503, body: '' }) : landRoute(r));
 await p.goto(S + '#overview'); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent)); assert.match(await text(p, '#h1'), /3,800 棟/);
 await p.click('#topic [data-k="rent"]'); await p.click('#what [data-k="ry"]');
-await p.evaluate(() => { location.hash = 'causes'; }); await p.waitForSelector('.load'); assert.match(await text(p, '#page'), /資料載入中/); assert.match(await text(p, 'nav [aria-current]'), /繼承與法拍/); await fits(p);
+await p.evaluate(() => { location.hash = 'causes'; }); await p.waitForSelector('.load'); assert.match(await text(p, '#page'), /資料載入中/); assert.match(await text(p, 'nav [aria-current="page"]'), /繼承與法拍/); await fits(p);
 release(); await p.waitForSelector('svg.sup path', { state: 'attached' }); assert.doesNotMatch(await text(p, '#page'), /個百分點/); // the yield's unit stays on the overview
 await p.waitForLoadState('networkidle'); assert.equal(new Set(asked).size, asked.length, 'each API is read once: ' + asked);
 await p.evaluate(() => { location.hash = 'land'; }); await p.waitForSelector('#again'); assert.match(await text(p, '#page'), /暫時讀不到/); await fits(p);
