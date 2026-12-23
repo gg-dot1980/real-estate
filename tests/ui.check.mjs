@@ -425,16 +425,23 @@ for (const [name, viewport, rents] of [['analysis-wide', { width: 1280, height: 
   await p.goto(S + '#analysis'); await p.waitForSelector('#annet .e');
   assert.match(await text(p, '#h1'), /^房市分析$/); assert.match(await p.$eval('#page', e => e.firstElementChild.textContent), /^計算推估，僅供參考[\s\S]*計算方式/); // the notice comes before everything else
   assert.match(await text(p, '#why'), /核貸成數上升時，同一季的成交量多半增加/); assert.match(await text(p, '#andet .per'), /2010–2015\+/); assert.equal(await p.$$eval('.role:not(.start)', l => l.length), 4);
-  // Starting cash comes first, each item names its basis, and every role links to its pages.
-  assert.match(await text(p, '#why'), /^台北市買 30 坪的房子，一開始約要準備/); assert.match(await text(p, '.start'), /自備款[\s\S]*契稅[\s\S]*建議月收入[\s\S]*不是核貸門檻/); assert.ok(await p.$$eval('.role .rel a', l => l.length >= 6 && l.every(e => /^#\w+$/.test(e.getAttribute('href'))))); await fits(p); await shot(p, name);
+  // Starting cash comes first, as charts: a slider in steps of 100 updates them, and the amounts with their sources are folded away.
+  const dl = '[data-dial="deal"] ', bars = n => p.$$eval(`[data-part="${n}"] .stk`, l => l.map(e => e.querySelectorAll('rect').length)), price = rents === 'pooled' ? '1,800' : '2,400';
+  assert.match(await text(p, '#why'), new RegExp(`^台北市買 ${price} 萬元的房子，先準備約 [\\d,]+ 萬元，之後每個月約 [\\d.]+ 萬元。`)); assert.deepEqual([await bars('buyer'), await bars('seller'), await bars('maker')], [[3, 3, 2], [2], [1, 6, 3]]);
+  await p.focus(dl + 'input'); await p.keyboard.press('ArrowRight'); const up = v => (+price.replace(',', '') + v).toLocaleString('en-US');
+  assert.deepEqual(await p.$$eval(dl + 'output', l => l.map(e => e.textContent)), [up(100) + ' 萬元', up(100) + ' 萬元']); assert.match(await text(p, '[data-say="buyer"]'), new RegExp('^買 ' + up(100))); assert.match(await text(p, '#why'), new RegExp('^台北市買 ' + up(100)));
+  await p.click(dl + '[data-by="1"]'); assert.match(await text(p, '[data-say="seller"]'), new RegExp('^賣 ' + up(200))); assert.equal(await p.$eval(dl + 'input', e => e.getAttribute('aria-valuetext')), up(200) + ' 萬元');
+  for (const end of ['End', 'Home']) { for (const k of ['deal', 'make']) { await p.focus(`[data-dial="${k}"] input`); await p.keyboard.press(end); } await fits(p); assert.equal(await p.evaluate(() => /NaN|undefined|Infinity/.test(document.querySelector('#page').innerHTML)), false); }
+  await p.click(dl + '.mid'); await p.click('[data-dial="make"] .mid'); assert.match(await text(p, '[data-say="buyer"]'), new RegExp('^買 ' + price)); assert.match(await text(p, '[data-say="maker"]'), /^一戶賣 3,600 萬元，買土地約/);
+  assert.equal(await p.$eval('[data-more="buyer"]', e => e.parentElement.open), false); assert.match(await p.$eval('[data-more="buyer"]', e => e.textContent), /自備款[\s\S]*契稅[\s\S]*建議月收入[\s\S]*查不到統一的官方標準/); assert.ok(await p.$$eval('.rel a', l => l.length >= 6 && l.every(e => /^#\w+$/.test(e.getAttribute('href'))))); await p.evaluate(() => scrollTo(0, 0));
   // Index: stays on top, jumps to a section without leaving the page, marks it, and goes back to the top.
-  assert.match(await text(p, '#page'), /預售屋每坪 120\.0 萬元倒推/); assert.equal(await p.$$eval('.mk:not(.h)', l => l.length), 9);
-  const toc = await p.$$eval('#antoc button', l => l.map(e => e.textContent)); assert.deepEqual(toc, ['起始點：買方和賣方', '起始點：建商的錢花在哪裡', '誰和誰一起動', '現在對誰比較難', '政策時間點', '完整算法與限制', '↑ Top']);
+  assert.match(await text(p, '#page'), /預售屋每坪 120\.0 萬元/);
+  const toc = await p.$$eval('#antoc button', l => l.map(e => e.textContent)); assert.deepEqual(toc, ['起始點：買方', '起始點：賣方', '起始點：建商', '誰和誰一起動', '現在對誰比較難', '政策時間點', '完整算法與限制', '↑ Top']);
   await p.click('#antoc [data-i="2"]'); await p.waitForFunction(() => document.querySelector('#antoc [aria-current]')?.dataset.i === '2'); const place = await p.evaluate(() => [document.querySelector('#antoc').getBoundingClientRect(), [...document.querySelectorAll('.block')][2].getBoundingClientRect()].map(r => Math.round(r.top))); assert.equal(place[0], 0); assert.ok(place[1] > 40 && place[1] < 70); assert.equal(await p.evaluate(() => location.hash), '#analysis');
   await p.click('#antoc [data-i="top"]'); await p.waitForFunction(() => scrollY === 0);
   await p.click('#anlist summary'); await p.click('#anlist details button'); assert.match(await text(p, '#andet h3'), /看不出/); assert.equal(await p.$eval('#anlist details', e => e.open), true); await fits(p);
   if (!rents) { assert.equal(await p.$('#antab'), null); continue; }
-  await p.click('#ancity [data-k="新北市"]'); await p.click('#antab [data-k="rent"]'); assert.match(await text(p, '#why'), /全國房租指數.*新北沒有自己的房租指數/); assert.equal(await p.$$eval('#anrent path', l => l.length), 2); assert.match(await text(p, '.start'), /押金[\s\S]*第一個月租金[\s\S]*仲介費/); await fits(p);
+  await p.click('#ancity [data-k="新北市"]'); await p.click('#antab [data-k="rent"]'); assert.match(await text(p, '#why'), /全國房租指數.*新北沒有自己的房租指數/); assert.equal(await p.$$eval('#anrent path', l => l.length), 2); assert.equal(await text(p, '[data-say="tenant"]'), '月租 40,000 元，簽約時最多準備 180,000 元，之後每個月 40,000 元。'); await p.click('[data-dial="rent"] [data-by="1"]'); assert.match(await text(p, '[data-say="owner"]'), /^月租 41,000 元/); await p.click('[data-dial="rent"] .mid'); await fits(p);
   await p.click('#antab [data-k="cmp"]'); assert.equal(await p.$$eval('#angap circle', l => l.length), 7); assert.equal(await p.$eval('.block h2', e => e.textContent), '買和租，哪個比較省'); await fits(p); await shot(p, name + '-cmp');
   // District yields need the four-quarter rents; districts with few leases are left out.
   assert.deepEqual(await p.$$eval('.dr:not(.h)', l => l.map(e => e.textContent.slice(0, 3))), rents === 'pooled' ? ['板橋區', '林口區'] : []);

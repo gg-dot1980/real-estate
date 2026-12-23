@@ -62,7 +62,7 @@ function anWhy() {
   if (tab === 'buy') {
     const o = anOf(anRel(), c)[0], r = anRoles(c), of = l => r.list.filter(x => x.level === l).map(x => x.name).join('、');
     const st = startBuyer(c);
-    return (st ? `${c}買 ${SIZE} 坪的房子，一開始約要準備 ${wanRange(...st.total)} 萬元，約占房價${Math.round(100 * st.total[0] / st.price) === Math.round(100 * st.total[1] / st.price) ? '' : ` ${Math.round(100 * st.total[0] / st.price)}% 到`} ${Math.round(100 * st.total[1] / st.price)}%。` : '') + `${c}最明顯的關係：${anSay(o)}（${AN.kinds[o.k][0]}）。${anQ(r.K)}和自己過去十年比，` + Object.entries(AN.levels).map(([l, t]) => of(l) && `${t}的是${of(l)}`).filter(Boolean).join('；') + '。';
+    return (st ? `${c}買 ${f(st.price)} 萬元的房子，${startSay(st)}。` : '') + `${c}最明顯的關係：${anSay(o)}（${AN.kinds[o.k][0]}）。${anQ(r.K)}和自己過去十年比，` + Object.entries(AN.levels).map(([l, t]) => of(l) && `${t}的是${of(l)}`).filter(Boolean).join('；') + '。';
   }
   if (tab === 'rent') { const [k, a, b] = anRentNow(c); return `${anRentName(c)}房租指數 ${anQ(k)}比一年前 ${anSign(a, 1)}%，同一季消費者物價 ${anSign(b, 1)}%。${c === '新北市' ? '新北沒有自己的房租指數，這裡用全國數字。' : ''}`; }
   const g = anGap(c), k = Math.max(...g.keys()), past = g.get(k - 24), by = {}; // past：6 年前
@@ -76,8 +76,8 @@ const anGap = c => { const s = anData().C[c], e = anYield(c).est; return new Map
 
 // ---------- 組頁 ----------
 const anHow = {
-  buy: ['起始點：用全市中位數房價和 30 坪估算，每項費用都標明依據和來源。', '誰和誰一起動：每一季和一年前比，看兩個項目在 0 到 8 季後是否同步，再排除巧合。', '難易度：每個指標排在自己過去 40 季的哪個位置，再平均成 0 到 100 分。', '看到一起動，不代表前者造成後者。'],
-  rent: ['起始點：用 30 坪的估算月租，乘上法定上限的月數。', '房租和物價用官方指數，每一季和一年前比。', '關係強弱的算法和「買房」相同，從 2010 年算起。', '看到一起動，不代表前者造成後者。'],
+  buy: ['起始點：依滑桿的總價，算出一次要付和每個月要付的錢，每項都標明依據和來源。', '誰和誰一起動：每一季和一年前比，看兩個項目在 0 到 8 季後是否同步，再排除巧合。', '難易度：每個指標排在自己過去 40 季的哪個位置，再平均成 0 到 100 分。', '看到一起動，不代表前者造成後者。'],
+  rent: ['起始點：依滑桿的月租，乘上法定上限的月數。', '房租和物價用官方指數，每一季和一年前比。', '關係強弱的算法和「買房」相同，從 2010 年算起。', '看到一起動，不代表前者造成後者。'],
   cmp: ['買的累計淨成本：自備款、本息、持有和買賣成本，扣掉賣房並還清貸款後拿回的錢。租的是付出的房租。', '兩邊付出的錢，都加上原本可以賺的投資報酬（預設每年 2%），才能公平比較。', '結果隨假設改變，不是預測。'],
 };
 function anPage() {
@@ -157,6 +157,7 @@ function anDraw() {
   $('anmore').onclick = () => anJump($('anhow'));
   $('ancsv').onclick = () => anSave(tab);
   const { C } = anData(), s = C[AN.city];
+  startDraw(AN.city);
   if (tab === 'buy') {
     anPick();
     document.querySelectorAll('.strip').forEach(x => { x.onpointermove = e => tip(e, e.target.dataset.t); x.onpointerleave = () => tip(); });

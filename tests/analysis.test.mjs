@@ -87,9 +87,9 @@ test('buy or rent: yearly cost curves match an independent wealth comparison', (
   const paidOff = LS.buyOrRent({ ...x, term: 5 }, 10); near(paidOff.path[120][0] - paidOff.path[119][0] * g, 1 - 2400 * (1.01 ** 10 - 1.01 ** (119 / 12) * g) * .98, 1e-6); // after the loan only the holding cost is paid
 });
 test('starting cash: buyer items add up and the income follows the one-third guide', () => {
-  const b = LS.entry({ price: 2000, rent: 40000, ltv: 70, rate: 2.4, deed: 6, scrivener: .95 });
+  const b = LS.entry({ price: 2000, ltv: 70, rate: 2.4, deed: 6, scrivener: .95 });
   near(b.down, 600); near(b.loan, 1400); near(b.pledge, 1.68); near(b.stamp, 4); assert.deepEqual(b.agentBuy, [20, 40]); assert.deepEqual(b.agentSell, [60, 80]); near(b.agentCap, 120);
-  near(b.total[0], 600 + 20 + 6 + 1.68 + .95); near(b.total[1], b.total[0] + 20 + 4); near(b.pay, 1e4 * 1400 * .002 / (1 - 1.002 ** -360), 1e-6); near(b.income, b.pay * 3, 1e-6);
+  near(b.total[0], 600 + 20 + 6 + 1.68 + .95); near(b.total[1], b.total[0] + 20 + 4); near(b.pay, 1e4 * 1400 * .002 / (1 - 1.002 ** -360), 1e-6); near(b.income, b.pay * 3, 1e-6); near(b.interest, 28000, 1e-6); near(b.capital + b.interest, b.pay, 1e-6); near(b.month, b.pay + 10e4 / 12, 1e-6); near(b.first, 600 + 30 + 6 + 4 + 1.68 + .95);
 });
 test('builder: the parts add up to the price, land is what is left, and building cost follows the 2.5% rule', () => {
   const x = { sale: 100, build: 16, ads: [3, 7], admin: [1.5, 3], tax: [.5, 1.2], design: [2, 3], profit: [14, 26], years: 3, interest: 3 }, b = LS.builder(x);
