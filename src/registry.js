@@ -172,6 +172,13 @@ export const METRICS = {
   // 毛投報率＝租金單價中位 × 12 ÷ 同季中古屋單價中位。兩邊都滿 10 件才有；樣本數記較少的一邊。
   home_rent_yield: { source: 'moi-lvr', unit: '%', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 0.1, max: 20 },
   home_rent_yield_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 5, max: 500 },
+  // 同上四項，但每期是到該季為止的近 4 季合計，2024Q3 起。由逐筆租約計算，不是四個單季中位數的平均。
+  home_rent4_unit: { source: 'moi-lvr', unit: '元/坪', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 200, max: 6000 },
+  home_rent4_total: { source: 'moi-lvr', unit: '元', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 1000 },
+  home_rent4_yield: { source: 'moi-lvr', unit: '%', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 0.1, max: 20 },
+  home_rent4_yield_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 5, max: 500 },
+  // 估算值：社會住宅包租代管的租金還原成市價。只做新北（台北誤差太大），只供對照，不計入上面任何一項。
+  home_rent4_social: { source: 'moi-lvr', unit: '元/坪', period: QUARTER, areas: NTPC_DISTRICTS, segments: ['all'], min: 200, max: 6000 },
 };
 
 export const LIMITS = { bodyBytes: 256 * 1024, rows: 2000, pageSize: 500, clockSkewSec: 300 };

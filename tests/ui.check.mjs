@@ -357,6 +357,20 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 360, height: 800 
   // The yield on the overview is in percentage points; the supply page must keep its own unit.
   await p.evaluate(() => { location.hash = 'supply'; }); await p.waitForSelector('svg.sup'); assert.match(await text(p, '#page'), /比去年同季 \+2\.6%/);
 }
+// Four-quarter rents: same page, longer window, changes only with 30 leases on both sides, and the New Taipei estimate from social housing.
+const yearCell = (r, n, s = null) => ({ ...rentCell(r, n), s: quarters.map(() => s), sn: quarters.map(() => s && 200) });
+const yearRoute = r => r.fulfill({ json: { complete: true, periods: quarters, areas: Object.fromEntries(['新北市', '台北市', '板橋區', '三芝區', '平溪區'].map(a => [a, rentCell(900)])),
+  year: { periods: quarters, areas: { 新北市: yearCell(1000, 80), 台北市: yearCell(1500, 80), 板橋區: yearCell(1000, 40, 1050), 三芝區: yearCell(600, 15, 500), 平溪區: yearCell(500, 3) } } } });
+for (const [name, viewport] of [['rent4-wide', { width: 1280, height: 900 }], ['rent4-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/rents', yearRoute); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));
+  await p.click('#topic [data-k="rent"]');
+  assert.match(await text(p, '#h1'), /近四季租金單價中位數 1,100 元\/坪，比一年前高 10\.0%/); assert.match(await text(p, '#why'), /1 區可比較/); assert.match(await text(p, '#side'), /近四季的整戶租約 340 件/);
+  assert.match(await text(p, '#tpx'), /估算值/); assert.match(await text(p, '#tpx'), /2 區中有 1 區差距在 10% 以內/); assert.equal((await p.$$('#tpx [data-n]')).length, 2); await fits(p); await shot(p, name);
+  await p.click('#map [data-a="三芝區"]'); assert.match(await text(p, '#why'), /不列漲跌/); assert.match(await text(p, '#side'), /不到 30 件，不比較/);
+  await p.click('#what [data-k="ry"]'); assert.equal(await p.isVisible('#tpx'), false); assert.match(await text(p, '#apart'), /近四季租金單價中位數 × 12 ÷ 同期中古屋/);
+  await p.click('#what [data-k="ru"]'); await p.click('#city [data-k="1"]'); assert.equal(await p.isVisible('#tpx'), false); await fits(p);
+}
 for (const [name, viewport] of [['wide', { width: 1280, height: 900 }], ['phone', { width: 360, height: 800 }]]) {
   p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
   await p.route('**/api/v1/series', long); await p.goto(S); await p.waitForFunction(() => /D1/.test(document.querySelector('.stamp').textContent));

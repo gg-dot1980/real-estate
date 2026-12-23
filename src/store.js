@@ -484,11 +484,13 @@ export async function renewal(db, env = {}) {
 
 // Rents and gross yield (實價登錄租賃), by quarter of contract. r/rn rent per ping and its sample, t/tn monthly rent and its sample,
 // y/yn gross yield and the smaller of its two samples, p the existing-home price used for it; market/social/sublet contract counts.
+// year is the same per area, but every period covers the four quarters that end there (from 2024Q3); s/sn is the estimate from social housing rents (New Taipei) and its sample.
 const RENT = { home_rent_unit: ['r', 'rn'], home_rent_total: ['t', 'tn'], home_rent_yield: ['y', 'yn'], home_rent_yield_price: ['p'] };
+const RENT4 = { home_rent4_unit: ['r', 'rn'], home_rent4_total: ['t', 'tn'], home_rent4_yield: ['y', 'yn'], home_rent4_yield_price: ['p'], home_rent4_social: ['s', 'sn'] };
 export async function rents(db, env = {}) {
   // The last five years and the current quarter.
   const last5 = `AND o.period>=(SELECT (substr(MAX(period),1,4)-5)||substr(MAX(period),5) FROM batches WHERE metric='home_rentals' AND status='verified')`;
-  const got = await readAll(db, { last: db.prepare(`SELECT ${LAST('home_rentals')} p`), ...Object.fromEntries(['home_rentals', ...Object.keys(RENT)].map(m => [m, rowsOf(db, m, { cols: SAMPLED, where: last5 })])) });
+  const got = await readAll(db, { last: db.prepare(`SELECT ${LAST('home_rentals')} p`), ...Object.fromEntries(['home_rentals', ...Object.keys(RENT), ...Object.keys(RENT4)].map(m => [m, rowsOf(db, m, { cols: SAMPLED, where: last5 })])) });
   const { seq, home_rentals: counts } = got, last = got.last[0].p, q = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1;
   if (!last) return { complete: false, batch_seq: seq };
   const first = Math.min(...counts.map(r => q(r.period))), periods = Array.from({ length: q(last) - first + 1 }, (_, i) => Math.floor((first + i) / 4) + 'Q' + ((first + i) % 4 + 1)), areas = {};
@@ -500,7 +502,17 @@ export async function rents(db, env = {}) {
   }
   for (const [city, list] of [['台北市', TAIPEI_DISTRICTS], ['新北市', NTPC_DISTRICTS]]) for (const s of RENT_SEGMENTS)
     cell(city)[s] = periods.map((_, i) => { const v = list.map(a => areas[a]?.[s][i]); return v.some(x => x == null) ? null : v.reduce((x, y) => x + y, 0); });
-  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas };
+  let year = null;
+  const have = Object.keys(RENT4).flatMap(m => got[m].map(r => q(r.period)));
+  if (have.length) {
+    const start = Math.min(...have), k = periods.slice(start - first), at = {}, keys = Object.values(RENT4).flat();
+    for (const [metric, [v, n]] of Object.entries(RENT4)) for (const r of got[metric]) {
+      const i = q(r.period) - start, c = at[r.area] ||= Object.fromEntries(keys.map(x => [x, k.map(() => null)])); if (i >= k.length) continue;
+      c[v][i] = r.value; if (n) c[n][i] = r.sample;
+    }
+    year = { periods: k, areas: at };
+  }
+  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas, year };
 }
 
 // Existing homes by type, size and age; every period covers the four quarters that end there. Without area: the latest period, one and five years earlier
