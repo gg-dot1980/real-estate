@@ -6,7 +6,7 @@ const AN = { city: '台北市', tab: 'buy', pair: 'ltv|sale', scene: 'half', ope
   names: { rate: '房貸利率', ltv: '核貸成數', sale: '成交量', hpi: '房價', permit: '住宅建照', cost: '營造成本', cloan: '全國建築貸款', rent: '房租', cpi: '消費者物價' },
   kinds: { yes: ['看得出來', 5, ''], part: ['部分期間有', 3.5, ''], maybe: ['可能有', 2.5, '7 5'], no: ['看不出來', 1.5, '2 5'] },
   levels: { hard: '比過去難', mid: '和過去差不多', easy: '比過去容易' },
-  fields: [['price', '房價（萬元）'], ['yield', '毛投報率（%）'], ['ltv', '貸款成數（%）'], ['rate', '房貸利率（%）'], ['rentUp', '房租每年漲（%）'], ['up', '房價每年漲（%）'], ['term', '貸款年限（年）'], ['invest', '投資報酬率（%）'], ['hold', '每年持有成本占房價（%）'], ['trade', '買賣成本占房價（%）']] };
+  fields: [['price', '房價（萬元）'], ['yield', '毛投報率（%）'], ['ltv', '貸款成數（%）'], ['rate', '房貸利率（%）'], ['rentUp', '房租每年漲（%）'], ['up', '房價每年漲（%）'], ['term', '貸款年限（年）'], ['invest', '投資報酬率（%）'], ['hold', '每年持有成本占房價（%）'], ['buyCost', '買進成本占房價（%）'], ['sellCost', '賣出成本占房價（%）']] };
 const CBC = 'https://www.cbc.gov.tw/tw/', LTV_RULES = CBC + 'dl-196466-e9ba3d2799e24813837e657c90003e2b.html', RATE_RULES = CBC + 'dl-231296-5b92d6e68718415aa725ee1bc226ba22.html', DEC18 = CBC + 'cp-302-197347-b0c83-1.html', YOUTH = 'https://www.mof.gov.tw/singlehtml/384fb3077bb349ea973e7fc6f13b6974?cntId=';
 // 人工整理自官方公告，有新措施要在這裡加一行。
 const POLICY = [
@@ -143,7 +143,7 @@ function anMethod(tab) {
       : p('推估毛投報率', `實價登錄租金從 2023 年第 4 季才有，更早的年份用房租指數除以房價指數往回推，再對齊有實際值的 ${e.n} 季。這幾季裡，推估值和實際值平均差 ${e.error.toFixed(2)} 個百分點。${AN.city === '新北市' ? '新北用全國房租指數，' : ''}越早的年份越只能看大方向。`)
       + p('毛投報率', '一年租金除以房價。沒有扣稅、管理費、修繕和空租，也不含房價漲跌。')
       + p('買和租的累計淨成本', '買的一邊付自備款、每月本息和持有成本，住到那一年就用當時的房價賣掉，還清貸款，拿回的錢從成本扣掉。租的一邊只付房租。兩邊付出的錢都加上原本可以賺的投資報酬，金額是那一年的錢，沒有換算成現在的幣值。')
-      + p('預設假設', '貸款 30 年，沒有寬限期，投資報酬每年 2%，持有成本（稅、管理費、修繕）每年是買價的 0.5%，買賣成本共為房價的 4%，買進和賣出各一半。沒有算房地合一稅、房貸利息扣除額、租金補貼和搬家費用。短期內賣房，稅會讓買的成本更高。房租和房價每年固定比例變動，實際會有高低。有寬限期時前幾年付得少、期滿後付得多，總利息也較多，住得越久，買的累計成本比圖上略高。')
+      + p('預設假設', '貸款 30 年，沒有寬限期，投資報酬每年 2%，持有成本（稅、管理費、修繕）每年是買價的 0.5%，買進成本是仲介費 2% 加上契稅等稅費，和「起始點：買方」相同，賣出成本是仲介費 4%。仲介費都用最大值，直接向建商買時買進成本會少 2 個百分點。沒有算房地合一稅、房貸利息扣除額、租金補貼和搬家費用。短期內賣房，稅會讓買的成本更高。房租和房價每年固定比例變動，實際會有高低。有寬限期時前幾年付得少、期滿後付得多，總利息也較多，住得越久，買的累計成本比圖上略高。')
       + p('過去的漲幅不代表未來', '「漲」的兩種情境來自過去十年，那段期間房價多半上漲。請把「房價不漲」也一起看。')}
 <p><b>來源</b>${src.map(([d, n]) => link(d, n)).filter(Boolean).join('　')}</p></article>`;
 }
@@ -244,7 +244,8 @@ function anLags(s, o) {
 const AN_YEARS = 20, AN_STAYS = [5, 10, 20];
 function anDefaults(c) {
   const s = anData().C[c], k = Math.max(...s.yield.keys()), last = m => s[m].get(Math.max(...s[m].keys())), deal = anDeal(c);
-  return { price: Math.round(deal.p * 30), yield: deal.y, ltv: +(s.ltv.get(k) ?? last('ltv')).toFixed(1), rate: s.rate.get(k) ?? last('rate'), rentUp: +(LS.growth(s.rent) ?? 1).toFixed(1), up: NaN, term: 30, invest: 2, hold: .5, trade: 4 };
+  const price = Math.round(deal.p * 30), ltv = +(s.ltv.get(k) ?? last('ltv')).toFixed(1), rate = s.rate.get(k) ?? last('rate');
+  return { price, yield: deal.y, ltv, rate, rentUp: +(LS.growth(s.rent) ?? 1).toFixed(1), up: NaN, term: 30, invest: 2, hold: .5, buyCost: +LS.entry({ price, ltv, rate, ...buyFees(c) }).costs.toFixed(1), sellCost: 4 };
 }
 // 全市最近的中位數單價（萬元）和毛投報率。有近四季資料就用近四季，和市場總覽一致，也比單季穩定。
 function anDeal(c) {
@@ -260,7 +261,7 @@ function anScenes(c) {
 const anScene = c => { const l = anScenes(c); return l.find(s => s.k === AN.scene) || l[1]; };
 const anRun = (c, up) => LS.buyOrRent({ ...anInput(c), up }, AN_YEARS);
 const anBad = x => AN.fields.filter(([k]) => k === 'up' && Number.isNaN(x.up) ? false : !Number.isFinite(x[k]) || x[k] < AN_LIMIT[k][0] || x[k] > AN_LIMIT[k][1]);
-const AN_LIMIT = { price: [1, 1e6], yield: [0, 30], ltv: [0, 100], rate: [0, 30], up: [-20, 20], rentUp: [0, 20], term: [1, 50], invest: [0, 30], hold: [0, 20], trade: [0, 50] };
+const AN_LIMIT = { price: [1, 1e6], yield: [0, 30], ltv: [0, 100], rate: [0, 30], up: [-20, 20], rentUp: [0, 20], term: [1, 50], invest: [0, 30], hold: [0, 20], buyCost: [0, 50], sellCost: [0, 50] };
 // 一句結論：從第幾年起買比較省。
 function anVerdict(r) {
   const y = m => Math.ceil(m / 12), end = AN_YEARS * 12, last = r.better.at(-1);

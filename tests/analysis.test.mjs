@@ -76,20 +76,20 @@ test('difficulty: rank within the last forty quarters, ties count half, directio
   assert.equal(LS.rank(wave(40, () => 5), 2010 * 4 + 39, 1).pc, 50); assert.equal(LS.rank(wave(11, i => i), 2010 * 4 + 10, 1), null);
 });
 test('buy or rent: yearly cost curves match an independent wealth comparison', () => {
-  const x = { price: 2400, yield: 2.4, ltv: 70, rate: 2.4, term: 30, invest: 2, hold: .5, trade: 4, rentUp: 1, up: 1 }, r = LS.buyOrRent(x), pay = 1680 * .002 / (1 - 1.002 ** -360);
-  near(r.buy, pay + 1); near(r.rent, 4.8); near(r.down, 720); assert.equal(r.path.length, 241); near(r.path[0][0], 2400 * .04); near(r.path[0][1], 0); // moving out at once costs both fees
+  const x = { price: 2400, yield: 2.4, ltv: 70, rate: 2.4, term: 30, invest: 2, hold: .5, buyCost: 2, sellCost: 4, rentUp: 1, up: 1 }, r = LS.buyOrRent(x), pay = 1680 * .002 / (1 - 1.002 ** -360);
+  near(r.buy, pay + 1); near(r.rent, 4.8); near(r.down, 720); assert.equal(r.path.length, 241); near(r.path[0][0], 2400 * .06); near(r.path[0][1], 0); // moving out at once costs both fees
   // Independent check: both sides spend the same each month and invest what is left over; the gap in wealth is the gap in cost.
   let debt = 1680, owner = 0, tenant = 720 + 48; const g = 1.02 ** (1 / 12);
   for (let k = 0; k < 120; k++) { debt = debt * 1.002 - pay; const d = pay + 1 - 4.8 * 1.01 ** Math.floor(k / 12); tenant = tenant * g + Math.max(d, 0); owner = owner * g + Math.max(-d, 0); }
-  near((2400 * 1.01 ** 10 * .98 - debt + owner) - tenant, r.path[120][1] - r.path[120][0], 1e-6);
+  near((2400 * 1.01 ** 10 * .96 - debt + owner) - tenant, r.path[120][1] - r.path[120][0], 1e-6);
   const [from, to] = r.better.at(-1); assert.equal(to, 240); assert.ok(r.path[from][0] < r.path[from][1] && r.path[from - 1][0] >= r.path[from - 1][1]);
   assert.deepEqual(LS.buyOrRent({ ...x, up: -3 }).better, []); near(LS.buyOrRent({ ...x, rate: 0 }).buy, 1680 / 360 + 1);
-  const paidOff = LS.buyOrRent({ ...x, term: 5 }, 10); near(paidOff.path[120][0] - paidOff.path[119][0] * g, 1 - 2400 * (1.01 ** 10 - 1.01 ** (119 / 12) * g) * .98, 1e-6); // after the loan only the holding cost is paid
+  const paidOff = LS.buyOrRent({ ...x, term: 5 }, 10); near(paidOff.path[120][0] - paidOff.path[119][0] * g, 1 - 2400 * (1.01 ** 10 - 1.01 ** (119 / 12) * g) * .96, 1e-6); // after the loan only the holding cost is paid
 });
 test('starting cash: buyer items add up and the income follows the one-third guide', () => {
   const b = LS.entry({ price: 2000, ltv: 70, rate: 2.4, deed: 6, scrivener: .95 });
-  near(b.down, 600); near(b.loan, 1400); near(b.pledge, 1.68); near(b.stamp, 4); assert.deepEqual(b.agentBuy, [20, 40]); assert.deepEqual(b.agentSell, [60, 80]); near(b.agentCap, 120);
-  near(b.total[0], 600 + 20 + 6 + 1.68 + .95); near(b.total[1], b.total[0] + 20 + 4); near(b.pay, 1e4 * 1400 * .002 / (1 - 1.002 ** -360), 1e-6); near(b.income, b.pay * 3, 1e-6); near(b.interest, 28000, 1e-6); near(b.capital + b.interest, b.pay, 1e-6); near(b.month, b.pay + 10e4 / 12, 1e-6); near(b.first, 600 + 30 + 6 + 4 + 1.68 + .95);
+  near(b.down, 600); near(b.loan, 1400); near(b.pledge, 1.68); near(b.stamp, 4); near(b.agentBuy, 40); near(b.agentSell, 80); near(b.agentBuy + b.agentSell, b.agentCap); near(b.agentCap, 120);
+  near(b.direct, b.first - 40); near(b.costs, 100 * (40 + 6 + 4 + 1.68 + .95) / 2000); near(b.pay, 1e4 * 1400 * .002 / (1 - 1.002 ** -360), 1e-6); near(b.income, b.pay * 3, 1e-6); near(b.interest, 28000, 1e-6); near(b.capital + b.interest, b.pay, 1e-6); near(b.month, b.pay + 10e4 / 12, 1e-6); near(b.first, 600 + 40 + 6 + 4 + 1.68 + .95);
   const x = { price: 8000, ltv: 70, rate: 2.4, deed: 6, scrivener: .95 }, capped = LS.entry({ ...x, cap: 40 }), free = LS.entry(x); // 高價住宅的貸款上限
   near(capped.loan, 3200); near(capped.extra, 2400); near(capped.down - free.down, 2400); near(capped.pay / free.pay, 4 / 7); near(free.extra, 0); near(LS.entry({ ...x, ltv: 35, cap: 40 }).loan, 2800); // 平均已經低於上限時不變
 });

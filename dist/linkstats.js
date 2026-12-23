@@ -128,12 +128,12 @@ const LS = (() => {
   }
   const growth = (s, n = 40) => { const k = Math.max(...s.keys()); return s.has(k - n) ? 100 * ((s.get(k) / s.get(k - n)) ** (4 / n) - 1) : null; };
   // 住 0 到 years 年，買和租的累計淨成本（萬元，當年的錢）。付出去的錢都加上原本可以賺的投資報酬，買的一邊再扣掉賣房、還清貸款後拿回的錢。
-  // x：price 房價萬元、yield 毛投報率、ltv 成數、rate 房貸利率、term 年限、invest 投資報酬、hold 每年持有成本、trade 買賣成本（各半）、rentUp 房租年漲幅、up 房價年漲幅。
+  // x：price 房價萬元、yield 毛投報率、ltv 成數、rate 房貸利率、term 年限、invest 投資報酬、hold 每年持有成本、buyCost、sellCost 買進和賣出的成本占房價 %、rentUp 房租年漲幅、up 房價年漲幅。
   function buyOrRent(x, years = 20) {
     const loan = x.price * x.ltv / 100, m = x.rate / 1200, n = Math.round(x.term * 12), pay = m ? loan * m / (1 - (1 + m) ** -n) : loan / n, hold = x.price * x.hold / 1200, rent = x.price * x.yield / 1200, back = (1 + x.invest / 100) ** (1 / 12);
-    let left = loan, paid = x.price - loan + x.price * x.trade / 200, rented = 0; const path = [];
+    let left = loan, paid = x.price - loan + x.price * x.buyCost / 100, rented = 0; const path = [];
     for (let k = 0; k <= years * 12; k++) {
-      path.push([paid - (x.price * (1 + x.up / 100) ** (k / 12) * (1 - x.trade / 200) - left), rented]);
+      path.push([paid - (x.price * (1 + x.up / 100) ** (k / 12) * (1 - x.sellCost / 100) - left), rented]);
       paid = paid * back + (k < n ? pay : 0) + hold; left = k < n ? Math.max(0, left * (1 + m) - pay) : 0; rented = rented * back + rent * (1 + x.rentUp / 100) ** Math.floor(k / 12);
     }
     // better：買比較省的月份區段 [開始, 結束]
@@ -146,11 +146,12 @@ const LS = (() => {
   // 寬限期：前 years 年只繳利息，之後把全部本金在剩下的年限本息平均攤還。loan 是萬元；interest、after（每月）是元，total（全部利息）是萬元。years 是 0 就是沒有寬限期。
   const grace = (loan, rate, years = 3, term = 30) => { const interest = loan * rate / 1200, after = payment(loan, rate, term - years); return { interest: interest * 1e4, after: after * 1e4, total: interest * years * 12 + after * (term - years) * 12 - loan }; };
   // 買方和賣方。price、deed、scrivener 是萬元。回傳萬元；pay、interest、capital（第一個月）、hold、month、income 是每月元。
+  // 仲介費用最大值：買方 2%、賣方 4%，合計是法定上限 6%。first 是先準備的合計，direct 是直接向建商買（沒有仲介費）的合計，costs 是自備款以外的費用占房價 %。
   // cap 是貸款成數的上限；usual 是沒有上限時的成數，extra 是因為上限多出的自備款。
   function entry({ cap = 100, ltv: usual, ...x }) {
     x.ltv = Math.min(usual, cap);
-    const extra = x.price * (usual - x.ltv) / 100, part = (a, b) => [x.price * a / 100, x.price * b / 100], loan = x.price * x.ltv / 100, down = x.price - loan, agentBuy = part(1, 2), stamp = x.price * .002, pledge = loan * 1.2 * .001, fixed = down + x.deed + pledge + x.scrivener, pay = payment(loan, x.rate, 30) * 1e4, interest = loan * x.rate / 1200 * 1e4, hold = x.price * .005 / 12 * 1e4, agent = x.price * .015;
-    return { ...x, usual, extra, loan, down, agentBuy, agentSell: part(3, 4), agentCap: x.price * .06, stamp, pledge, pay, interest, capital: pay - interest, hold, month: pay + hold, income: pay * 3, agent, first: fixed + agent + stamp, total: [fixed + agentBuy[0], fixed + agentBuy[1] + stamp] };
+    const extra = x.price * (usual - x.ltv) / 100, loan = x.price * x.ltv / 100, down = x.price - loan, agentBuy = x.price * .02, stamp = x.price * .002, pledge = loan * 1.2 * .001, pay = payment(loan, x.rate, 30) * 1e4, interest = loan * x.rate / 1200 * 1e4, hold = x.price * .005 / 12 * 1e4, first = down + agentBuy + x.deed + pledge + x.scrivener + stamp;
+    return { ...x, usual, extra, loan, down, agentBuy, agentSell: x.price * .04, agentCap: x.price * .06, stamp, pledge, pay, interest, capital: pay - interest, hold, month: pay + hold, income: pay * 3, first, direct: first - agentBuy, costs: 100 * (first - down) / x.price };
   }
   // 官方造價的物價調整：指數增減超過 2.5% 的部分才調整。
   const indexed = (unit, ratio) => { const d = ratio - 1; return Math.abs(d) <= .025 ? unit : unit * (1 + Math.sign(d) * (Math.abs(d) - .025)); };
