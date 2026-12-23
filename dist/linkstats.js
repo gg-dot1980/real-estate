@@ -144,9 +144,11 @@ const LS = (() => {
   // ---------- 起始點 ----------
   const payment = (loan, rate, term) => { const m = rate / 1200, n = term * 12; return m ? loan * m / (1 - (1 + m) ** -n) : loan / n; };
   // 買方和賣方。price、deed、scrivener 是萬元。回傳萬元；pay、interest、capital（第一個月）、hold、month、income 是每月元。
-  function entry(x) {
-    const part = (a, b) => [x.price * a / 100, x.price * b / 100], loan = x.price * x.ltv / 100, down = x.price - loan, agentBuy = part(1, 2), stamp = x.price * .002, pledge = loan * 1.2 * .001, fixed = down + x.deed + pledge + x.scrivener, pay = payment(loan, x.rate, 30) * 1e4, interest = loan * x.rate / 1200 * 1e4, hold = x.price * .005 / 12 * 1e4, agent = x.price * .015;
-    return { ...x, loan, down, agentBuy, agentSell: part(3, 4), agentCap: x.price * .06, stamp, pledge, pay, interest, capital: pay - interest, hold, month: pay + hold, income: pay * 3, agent, first: fixed + agent + stamp, total: [fixed + agentBuy[0], fixed + agentBuy[1] + stamp] };
+  // cap 是貸款成數的上限；usual 是沒有上限時的成數，extra 是因為上限多出的自備款。
+  function entry({ cap = 100, ltv: usual, ...x }) {
+    x.ltv = Math.min(usual, cap);
+    const extra = x.price * (usual - x.ltv) / 100, part = (a, b) => [x.price * a / 100, x.price * b / 100], loan = x.price * x.ltv / 100, down = x.price - loan, agentBuy = part(1, 2), stamp = x.price * .002, pledge = loan * 1.2 * .001, fixed = down + x.deed + pledge + x.scrivener, pay = payment(loan, x.rate, 30) * 1e4, interest = loan * x.rate / 1200 * 1e4, hold = x.price * .005 / 12 * 1e4, agent = x.price * .015;
+    return { ...x, usual, extra, loan, down, agentBuy, agentSell: part(3, 4), agentCap: x.price * .06, stamp, pledge, pay, interest, capital: pay - interest, hold, month: pay + hold, income: pay * 3, agent, first: fixed + agent + stamp, total: [fixed + agentBuy[0], fixed + agentBuy[1] + stamp] };
   }
   // 官方造價的物價調整：指數增減超過 2.5% 的部分才調整。
   const indexed = (unit, ratio) => { const d = ratio - 1; return Math.abs(d) <= .025 ? unit : unit * (1 + Math.sign(d) * (Math.abs(d) - .025)); };

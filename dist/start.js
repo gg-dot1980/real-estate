@@ -4,6 +4,7 @@
 const PING = 3.305785, SIZE = 30; // 一坪幾平方公尺；試算的房子幾坪
 const REF = {
   ltv: ['官方統計', '聯徵中心新承做房貸平均成數'],
+  luxury: ['央行規定', '2026/12/18 起，台北 8,000 萬、新北 7,000 萬元以上是高價住宅，貸款最高 4 成，沒有寬限期。這和房屋稅俗稱的豪宅稅是不同標準', 'https://www.cbc.gov.tw/tw/cp-302-197347-b0c83-1.html'],
   agent: ['法定上限', '買賣雙方合計最多 6%，租賃合計最多 1.5 個月（內政部，2000 年）', 'https://cybsbox.cy.gov.tw/CYBSBoxSSL/edoc/download/52835'],
   split: ['官方文件', '公平會說法：買方 1% 到 2%，賣方 3% 到 4%（監察院糾正案文，引用 2010、2011 年資料，非現行統計）', 'https://cybsbox.cy.gov.tw/CYBSBoxSSL/edoc/download/52835'],
   deposit: ['法定上限', '押金最多 2 個月（租賃住宅市場發展及管理條例第 7 條，2023 年修正）', 'https://law.moj.gov.tw/LawClass/LawAll.aspx?PCode=D0060125'],
@@ -40,19 +41,24 @@ function roleLinks(role) {
 }
 
 // ---------- 滑桿 ----------
-// 總價每格 100 萬元，月租每格 1,000 元。預設是該市的中位數（取最接近的一格）。上限低於央行的高價住宅門檻（台北 7,000 萬、新北 6,000 萬元），超過後貸款成數另有限制，這裡的平均成數不適用。
-const DIAL = { deal: { min: 500, max: { 台北市: 6900, 新北市: 5900 }, step: 100, unit: '萬元', name: '房屋總價' }, make: { min: 1000, max: { 台北市: 6900, 新北市: 5900 }, step: 100, unit: '萬元', name: '一戶預售屋總價' }, rent: { min: 5000, max: { 台北市: 150000, 新北市: 150000 }, step: 1000, unit: '元', name: '每月租金' } };
+// 總價每格 100 萬元，月租每格 1,000 元。預設是該市的中位數（取最接近的一格）。房屋總價拉到央行高價住宅門檻的兩倍，到門檻（含）貸款最高 4 成。
+// 建商固定用 30 坪和一般大樓造價，高總價不適用，只到門檻的 95%，不足一格的捨去。門檻或成數由央行公告，調整時改 LUXURY。
+const LUXURY = { from: '2026-12-18', at: { 台北市: 8000, 新北市: 7000 }, ltv: 40, href: 'https://www.cbc.gov.tw/tw/cp-302-197347-b0c83-1.html' };
+const dealTop = Object.fromEntries(Object.entries(LUXURY.at).map(([c, v]) => [c, v * 2])), makeTop = Object.fromEntries(Object.entries(LUXURY.at).map(([c, v]) => [c, Math.floor(v * .95 / 100) * 100]));
+const DIAL = { deal: { min: 500, max: dealTop, step: 100, unit: '萬元', name: '房屋總價' }, make: { min: 1000, max: makeTop, step: 100, unit: '萬元', name: '一戶預售屋總價' }, rent: { min: 5000, max: { 台北市: 150000, 新北市: 150000 }, step: 1000, unit: '元', name: '每月租金' } };
 const dialState = {}, dialFit = (k, c, v) => { const d = DIAL[k]; return Math.min(d.max[c], Math.max(d.min, Math.round(v / d.step) * d.step)); };
 const dialMid = { deal: c => anDeal(c).p * SIZE, make: c => startSale(c).sale * SIZE, rent: c => startRent(c).v };
 const dialAt = (k, c) => dialState[c + k] ?? dialFit(k, c, dialMid[k](c));
-const dialText = (k, v) => `${f(v)} ${DIAL[k].unit}`, dialMove = k => `${f(DIAL[k].step)} ${DIAL[k].unit}`;
+const dialText = (k, v) => `${f(v)} ${DIAL[k].unit}`, dialSaid = (k, c, v) => dialText(k, v) + (k === 'deal' && v >= LUXURY.at[c] ? '，已到高價住宅門檻' : ''), dialMove = k => `${f(DIAL[k].step)} ${DIAL[k].unit}`;
+// 門檻的位置。拖動鈕寬 16 px，兩端各內縮一半。
+const dialGate = (k, c) => { if (k !== 'deal') return ''; const d = DIAL[k], at = (LUXURY.at[c] - d.min) / (d.max[c] - d.min); return `<span class="gate" style="left:calc(8px + (100% - 16px) * ${at.toFixed(4)})">高價住宅 ${f(LUXURY.at[c])} 萬</span>`; };
 // 同一種金額可能出現在兩段（買方和賣方），所以用 class 和 data-dial，不用 id。
-const dial = (k, c) => `<div class="dial" data-dial="${k}"><div class="dl"><span>${DIAL[k].name}</span><output>${dialText(k, dialAt(k, c))}</output></div><div class="dr2"><button type="button" data-by="-1" aria-label="減少 ${dialMove(k)}">−</button><input type="range" min="${DIAL[k].min}" max="${DIAL[k].max[c]}" step="${DIAL[k].step}" value="${dialAt(k, c)}" aria-label="${DIAL[k].name}" aria-valuetext="${dialText(k, dialAt(k, c))}"><button type="button" data-by="1" aria-label="增加 ${dialMove(k)}">＋</button></div><div class="two-ends"><span>${dialText(k, DIAL[k].min)}</span><button type="button" class="mid" data-by="0">回到中位數</button><span>${dialText(k, DIAL[k].max[c])}</span></div></div>`;
+const dial = (k, c) => `<div class="dial" data-dial="${k}"><div class="dl"><span>${DIAL[k].name}</span><output>${dialText(k, dialAt(k, c))}</output></div><div class="dr2"><button type="button" data-by="-1" aria-label="減少 ${dialMove(k)}">−</button><div class="tr">${dialGate(k, c)}<input type="range" min="${DIAL[k].min}" max="${DIAL[k].max[c]}" step="${DIAL[k].step}" value="${dialAt(k, c)}" aria-label="${DIAL[k].name}" aria-valuetext="${dialSaid(k, c, dialAt(k, c))}"></div><button type="button" data-by="1" aria-label="增加 ${dialMove(k)}">＋</button></div><div class="two-ends"><span>${dialText(k, DIAL[k].min)}</span><button type="button" class="mid" data-by="0">回到中位數</button><span>${dialText(k, DIAL[k].max[c])}</span></div></div>`;
 function dialBind(c, draw) {
   document.querySelectorAll('.dial').forEach(box => {
     const k = box.dataset.dial, set = v => {
       if (v == null) delete dialState[c + k]; else dialState[c + k] = dialFit(k, c, v);
-      const now = dialAt(k, c); document.querySelectorAll(`.dial[data-dial="${k}"]`).forEach(b => { const i = b.querySelector('input'); i.value = now; i.setAttribute('aria-valuetext', dialText(k, now)); b.querySelector('output').textContent = dialText(k, now); });
+      const now = dialAt(k, c); document.querySelectorAll(`.dial[data-dial="${k}"]`).forEach(b => { const i = b.querySelector('input'); i.value = now; i.setAttribute('aria-valuetext', dialSaid(k, c, now)); b.querySelector('output').textContent = dialText(k, now); });
       draw(k);
     };
     box.querySelector('input').oninput = e => set(+e.target.value);
@@ -65,7 +71,7 @@ const wanOf = v => v >= 100 ? f(Math.round(v)) : v < 1 ? v.toFixed(2) : v.toFixe
 function startBuyer(c) {
   const d = anDeal(c), s = anData().C[c]; if (!d) return null;
   const last = m => m.get(Math.max(...m.keys()));
-  return { ...LS.entry({ price: dialAt('deal', c), ltv: last(s.ltv), rate: last(s.rate), deed: DEED[c].v / 1e4, scrivener: .95 }), unit: d.p, period: d.period, pooled: d.pooled };
+  return { ...LS.entry({ price: dialAt('deal', c), ltv: last(s.ltv), cap: dialAt('deal', c) >= LUXURY.at[c] ? LUXURY.ltv : 100, rate: last(s.rate), deed: DEED[c].v / 1e4, scrivener: .95 }), unit: d.p, period: d.period, pooled: d.pooled };
 }
 // 全市月租中位數（元，整戶）。
 function startRent(c) {
@@ -84,13 +90,13 @@ function startBuilder(c) { const s = startSale(c); return s && { ...LS.builder({
 // parts：[名稱, 金額（萬元）, 顏色]，從下往上疊，間隔 2 px。名稱和金額寫在旁邊，太小的段用引線拉開。
 const inWan = v => `${v >= 100 ? f(Math.round(v)) : +v.toFixed(v < 1 ? 2 : 1)} 萬`;
 function stack(title, parts, H = 300) {
-  const W = 180, all = parts.reduce((a, p) => a + p[1], 0), e = 10 ** Math.floor(Math.log10(all)), top = [1, 1.5, 2, 3, 5, 7.5, 10].map(k => k * e).find(k => k >= all) || all, up = 14, dn = 8, y = v => H - dn - (H - up - dn) * v / top, x0 = 40, x1 = 76, gap = 34;
+  const W = 190, all = parts.reduce((a, p) => a + p[1], 0), e = 10 ** Math.floor(Math.log10(all)), top = [1, 1.5, 2, 3, 5, 8, 10].map(k => k * e).find(k => k >= all) || all, up = 14, dn = 8, y = v => H - dn - (H - up - dn) * v / top, x0 = 48, x1 = 82, gap = 34;
   let sum = 0; const seg = parts.map(([n, v, color]) => { const a = y(sum), b = y(sum += v); return { n, v, color, a, b, m: (a + b) / 2 }; });
   // 標籤由下往上排，彼此至少隔一個標籤高，再整體推回圖內。
   let at = H - 18; for (const s of seg) { s.t = Math.min(s.m, at); at = s.t - gap; }
   let min = 20; for (const s of [...seg].reverse()) { s.t = Math.max(s.t, min); min = s.t + gap; }
   const tick = v => v >= 1 || v === 0 ? f(v) : String(+v.toFixed(2)), big = Math.max(...parts.map(p => p[1])), rest = parts.reduce((a, p) => a + (p[1] === big ? 0 : Math.round(100 * p[1] / all)), 0);
-  const share = v => v === big && parts.filter(p => p[1] === big).length === 1 ? 100 - rest + '%' : 100 * v / all < 1 ? '不到 1%' : Math.round(100 * v / all) + '%'; // 最大的一段補足四捨五入的差，合計是 100%
+  const share = v => v === big && parts.filter(p => p[1] === big).length === 1 ? 100 - rest + '%' : 100 * v / all < 1 ? '&lt;1%' : Math.round(100 * v / all) + '%'; // 最大的一段補足四捨五入的差，合計是 100%
   return `<figure class="stk"><figcaption>${title}<b>${inWan(all)}元</b></figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title} ${inWan(all)}元：${parts.map(p => `${p[0]} ${inWan(p[1])}元，占 ${share(p[1])}`).join('；')}">`
     + [0, .5, 1].map(k => `<line x1="${x0 - 4}" x2="${x1 + 4}" y1="${y(top * k)}" y2="${y(top * k)}" stroke="var(--${k ? 'line' : 'mute'})"/><text class="tk" x="${x0 - 7}" y="${y(top * k) + 4}">${tick(top * k)}</text>`).join('')
     + seg.map((s, i) => `<rect x="${x0}" width="${x1 - x0}" y="${s.b + (i < seg.length - 1 ? 2 : 0)}" height="${Math.max(1.5, s.a - s.b - (i < seg.length - 1 ? 2 : 0))}" fill="${s.color}"/><path d="M${x1 + 1} ${s.m}L${x1 + 8} ${s.t}" stroke="var(--mute)" fill="none"/><text class="nm" x="${x1 + 11}" y="${s.t - 1}">${s.n}</text><text x="${x1 + 11}" y="${s.t + 13}">${inWan(s.v)}${seg.length > 1 ? '・' + share(s.v) : ''}</text>`).join('') + '</svg></figure>';
@@ -108,9 +114,9 @@ const startBlock = (name, role, intro, k, c, part) => group(name, `<p>${intro}</
 const startSay = b => `先準備約 ${f(Math.round(b.first))} 萬元，之後每個月約 ${(b.month / 1e4).toFixed(1)} 萬元`;
 const VIEW = {
   buyer(c) {
-    const b = startBuyer(c), all = b.price, row = (n, [lo, hi], ref, max) => costLine(n, `${max ? '最多 ' : ''}${wanRange(lo, hi)} 萬元`, (max ? '最多 ' : '') + pctOf(lo, hi, all), ref), fees = b.deed + b.stamp + b.pledge + b.scrivener;
-    return [`買 ${f(all)} 萬元的房子，${startSay(b)}。`, `<div class="stks">${stack('一開始，一次付', [['自備款', b.down, C1], ['仲介費', b.agent, C3], ['稅和規費', fees, C4]])}${stack('之後，每個月付', [['房貸利息', b.interest / 1e4, C2], ['房貸本金', b.capital / 1e4, C5], ['持有費用', b.hold / 1e4, C4]])}${stack('建議的月收入', [['房貸', b.pay / 1e4, C2], ['其他開銷', (b.income - b.pay) / 1e4, 'var(--d3)']])}</div><p>一開始約是房價的 ${Math.round(100 * b.first / all)}%。月收入用官方建議的「房貸不超過收入 1/3」估算，不是核貸門檻。</p>`,
-      `<h4>一開始</h4>` + row('自備款', [b.down, b.down], REF.ltv) + row('仲介費', b.agentBuy, REF.split) + row('契稅', [b.deed, b.deed], ['官方統計', DEED[c].t + '。不隨滑桿改變', DEED[c].u]) + row('印花稅、移轉登記費', [b.stamp, b.stamp], REF.stamp, true) + row('抵押權設定費', [b.pledge, b.pledge], REF.pledge) + row('代書費', [b.scrivener, b.scrivener], REF.scrivener)
+    const b = startBuyer(c), all = b.price, row = (n, [lo, hi], ref, max) => costLine(n, `${max ? '最多 ' : ''}${wanRange(lo, hi)} 萬元`, (max ? '最多 ' : '') + pctOf(lo, hi, all), ref), fees = b.deed + b.stamp + b.pledge + b.scrivener, top = b.price >= LUXURY.at[c];
+    return [`買 ${f(all)} 萬元的房子，${startSay(b)}。`, `${top ? `<p class="over">總價到了高價住宅門檻 ${f(LUXURY.at[c])} 萬元，央行規定貸款最高 ${LUXURY.ltv / 10} 成，低於平均的 ${b.usual.toFixed(1)}%，所以自備款要多準備約 <b>${f(Math.round(b.extra))} 萬元</b>。貸款變少，每月房貸也跟著變少。</p>` : ''}<div class="stks">${stack('一開始，一次付', [['自備款', b.down - b.extra, C1], ...(b.extra > 0 ? [['限貸多付', b.extra, 'var(--d5)']] : []), ['仲介費', b.agent, C3], ['稅和規費', fees, C4]])}${stack('之後，每個月付', [['房貸利息', b.interest / 1e4, C2], ['房貸本金', b.capital / 1e4, C5], ['持有費用', b.hold / 1e4, C4]])}${stack('建議的月收入', [['房貸', b.pay / 1e4, C2], ['其他開銷', (b.income - b.pay) / 1e4, 'var(--d3)']])}</div><p>一開始約是房價的 ${Math.round(100 * b.first / all)}%。月收入用官方建議的「房貸不超過收入 1/3」估算，不是核貸門檻。</p>${top ? '<p class="mute">查不到高價住宅單獨的費用統計。利率、仲介費率和持有費用沿用一般估算，契稅沿用全市平均，實際的契稅可能高很多。</p>' : ''}`,
+      `<h4>一開始</h4>` + row('自備款', [b.down, b.down], top ? REF.luxury : REF.ltv) + row('仲介費', b.agentBuy, REF.split) + row('契稅', [b.deed, b.deed], ['官方統計', DEED[c].t + '。不隨滑桿改變', DEED[c].u]) + row('印花稅、移轉登記費', [b.stamp, b.stamp], REF.stamp, true) + row('抵押權設定費', [b.pledge, b.pledge], REF.pledge) + row('代書費', [b.scrivener, b.scrivener], REF.scrivener)
       + '<h4>之後每個月</h4>' + costLine('貸款', `${f(Math.round(b.loan))} 萬元`, pctOf(b.loan, b.loan, all)) + costLine('房貸本息', `${f(Math.round(b.pay))} 元`, '30 年') + costLine('持有費用', `${f(Math.round(b.hold))} 元`, '', ['本站假設', '稅、管理費和修繕，每年是房價的 0.5%，和「買或租」相同']) + costLine('建議月收入', `至少 ${f(Math.ceil(b.income / 1000) * 1000)} 元`, '', REF.third)
       + '<p class="mute">圖上的仲介費取 1.5%，印花稅和登記費取最高值。利息和本金是第一個月的，之後利息會慢慢變少。各銀行自訂審核條件和要附的財力文件，查不到統一的官方標準。每個人能貸的成數也不同。</p>'];
   },
@@ -118,7 +124,7 @@ const VIEW = {
     const b = startBuyer(c), all = b.price, fee = all * .035, bars = [['2 年內', 45], ['超過 2 年到 5 年', 35], ['超過 5 年到 10 年', 20], ['超過 10 年', 15], ['自住滿 6 年', 0]];
     return [`賣 ${f(all)} 萬元的房子，仲介費約 ${f(Math.round(fee))} 萬元，其他費用要看賺多少。`, `<div class="stks">${stack('賣掉後，錢去哪裡', [['繳稅、還貸前', all - fee, C2], ['仲介費', fee, C3]])}<div class="tax"><h3>每賺 100 萬元，要繳多少房地合一稅</h3>${bars.map(([n, v]) => `<div class="mk tx"><span>${n}</span><div><i class="mb" style="width:${v / .45}%"></i></div><b>${v ? v + ' 萬' : '免稅'}</b></div>`).join('')}<p class="mute">依持有多久計算。自住要符合設籍等條件，賺 400 萬元內免稅，超過的部分 10%。</p></div></div>`,
       costLine('仲介費', `${wanRange(...b.agentSell)} 萬元`, '3% 到 4%', REF.split) + costLine('買賣雙方仲介費合計', `最多 ${wanRange(b.agentCap, b.agentCap)} 萬元`, '最多 6%', REF.agent) + costLine('房地合一稅', '看賺多少', '', REF.gain) + costLine('土地增值稅', '看漲多少', '', REF.land)
-      + '<p class="mute">圖上的仲介費取 3.5%。2016 年以前買的房子，賣掉時多半不適用房地合一稅，改算財產交易所得。</p>'];
+      + '<p class="mute">圖上的仲介費取 3.5%。2016 年以前買的房子，賣掉時多半不適用房地合一稅，改算財產交易所得。</p>' + (all >= LUXURY.at[c] ? '<p class="mute">查不到高價住宅單獨的仲介費率，這裡沿用一般說法。</p>' : '')];
   },
   maker(c) {
     const b = startBuilder(c), n = v => v * SIZE, price = n(b.sale), other = b.build * MIX[2][1] / 100 + b.design[0], later = b.build + b.design[0] + b.ads[0] + b.admin[0] + b.interest, low = b.land <= 0;
@@ -146,7 +152,7 @@ function startDeal(c) {
 }
 function startMake(c) {
   const s = startSale(c); if (!s) return '';
-  return startBlock('起始點：建商', '建商', `一戶 ${SIZE} 坪，錢花在哪裡。預設用${c}預售屋每坪 ${s.sale.toFixed(1)} 萬元，是 ${ym(s.from)}到 ${ym(s.to)}每月中位數的平均。土地是用房價扣掉其他成本和利潤倒推的，誤差最大。`, 'make', c, 'maker');
+  return startBlock('起始點：建商', '建商', `一戶 ${SIZE} 坪，錢花在哪裡。預設用${c}預售屋每坪 ${s.sale.toFixed(1)} 萬元，是 ${ym(s.from)}到 ${ym(s.to)}每月中位數的平均。土地是用房價扣掉其他成本和利潤倒推的，誤差最大。滑桿只到 ${f(makeTop[c])} 萬元，因為一般大樓的造價和成本比例不適用高價住宅。`, 'make', c, 'maker');
 }
 function startLease(c) {
   const r = startRent(c); if (!r) return '';
@@ -156,11 +162,11 @@ function startDraw(c) {
   const draw = k => DIAL_PARTS[k].forEach(n => { const live = document.querySelector(`[data-part="${n}"]`); if (!live) return; const [say, a, b] = VIEW[n](c); document.querySelector(`[data-say="${n}"]`).textContent = say; live.innerHTML = a; document.querySelector(`[data-more="${n}"]`).innerHTML = b; });
   Object.keys(DIAL_PARTS).forEach(draw); dialBind(c, k => { draw(k); if (k === 'deal') $('why').textContent = anWhy(); });
 }
-const startHow = tab => tab === 'buy' ? `<p><b>起始點：買方</b>自備款是房價減掉平均貸款，貸款 30 年本息平均攤還，利率用同一季的新承做房貸利率。總額用 1.5% 仲介費，印花稅和登記費用最高值。每月的持有費用是房價的 0.5% 除以 12。沒有算裝潢、搬家、保險和銀行手續費。</p><p><b>起始點：建商</b>房價 ÷（1＋利潤率）÷（1＋利息率）－ 營造、設計、廣告銷售、管理和稅捐＝土地。利息率＝年利率 ×（土地占比＋建物占比的一半）× 年數。費率取範圍的中間值，再用最低和最高算出範圍。造價是整棟樓地板的平均，直接當成每坪銷售面積的造價，不隨滑桿改變。車位的收入和成本沒有分開算。</p>`
+const startHow = tab => tab === 'buy' ? `<p><b>起始點：買方</b>自備款是房價減掉平均貸款。總價到央行的高價住宅門檻（台北 8,000 萬、新北 7,000 萬元，2026/12/18 起）改用上限 4 成，已經不高於 4 成時不變。高價住宅沒有寬限期，這裡本來就從第一個月開始還本金。貸款 30 年本息平均攤還，利率用同一季的新承做房貸利率。總額用 1.5% 仲介費，印花稅和登記費用最高值。每月的持有費用是房價的 0.5% 除以 12。沒有算裝潢、搬家、保險和銀行手續費。</p><p><b>起始點：建商</b>房價 ÷（1＋利潤率）÷（1＋利息率）－ 營造、設計、廣告銷售、管理和稅捐＝土地。利息率＝年利率 ×（土地占比＋建物占比的一半）× 年數。費率取範圍的中間值，再用最低和最高算出範圍。造價是整棟樓地板的平均，直接當成每坪銷售面積的造價，不隨滑桿改變。車位的收入和成本沒有分開算。</p>`
   : tab === 'rent' ? '<p><b>起始點：租客和房東</b>預設是全市整戶月租的中位數，不分坪數，所以和「買或租」用 30 坪估算的月租不同。押金和仲介費都用法定上限，實際可以更少。</p>' : '';
 function startRows(c, tab) {
   const b = tab === 'buy' && startBuyer(c), r = (n, lo, hi, u) => [c, n, +lo.toFixed(2), +hi.toFixed(2), u], out = [];
-  if (b && tab === 'buy') out.push(r('房屋總價', b.price, b.price, '萬元'), r('買方：自備款', b.down, b.down, '萬元'), r('買方：仲介費', ...b.agentBuy, '萬元'), r('買方：契稅', b.deed, b.deed, '萬元'), r('買方：印花稅與移轉登記費', 0, b.stamp, '萬元'), r('買方：抵押權設定費', b.pledge, b.pledge, '萬元'), r('買方：代書費', b.scrivener, b.scrivener, '萬元'), r('買方：合計', ...b.total, '萬元'), r('買方：每月還款', b.pay, b.pay, '元'), r('買方：每月持有費用', b.hold, b.hold, '元'), r('買方：建議月收入', b.income, b.income, '元'), r('賣方：仲介費', ...b.agentSell, '萬元'));
+  if (b && tab === 'buy') out.push(r('房屋總價', b.price, b.price, '萬元'), r('買方：貸款成數', b.ltv, b.ltv, '%'), r('買方：自備款', b.down, b.down, '萬元'), r('買方：仲介費', ...b.agentBuy, '萬元'), r('買方：契稅', b.deed, b.deed, '萬元'), r('買方：印花稅與移轉登記費', 0, b.stamp, '萬元'), r('買方：抵押權設定費', b.pledge, b.pledge, '萬元'), r('買方：代書費', b.scrivener, b.scrivener, '萬元'), r('買方：合計', ...b.total, '萬元'), r('買方：每月還款', b.pay, b.pay, '元'), r('買方：每月持有費用', b.hold, b.hold, '元'), r('買方：建議月收入', b.income, b.income, '元'), r('賣方：仲介費', ...b.agentSell, '萬元'));
   const m0 = tab === 'rent' && startRent(c) && dialAt('rent', c);
   if (m0) out.push(r('月租', m0, m0, '元'), r('租客：押金', 0, m0 * 2, '元'), r('租客：第一個月租金', m0, m0, '元'), r('租賃仲介費（雙方合計）', 0, m0 * 1.5, '元'));
   const m = tab === 'buy' && startBuilder(c);
