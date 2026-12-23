@@ -127,18 +127,28 @@ const LS = (() => {
     return { est, n: ks.length, error: avg(ks.map(k => Math.abs(est.get(k) - s.yield.get(k)))) };
   }
   const growth = (s, n = 40) => { const k = Math.max(...s.keys()); return s.has(k - n) ? 100 * ((s.get(k) / s.get(k - n)) ** (4 / n) - 1) : null; };
+  // 房地合一稅（個人、境內居住者，所得稅法第 4 條之 5、第 14 條之 4 與申報作業要點）。[持有到第幾個月（含），稅率 %]。法規改了要改這裡。
+  const GAIN = [[24, 45], [60, 35], [120, 20], [Infinity, 15]], HOME = { months: 72, free: 400, rate: 10 };
+  // 萬元。cost：買價加買進成本；fee：賣出的實際費用，不到成交價 3% 時可用 3%，最多 30 萬。self：持有期間都自住並設籍。賠錢賣不用繳。
+  // 沒有扣土地漲價總數額（要用公告現值，每間不同），也就沒有另計土地增值稅。
+  function gainTax({ cost, sale, fee, months, self }) {
+    const gain = Math.max(0, sale - cost - Math.max(fee, Math.min(sale * .03, 30)));
+    return self && months >= HOME.months ? Math.max(0, gain - HOME.free) * HOME.rate / 100 : gain * GAIN.find(([m]) => months <= m)[1] / 100;
+  }
   // 住 0 到 years 年，買和租的累計淨成本（萬元，當年的錢）。付出去的錢都加上原本可以賺的投資報酬，買的一邊再扣掉賣房、還清貸款後拿回的錢。
   // x：price 房價萬元、yield 毛投報率、ltv 成數、rate 房貸利率、term 年限、invest 投資報酬、hold 每年持有成本、buyCost、sellCost 買進和賣出的成本占房價 %、rentUp 房租年漲幅、up 房價年漲幅。
+  // self：符合自住優惠。tax 是每個月賣掉時的房地合一稅，已含在買的淨成本裡。
   function buyOrRent(x, years = 20) {
     const loan = x.price * x.ltv / 100, m = x.rate / 1200, n = Math.round(x.term * 12), pay = m ? loan * m / (1 - (1 + m) ** -n) : loan / n, hold = x.price * x.hold / 1200, rent = x.price * x.yield / 1200, back = (1 + x.invest / 100) ** (1 / 12);
-    let left = loan, paid = x.price - loan + x.price * x.buyCost / 100, rented = 0; const path = [];
+    let left = loan, paid = x.price - loan + x.price * x.buyCost / 100, rented = 0; const path = [], tax = [];
     for (let k = 0; k <= years * 12; k++) {
-      path.push([paid - (x.price * (1 + x.up / 100) ** (k / 12) * (1 - x.sellCost / 100) - left), rented]);
+      const sale = x.price * (1 + x.up / 100) ** (k / 12), fee = sale * x.sellCost / 100; tax.push(gainTax({ cost: x.price * (1 + x.buyCost / 100), sale, fee, months: k, self: x.self }));
+      path.push([paid - (sale - fee - tax[k] - left), rented]);
       paid = paid * back + (k < n ? pay : 0) + hold; left = k < n ? Math.max(0, left * (1 + m) - pay) : 0; rented = rented * back + rent * (1 + x.rentUp / 100) ** Math.floor(k / 12);
     }
     // better：買比較省的月份區段 [開始, 結束]
     const better = []; path.forEach(([b, r], k) => { if (b >= r) return; const last = better.at(-1); if (last && last[1] === k - 1) last[1] = k; else better.push([k, k]); });
-    return { buy: pay + hold, rent, down: x.price - loan, path, better };
+    return { buy: pay + hold, rent, down: x.price - loan, path, tax, better };
   }
 
   // ---------- 起始點 ----------
@@ -183,5 +193,5 @@ const LS = (() => {
     }
     return out;
   }
-  return { qi, qs, pct, build, relations, BUY, RENTING, difficulty, yields, growth, buyOrRent, entry, grace, builder, indexed, corr, monthly, quarterly, rank };
+  return { qi, qs, pct, build, relations, BUY, RENTING, difficulty, yields, growth, gainTax, buyOrRent, entry, grace, builder, indexed, corr, monthly, quarterly, rank };
 })();
