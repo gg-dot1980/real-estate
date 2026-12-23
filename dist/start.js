@@ -221,30 +221,32 @@ function startHomes(c, price) {
   }).join('');
   return `<h3>這個總價可能買到的房子</h3><div class="homes">${cols}</div>${ranked ? `<p class="mute">前三名依全部價位的成交件數，統計 ${ym(H.periods.at(-12))}到 ${ym(H.periods.at(-1))}，資料日期 ${(data.data_date || data.date).replaceAll('-', '/')}，匯入新資料時會自動重算。</p>` : ''}<p class="mute">房型是全市總價約 ${f(Math.round(G[i] / 1.1))} 到 ${f(Math.round(G[i] * 1.1))} 萬元的成交，2025 年 5 月到 2026 年 8 月，不會自動更新。各行政區差異很大，同樣的錢在不同區買到的坪數和屋齡可能差很多。坪數不含車位；中古大樓有些車位沒有分開登記，坪數可能偏大、有車位的比例可能偏低。新成屋是完工不滿 2 年，不含預售屋交屋。房型統計不含透天，前三名的件數包含透天。</p>`;
 }
-// 買方的比較圖：先準備的錢，和有沒有寬限期的每月金額，放在同一列。一次付和每月差很多，兩組各用自己的刻度，組內可以直接比高低。
-// 每月的直條總高度是建議月收入，由下往上是房貸、持有費用和剩下可用的錢。bars：[名稱, 時間, 直條上方的標籤, 各段, 直條下方的文字]。
-const barsOf = (bars, max) => bars.map(([name, when, label, parts, foot]) => {
-  const all = parts.reduce((a, p) => a + p[1], 0), share = v => 100 * v / all, ink = c => ['var(--d3)', 'var(--d5)'].includes(c) ? ';color:var(--ink)' : ''; // 淺色的段用深色字
-  return `<div class="pb"><span>${name}<small>${when}</small></span><b><small>${label}</small>${inWan(all)}</b><div role="img" aria-label="${name}，${when}，${label} ${inWan(all)}元：${parts.map(p => `${p[0]} ${inWan(p[1])}元`).join('；')}"><div style="height:${(100 * all / max).toFixed(2)}%">${[...parts].reverse().map(([, v, color]) => `<i style="flex-grow:${share(v).toFixed(2)};background:${color}${ink(color)}">${share(v) >= 10 ? inWan(v) : ''}</i>`).join('')}</div></div><p>${foot}</p></div>`;
-}).join('');
-const barKeys = (title, parts) => `<p class="pk"><b>${title}</b>${parts.map(([n, , color, v]) => `<span><i style="background:${color}"></i>${n}${v ? ` ${v}` : ''}</span>`).join('')}</p>`;
+// 買方的比較圖：先準備、有寬限期、無寬限期三組由左到右，用分隔線和色系區分（橘、青、紫）。一次付和每月差很多，先準備自己一個刻度，兩個方案共用另一個。
+// 每月的直條總高度是建議月收入，由下往上是房貸、持有費用和剩下可用的錢。同一種費用在兩個方案用同一階深淺，顏色在 style.css 的 --o、--g、--p。
+// bars：[標題, 時間, 直條上方的標籤, 各段 [名稱, 萬元, 色階], 直條下方的文字]。
+const barsOf = (tone, bars, max) => `<div class="pbs">${bars.map(([name, when, label, parts, foot]) => {
+  const all = parts.reduce((a, p) => a + p[1], 0), share = v => 100 * v / all;
+  return `<div class="pb"><span>${name}<small>${when}</small></span><b><small>${label}</small>${inWan(all)}</b><div role="img" aria-label="${name}，${when}，${label} ${inWan(all)}元：${parts.map(p => `${p[0]} ${inWan(p[1])}元`).join('；')}"><div style="height:${(100 * all / max).toFixed(2)}%">${[...parts].reverse().map(([, v, step]) => `<i class="${tone}${step}" style="flex-grow:${share(v).toFixed(2)}">${share(v) >= 10 ? inWan(v) : ''}</i>`).join('')}</div></div><p>${foot}</p></div>`;
+}).join('')}</div>`;
+// tones：每個項目前面放幾個色塊。兩個方案各一個，看得出是同一種費用。
+const barKeys = (title, tones, parts) => `<p class="pk"><b>${title}</b>${parts.map(([n, , step, v]) => `<span>${[...tones].map(t => `<i class="${t}${step}"></i>`).join('')}${n}${v ? ` ${v}` : ''}</span>`).join('')}</p>`;
 const buyerTop = (c, b) => b.price >= LUXURY.at[c];
 function startCompare(c, b) {
   const top = buyerTop(c, b), g = LS.grace(b.loan, b.rate, GRACE), base = LS.grace(b.loan, b.rate, 0), n = v => f(Math.round(v)), sum = parts => parts.reduce((a, p) => a + p[1], 0);
-  const once = [['自備款', b.down - b.extra, C1], ...(b.extra > 0 ? [['限貸多付', b.extra, 'var(--d5)']] : []), ['仲介費', b.agent, C3], ['稅和規費', b.deed + b.stamp + b.pledge + b.scrivener, C4]];
+  const once = [['自備款', b.down - b.extra, 1], ...(b.extra > 0 ? [['限貸多付', b.extra, 2]] : []), ['仲介費', b.agent, 3], ['稅和規費', b.deed + b.stamp + b.pledge + b.scrivener, 4]];
   // 建議月收入是房貸月付的 3 倍，只算房貸，不含持有費用。有寬限期的兩個階段都用期滿後的月付推算，所以總高度相同。
-  const month = (income, interest, capital) => [['房貸利息', interest / 1e4, C2], ...(capital ? [['房貸本金', capital / 1e4, C5]] : []), ['持有費用', b.hold / 1e4, C4], ['其他開銷可用', (income - interest - capital - b.hold) / 1e4, 'var(--d3)']];
-  const plan = (name, when, pay, need, interest) => { const income = Math.ceil(need / 1000) * 1000; return [name, when, '建議月收入', month(income, interest, pay - interest), `<small>每月付</small><b>${inWan((pay + b.hold) / 1e4)}</b><small>房貸占 ${Math.round(100 * pay / income)}%</small>`]; };
-  const plans = [plan('無寬限期', '每個月', b.pay, b.pay * 3, b.interest), ...(top ? [] : [plan(`${GRACE} 年寬限期`, `前 ${GRACE} 年`, g.interest, g.after * 3, g.interest), plan(`${GRACE} 年寬限期`, `第 ${GRACE + 1} 年起`, g.after, g.after * 3, g.interest)])];
-  return `<div class="pay${top ? ' one' : ''}"><section><h3>先準備</h3><div class="pbs">${barsOf([[top ? '一次付' : '兩種都一樣', top ? '買的時候' : '一次付', '合計', once, `<small>占房價</small><b>${Math.round(100 * sum(once) / b.price)}%</b>`]], sum(once))}</div></section><section><h3>之後每個月</h3><div class="pbs">${barsOf(plans, Math.max(...plans.map(p => sum(p[3]))))}</div></section></div>
-    ${barKeys('先準備', once.map(p => [...p, inWan(p[1])]))}${barKeys('每個月', plans[0][3].map(p => p[0] === '持有費用' ? [...p, inWan(p[1])] : p))}
-    <p class="plan">30 年總利息：無寬限期 <b>${n(base.total)} 萬元</b>${top ? '' : `，${GRACE} 年寬限期 <b>${n(g.total)} 萬元</b>，多 ${n(g.total - base.total)} 萬元`}。</p>
+  const month = (income, interest, capital) => [['房貸利息', interest / 1e4, 1], ...(capital ? [['房貸本金', capital / 1e4, 2]] : []), ['持有費用', b.hold / 1e4, 3], ['其他開銷可用', (income - interest - capital - b.hold) / 1e4, 4]];
+  const plan = (name, pay, need, interest) => { const income = Math.ceil(need / 1000) * 1000; return [name, '每個月', '建議月收入', month(income, interest, pay - interest), `<small>每月付</small><b>${inWan((pay + b.hold) / 1e4)}</b><small>房貸占 ${Math.round(100 * pay / income)}%</small>`]; };
+  const with3 = top ? [] : [plan(`前 ${GRACE} 年`, g.interest, g.after * 3, g.interest), plan(`第 ${GRACE + 1} 年起`, g.after, g.after * 3, g.interest)], none = plan('30 年都一樣', b.pay, b.pay * 3, b.interest), max = Math.max(...[...with3, none].map(p => sum(p[3])));
+  return `<div class="pay"><section class="to"><h3>先準備</h3>${barsOf('o', [[top ? '買的時候' : '兩種都一樣', '一次付', '合計', once, `<small>占房價</small><b>${Math.round(100 * sum(once) / b.price)}%</b>`]], sum(once))}</section><section class="tg"><h3>${GRACE} 年寬限期</h3>${top ? '<p class="none">高價住宅<br>不能有寬限期</p>' : barsOf('g', with3, max)}</section><section class="tp"><h3>無寬限期</h3>${barsOf('p', [none], max)}</section></div>
+    ${barKeys('先準備', 'o', once.map(p => [...p, inWan(p[1])]))}${barKeys('每個月', top ? 'p' : 'gp', none[3].map(p => p[0] === '持有費用' ? [...p, inWan(p[1])] : p))}
+    <p class="plan">30 年總利息：${top ? '' : `${GRACE} 年寬限期 <b>${n(g.total)} 萬元</b>，`}無寬限期 <b>${n(base.total)} 萬元</b>${top ? '' : `。有寬限期多 ${n(g.total - base.total)} 萬元`}。</p>
     ${top ? `<p class="over">總價到了高價住宅門檻 ${f(LUXURY.at[c])} 萬元，央行規定不能有寬限期，貸款最高 ${LUXURY.ltv / 10} 成${b.extra > 0 ? `，低於平均的 ${b.usual.toFixed(1)}%，所以自備款要多準備約 <b>${n(b.extra)} 萬元</b>` : ''}。</p>` : ''}`;
 }
 // 圖下面可收合的說明。
 function startNotes(c, b) {
   const top = buyerTop(c, b), g = LS.grace(b.loan, b.rate, GRACE), n = v => f(Math.round(v));
-  return `<h4>怎麼看這張圖</h4><ul class="notes"><li>左邊是一次付，右邊是每個月付，兩邊各用自己的刻度，不能互相比高低。</li><li>一開始約是房價的 ${Math.round(100 * b.first / b.price)}%。${top ? '' : '有沒有寬限期，不影響先準備的金額。'}</li>`
+  return `<h4>怎麼看這張圖</h4><ul class="notes"><li>「先準備」是一次付，自己一個刻度，不能和每個月的直條比高低。兩個方案共用同一個刻度，可以直接比。</li><li>一開始約是房價的 ${Math.round(100 * b.first / b.price)}%。${top ? '' : '有沒有寬限期，不影響先準備的金額。'}</li>`
     + (top ? '<li>查不到高價住宅單獨的費用統計。利率、仲介費率和持有費用沿用一般估算，契稅沿用全市平均，實際的契稅可能高很多。</li>'
       : `<li>寬限期的前 ${GRACE} 年只繳利息，第 ${GRACE + 1} 年起要在剩下的 ${30 - GRACE} 年還完全部本金，每月房貸從 ${n(g.interest)} 元變成 ${n(g.after)} 元，比無寬限期多 ${(100 * (g.after / b.pay - 1)).toFixed(0)}%。</li><li>名下已經有房屋的人，央行規定沒有寬限期，換屋自住另有協處措施，請向銀行確認。其他人能不能有、幾年，由銀行核定。</li>`)
     + `<li>每月直條的總高度是建議月收入，用官方建議的「房貸不超過收入 1/3」估算，不是核貸門檻。直條下方的「房貸占」是房貸占這個月收入的比例。1/3 只算房貸，不含持有費用。${top ? '' : `有寬限期時，兩個階段都用寬限期結束後的月付推算，所以一樣高。這是保守的做法，只看前 ${GRACE} 年會低估負擔。`}</li><li>利息和本金是該階段第一個月的，假設利率 30 年不變。</li></ul>`;
