@@ -285,6 +285,8 @@ export async function snapshot(db, env = {}) {
 // Time series for the overview page: every period since the first is listed, and a period
 // without a verified value stays null so that gaps are visible (never zero filled).
 const SERIES = ['building_transfers', 'taipei_transactions', 'taipei_transaction_amount', 'housing_price_index', 'taipei_building_transfers', 'presale_cancellations', 'presale_filings'];
+// Series cut out of a wider metric: Taipei homes and other buildings transferred by sale, every month since 2003 (city total only).
+const CUTS = { taipei_monthly_transfers: ['city_transfer_causes', { where: 'AND o.area=? AND o.segment=?', args: ['台北市', 'sale'] }] };
 const WINDOW = 60; // months of home prices sent by default
 function periodRange(first, last) {
   if (last[4] === 'Q') { const q = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1; return Array.from({ length: q(last) - q(first) + 1 }, (_, i) => `${Math.floor((q(first) + i) / 4)}Q${(q(first) + i) % 4 + 1}`); }
@@ -293,14 +295,15 @@ function periodRange(first, last) {
   return Array.from({ length: n(last) - n(first) + 1 }, (_, i) => { const t = n(first) + i; return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0'); });
 }
 export async function series(db, env = {}) {
+  const list = [...SERIES.map(m => [m, m, {}]), ...Object.entries(CUTS).map(([name, [m, only]]) => [name, m, only])];
   const got = await readAll(db, { last: db.prepare("SELECT metric,MAX(period) p FROM batches WHERE status='verified' GROUP BY metric"),
-    ...Object.fromEntries(SERIES.map(m => [m, rowsOf(db, m, { cols: 'o.area,o.period,o.segment,o.unit,o.value' })])) }), { seq } = got, out = {};
-  for (const metric of SERIES) {
-    const rows = got[metric], last = got.last.find(r => r.metric === metric)?.p;
+    ...Object.fromEntries(list.map(([name, m, only]) => [name, rowsOf(db, m, { cols: 'o.area,o.period,o.segment,o.unit,o.value', ...only })])) }), { seq } = got, out = {};
+  for (const [name, metric, only] of list) {
+    const rows = got[name], last = got.last.find(r => r.metric === metric)?.p;
     if (!rows.length) continue;
     const periods = periodRange(rows.reduce((a, r) => r.period < a ? r.period : a, last), last), at = new Map(periods.map((p, i) => [p, i])), values = {};
-    for (const r of rows) (values[r.segment === 'all' ? r.area : r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
-    out[metric] = { unit: rows[0].unit, periods, values };
+    for (const r of rows) (values[r.segment === 'all' || only.where ? r.area : r.segment] ||= periods.map(() => null))[at.get(r.period)] = r.value;
+    out[name] = { unit: rows[0].unit, periods, values };
   }
   return { complete: !!out.building_transfers, batch_seq: seq, version: env.RE_APP_VERSION || null, series: out };
 }
