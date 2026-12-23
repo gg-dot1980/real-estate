@@ -375,7 +375,7 @@ export async function land(db, env = {}) {
 // Official home price indices, whole history. Each city keeps its own base year (base); the page converts, the site does not.
 export async function priceIndex(db, env = {}) {
   const COSTS = ['taipei_construction_cost', 'ntpc_construction_cost', 'national_construction_cost'];
-  const { seq, out: d } = await history(db, ['housing_price_index', 'taipei_district_price_index', 'ntpc_price_index', 'ntpc_price_index_quarter', ...COSTS]), series = {};
+  const { seq, out: d } = await history(db, ['housing_price_index', 'taipei_district_price_index', 'ntpc_price_index', 'ntpc_price_index_quarter', ...COSTS, 'taipei_rent_index', 'national_cpi']), series = {};
   const put = (k, m, base, pick) => { if (d[m]) series[k] = { base, periods: d[m].periods, values: pick(d[m].values), source_url: d[m].source_url, published_at: d[m].published_at }; };
   put('taipei', 'housing_price_index', 2018, v => v['台北市']);
   put('taipei_districts', 'taipei_district_price_index', 2018, v => Object.fromEntries(Object.entries(v).map(([a, s]) => [a, s.all])));
@@ -384,7 +384,10 @@ export async function priceIndex(db, env = {}) {
   // Construction cost indices (營造工程物價指數), all with 2021=100.
   const costs = {};
   for (const [k, area] of [['taipei', '台北市'], ['ntpc', '新北市'], ['national', '全國']]) { const m = d[k + '_construction_cost']; if (m) costs[k] = { base: 2021, periods: m.periods, values: m.values[area], source_url: m.source_url }; }
-  return { complete: !!(series.taipei && series.ntpc), batch_seq: seq, version: env.RE_APP_VERSION || null, series, costs };
+  // Rent part of the consumer price index (Taipei, national) and the national total, all with 2021=100.
+  const rents = {};
+  for (const [k, area, metric] of [['taipei', '台北市', 'taipei_rent_index'], ['national', '全國', 'national_cpi']]) { const m = d[metric]; if (m) rents[k] = { base: 2021, periods: m.periods, values: m.values[area], source_url: m.source_url }; }
+  return { complete: !!(series.taipei && series.ntpc), batch_seq: seq, version: env.RE_APP_VERSION || null, series, costs, rents };
 }
 
 // Building ownership transfers by cause (sale, auction, inherit, gift, spouse). cities: every month for both cities. districts: calendar years

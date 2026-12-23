@@ -52,7 +52,8 @@ export const SOURCES = {
   'moi-landreg': { org: '內政部統計處', title: '建物所有權登記', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-ris': { org: '內政部戶政司', title: '村里戶數、單一年齡人口與遷入遷出', cadence: 'monthly', host: 'data.gov.tw' },
   'dgbas-cost': { org: '行政院主計總處', title: '營造工程物價指數', cadence: 'monthly', host: 'data.gov.tw', also: ['ws.dgbas.gov.tw'] },
-  'taipei-dbas': { org: '臺北市政府主計處', title: '臺北市營造工程物價指數', cadence: 'monthly', host: 'data.gov.tw', also: ['tsis.dbas.gov.taipei'] },
+  'dgbas-cpi': { org: '行政院主計總處', title: '消費者物價指數', cadence: 'monthly', host: 'data.gov.tw', also: ['ws.dgbas.gov.tw'] },
+  'taipei-dbas': { org: '臺北市政府主計處', title: '臺北市營造工程物價指數與房租指數', cadence: 'monthly', host: 'data.gov.tw', also: ['tsis.dbas.gov.taipei'] },
   'ntpc-dbas': { org: '新北市政府主計處', title: '新北市營造工程物價指數', cadence: 'monthly', host: 'data.gov.tw', also: ['data.ntpc.gov.tw'] },
   'dgbas-fies': { org: '行政院主計總處', title: '家庭收支調查', cadence: 'yearly', host: 'www.stat.gov.tw' },
   'dgbas-labour': { org: '行政院主計總處', title: '人力資源調查縣市別失業率', cadence: 'every 6 months', host: 'data.gov.tw' },
@@ -115,6 +116,9 @@ export const METRICS = {
   taipei_construction_cost: { source: 'taipei-dbas', unit: '點', period: MONTH, areas: ['台北市'], segments: COST_SEGMENTS, from: Object.fromEntries(COST_SEGMENTS.map(s => [s, s === '總指數' ? '1981-01' : '2003-01'])), complete: true, min: 1, max: 1000 },
   ntpc_construction_cost: { source: 'ntpc-dbas', unit: '點', period: MONTH, areas: ['新北市'], segments: ['總指數'], complete: true, min: 1, max: 1000 },
   national_construction_cost: { source: 'dgbas-cost', unit: '點', period: MONTH, areas: ['全國'], segments: [...COST_SEGMENTS, '建築工程'], complete: true, min: 1, max: 1000 },
+  // 消費者物價指數的房租類，110 年＝100，含還在住的舊租約，所以變動比新簽租金慢。新北沒有自己的房租指數。all 是總指數，rent 是房租。
+  taipei_rent_index: { source: 'taipei-dbas', unit: '點', period: MONTH, areas: ['台北市'], segments: ['rent'], complete: true, min: 1, max: 1000 },
+  national_cpi: { source: 'dgbas-cpi', unit: '點', period: MONTH, areas: ['全國'], segments: ['all', 'rent'], complete: true, min: 1, max: 1000 },
   new_mortgage_ltv: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 100 },
   new_mortgage_rate: { source: 'jcic-cbc', unit: '%', period: QUARTER, areas: CITIES, segments: ['all'], complete: true, min: 0.01, max: 30 },
   // 買方輪廓：新承做購屋貸款的筆數，只含有貸款的買方。各組相加等於該地區全部筆數，來源進階查詢查不到的個位數筆數除外。

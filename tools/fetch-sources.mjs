@@ -31,6 +31,7 @@ import { PRESALE_ARCHIVE, parsePresaleList, findPresaleFile, presaleDate, odtTex
 import { CITY_LAND_URL, parseCityLandCsv, TAIPEI_LAND_URL, TAIPEI_LAND_FIRST, parseTaipeiLandHtml, buildLandChange, NTPC_LAND_URL, NTPC_LAND_FIRST, parseNtpcLand, assertNoLandJump, buildNtpcLandAvg, NTPC_LAND_CHANGE_URL, parseNtpcLandChange, TAIPEI_LAND_DATASET, parseTaipeiLandList, parseTaipeiLand, buildTaipeiLandAvg } from './land.mjs';
 import { indexPass } from './price-index.mjs';
 import { costPass, COST_SOURCES } from './costs.mjs';
+import { RENT_INDEX_SOURCES } from './rentindex.mjs';
 import { buyersPass } from './buyers.mjs';
 import { ownersPass } from './owners.mjs';
 import { newcasePass } from './newcases.mjs';
@@ -746,8 +747,8 @@ async function taipeiDistricts({ fetchImpl, pdfToText, html, period, url, publis
 
 const versionAtLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
 
-const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'funds', 'jcic', 'buyers', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'owners', 'presale', 'newcases', 'landcity', 'landtaipei', 'landntpc', 'landavgtaipei', 'landavgntpc', 'index-taipei', 'index-ntpc', ...Object.keys(COST_SOURCES).map(c => 'cost-' + c), 'ntpc-age', 'taipei-age', 'renewal', 'social'];
-export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, types, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes, people, survey, tax, jobless, presale, land, index, ages, renewal, social, costs, buyers, owners, newcases }) {
+const SOURCE_NAMES = ['ntpc', 'taipei', 'yearbook', 'lvr', 'permit', 'unsold', 'loan', 'funds', 'jcic', 'buyers', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'owners', 'presale', 'newcases', 'landcity', 'landtaipei', 'landntpc', 'landavgtaipei', 'landavgntpc', 'index-taipei', 'index-ntpc', ...Object.keys(COST_SOURCES).map(c => 'cost-' + c), ...Object.keys(RENT_INDEX_SOURCES).map(c => 'rentindex-' + c), 'ntpc-age', 'taipei-age', 'renewal', 'social'];
+export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, unzip = unzipText, now = new Date(), since, sources = SOURCE_NAMES, dryRun = false, districtAmount, yearbook, lvr, rent, types, permit, unsold, lowUse, loan, funds, jcic, afford, landreg, causes, people, survey, tax, jobless, presale, land, index, ages, renewal, social, costs, rentIndex, buyers, owners, newcases }) {
   const runTag = isoZ(now).replace(/[-:]/g, '').toLowerCase();
   let status = null;
   if (api) { const s = await api('GET', '/api/v1/status'); if (s.status === 200) status = s.body; else throw new Error('status read failed: HTTP ' + s.status); }
@@ -793,10 +794,15 @@ export async function runFetch({ api, fetchImpl = fetch, pdfToText = pdftotext, 
     if (site && site.status !== 200) throw new Error('index read failed: HTTP ' + site.status);
     return costPass({ city, get: url => get(fetchImpl, url, 3, 90e3), now, since, enabled, current: site?.body });
   };
+  for (const [k, source] of Object.entries(RENT_INDEX_SOURCES)) passes['rentindex-' + k] = async () => {
+    const enabled = rentIndex ?? lists(source.metric), site = enabled && api && !since ? await api('GET', '/api/v1/index') : null;
+    if (site && site.status !== 200) throw new Error('index read failed: HTTP ' + site.status);
+    return costPass({ source, have: site?.body.rents?.[k], get: url => get(fetchImpl, url, 3, 90e3), now, since, enabled });
+  };
   for (const city of ['ntpc', 'taipei']) passes[city + '-age'] = () => agePass({ fetchImpl, now, metric: city + '_building_age', enabled: ages ?? lists(city + '_building_age'), again: !!since, actual });
   passes.renewal = () => renewalPass({ fetchImpl, pdfToText, now, since, enabled: renewal ?? lists('taipei_renewal_cases'), latest: m => status?.metrics?.find(x => x.metric === m)?.latest_batch });
   passes.social = () => socialPass({ fetchImpl, now, force: sources.length === 1, enabled: social ?? lists('taipei_social_homes'), actual });
-  const sourceId = { 'ntpc-age': 'ntpc-land', 'taipei-age': 'taipei-land', ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', funds: 'cbc-loan', jcic: 'jcic-cbc', buyers: 'jcic-cbc', afford: 'moi-afford', landreg: 'moi-landreg', causes: 'ntpc-land', presale: 'taipei-land', people: 'moi-ris', owners: 'fia-tax', ...Object.fromEntries(Object.entries(INCOME).map(([k, s]) => [k, s.source])), landcity: 'moi-land', landtaipei: 'taipei-land', landntpc: 'ntpc-land', landavgtaipei: 'taipei-land', landavgntpc: 'ntpc-land', 'index-taipei': 'taipei-land', 'index-ntpc': 'ntpc-land', ...Object.fromEntries(Object.entries(COST_SOURCES).map(([c, s]) => ['cost-' + c, METRICS[s.metric].source])) };
+  const sourceId = { 'ntpc-age': 'ntpc-land', 'taipei-age': 'taipei-land', ntpc: 'ntpc-land', taipei: 'taipei-land', yearbook: 'taipei-land', lvr: 'moi-lvr', permit: 'moi-permit', unsold: 'moi-bulletin', loan: 'cbc-loan', funds: 'cbc-loan', jcic: 'jcic-cbc', buyers: 'jcic-cbc', afford: 'moi-afford', landreg: 'moi-landreg', causes: 'ntpc-land', presale: 'taipei-land', people: 'moi-ris', owners: 'fia-tax', ...Object.fromEntries(Object.entries(INCOME).map(([k, s]) => [k, s.source])), landcity: 'moi-land', landtaipei: 'taipei-land', landntpc: 'ntpc-land', landavgtaipei: 'taipei-land', landavgntpc: 'ntpc-land', 'index-taipei': 'taipei-land', 'index-ntpc': 'ntpc-land', ...Object.fromEntries(Object.entries(COST_SOURCES).map(([c, s]) => ['cost-' + c, METRICS[s.metric].source])), ...Object.fromEntries(Object.entries(RENT_INDEX_SOURCES).map(([k, s]) => ['rentindex-' + k, METRICS[s.metric].source])) };
   for (const name of sources) {
     const p = await passes[name](), rep = { notes: p.notes, batches: [], checks: p.checks.length };
     report.sources[name] = rep;
@@ -835,7 +841,7 @@ async function main() {
   const api = base ? makeCaller(base, key) : null;
   if (!dryRun && !api) throw new Error('RE_BASE is required');
   const only = dryRun && arg('--source');
-  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true, types: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : only?.startsWith?.('land') && only !== 'landreg' ? { land: true } : ['loan', 'funds', 'jcic', 'buyers', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'owners', 'presale', 'newcases', 'renewal', 'social'].includes(only) ? { [only]: true } : only?.startsWith?.('index-') ? { index: true } : only?.startsWith?.('cost-') ? { costs: true } : ['ntpc-age', 'taipei-age'].includes(only) ? { ages: true } : {}) });
+  const report = await runFetch({ api, since, sources, dryRun, ...(only === 'lvr' ? { lvr: true, rent: true, types: true } : only === 'permit' ? { permit: true } : only === 'yearbook' ? { yearbook: true, causes: true } : only === 'unsold' ? { unsold: true, lowUse: true } : only?.startsWith?.('land') && only !== 'landreg' ? { land: true } : ['loan', 'funds', 'jcic', 'buyers', 'afford', 'landreg', 'causes', 'people', 'survey', 'tax', 'jobless', 'owners', 'presale', 'newcases', 'renewal', 'social'].includes(only) ? { [only]: true } : only?.startsWith?.('index-') ? { index: true } : only?.startsWith?.('cost-') ? { costs: true } : only?.startsWith?.('rentindex-') ? { rentIndex: true } : ['ntpc-age', 'taipei-age'].includes(only) ? { ages: true } : {}) });
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const s of Object.values(report.sources)) for (const b of s.built) writeFileSync(join(out, b.batch_id + '.json'), JSON.stringify(b, null, 1) + '\n');

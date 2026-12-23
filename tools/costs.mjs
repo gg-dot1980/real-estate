@@ -11,7 +11,7 @@ export const costPage = id => `https://data.gov.tw/dataset/${id}`;
 
 // Every segment of a parsed file: months without a hole, 2021 averages 100, and each value agrees with the yearly growth printed beside it.
 // values: Map(period → { segment: [value, printed growth or null] }).
-function checked(tag, values, first) {
+export function checked(tag, values, first) {
   const ps = [...values.keys()].sort(), out = new Map();
   need(ps.length && ps[0] === first, `${tag}: starts at ${ps[0]}, not ${first}`);
   ps.forEach((p, i) => need(!i || order(p) === order(ps[i - 1]) + 1, `${tag}: ${p} follows ${ps[i - 1]}`));
@@ -115,8 +115,9 @@ export function buildCostBatches(s, values, files, fetched_at) {
     raw_summary: `${s.org}（110年=100），資料集 ${s.sets.join('、')}`, rows: segments.filter(x => v[x] != null).map(segment => ({ area: s.area, segment, value: v[segment] })) }));
 }
 // Any month can be restated, so the whole file is compared with the site and only months that differ are sent; with --since every month from there is sent.
-export async function costPass({ city, get, since, now, enabled, current }) {
-  const s = COST_SOURCES[city], out = { batches: [], releases: [], checks: [], notes: [] }, note = 'expected_at 為估計（次月中旬前）', source_id = METRICS[s.metric].source, have = current?.costs?.[city];
+// source and have: another index file with the same rules (rentindex.mjs) and what the site has of it.
+export async function costPass({ city, get, since, now, enabled, current, source: s = COST_SOURCES[city], have = current?.costs?.[city] }) {
+  const out = { batches: [], releases: [], checks: [], notes: [] }, note = 'expected_at 為估計（次月中旬前）', source_id = METRICS[s.metric].source;
   if (!enabled) { out.notes.push(`站台尚未提供 ${s.metric} 指標，${s.name}略過`); return out; }
   try {
     const read = async url => { const r = await get(url); if (r.status !== 200) throw new Error(`${url.slice(0, 120)}: ${r.error || 'HTTP ' + r.status}`); return r.buf; };
