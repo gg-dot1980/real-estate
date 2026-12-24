@@ -54,7 +54,7 @@ const MIX = [['材料', 64.567], ['人工', 28.713], ['機具', 6.72]]; // 三�
 const FEES = { ads: [3, 7], admin: [1.5, 3], tax: [.5, 1.2], design: [2, 3], profit: [14, 26], years: 3, interest: 3 };
 
 // ---------- 每個角色的相關頁面 ----------
-const ROLE_PAGES = { 買方: ['buyers', 'types', 'credit', 'people', 'overview'], 賣方與屋主: ['index', 'overview', 'land', 'causes', 'ages'], 建商: ['supply', 'renewal', 'index', 'credit'], 銀行放款: ['credit', 'causes'], 租客: ['overview', 'people'], 房東: ['overview', 'ages'] };
+const ROLE_PAGES = { 買方: ['buyers', 'types', 'credit', 'loans', 'people', 'overview'], 賣方與屋主: ['index', 'overview', 'land', 'causes', 'ages'], 建商: ['supply', 'renewal', 'index', 'credit'], 銀行放款: ['credit', 'loans', 'causes'], 租客: ['overview', 'people'], 房東: ['overview', 'ages'] };
 const PAGE_NOTE = { 建商: { index: '營造成本', credit: '建築貸款' }, 銀行放款: { causes: '法拍' }, 租客: { overview: '租金', people: '所得' }, 房東: { overview: '租金與投報率' } };
 function roleLinks(role) {
   const l = (ROLE_PAGES[role] || []).filter(hasTab).map(k => { const note = PAGE_NOTE[role]?.[k]; return `<a href="#${k}">${PAGES.find(p => p[0] === k)[1]}${note ? `（${note}）` : ''}</a>`; });

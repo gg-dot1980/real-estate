@@ -294,6 +294,22 @@ for (const [name, viewport] of [['loan-wide', { width: 1280, height: 900 }], ['l
   await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /2021 年第 1 季/); await fits(p);
 }
 // Buyers (synthetic API response): three areas by quarter, hidden without data.
+// Mortgages by district (synthetic API response): one district with gaps, one never listed, one with few loans.
+const laQs = Array.from({ length: 71 }, (_, i) => `${2009 + Math.floor(i / 4)}Q${i % 4 + 1}`), laArea = (n, loan, ok = () => true) => { const v = g => laQs.map((_, i) => ok(i) ? g(i) : null); return { n: v(() => n), loan: v(i => loan + i * 100), appraisal: v(i => (loan + i * 100) * 1.5), ltv: v(i => 60 + i / 10), ratio: v(() => 101), rate: v(i => 1.5 + i / 100) }; };
+const laData = { complete: true, periods: laQs, source_url: 'https://www.jcic.org.tw/', areas: { 台北市: laArea(3000, 9000), 大安區: laArea(300, 13000), 中正區: laArea(100, 12000), 新北市: laArea(9000, 5000), 板橋區: laArea(900, 6000), 三芝區: laArea(15, 2000), 萬里區: laArea(12, 1000, i => i === 20 || i === 30 || i === 31) } };
+for (const [name, viewport] of [['district-loans-wide', { width: 1280, height: 900 }], ['district-loans-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/api/v1/mortgage', loanRoute); await p.route('**/api/v1/loanareas', r => r.fulfill({ json: laData })); await p.goto(S + '#loans'); await p.waitForFunction(() => document.querySelectorAll('svg[data-l] path').length === 7);
+  assert.match(await text(p, '#why'), /2026 年第 3 季板橋區新辦房貸平均每筆 1,300 萬元，比十年前多 44\.4%。核貸成數 67\.00%，平均利率 2\.20%/);
+  assert.equal(await p.$eval('#laarea', e => e.options.length), 3); assert.match(await text(p, '#page'), /來源沒有列出：.*石碇區/); assert.match(await text(p, '#lalist [data-a="三芝區"]'), /筆數少/); assert.match(await text(p, '#lalist [data-a="萬里區"]'), /—/);
+  await fits(p); await shot(p, name);
+  await p.click('#lalist [data-a="萬里區"]'); assert.match(await text(p, '#page'), /71 季裡有 68 季不到 10 筆/); assert.equal(await p.$$eval('svg[data-l="n"] circle', l => l.length), 1);
+  await p.click('#larange [data-k="5"]'); assert.match(await text(p, 'svg[data-l="n"]'), /這段期間沒有資料/); await fits(p);
+  await p.click('#lacity [data-k="1"]'); assert.equal(await p.$eval('#laarea', e => e.value), '大安區'); await p.selectOption('#laarea', '中正區'); await p.click('#laby [data-k="ltv"]'); assert.match(await text(p, '#lalist [data-a="中正區"]'), /67\.00%\+0\.40\+4\.00/);
+  const [d] = await Promise.all([p.waitForEvent('download'), p.click('#lacsv')]); assert.equal(d.suggestedFilename(), 'district-home-loans-taipei-2009Q1-2026Q3.csv'); assert.match(readFileSync(await d.path(), 'utf8'), /2009Q1,大安區,300,13000,19500,60,101,1\.5/);
+  await p.evaluate(() => { location.hash = 'credit'; }); await p.waitForTimeout(100); assert.equal(await p.$$eval('#page a[href="#loans"]', l => l.length), 1);
+  await p.evaluate(() => { location.hash = 'quality'; }); await p.waitForTimeout(100); assert.match(await text(p, '#page'), /萬里區 68 季/); await fits(p);
+}
 const loans = (n, shares) => Object.fromEntries(Object.entries(shares).map(([g, s]) => [g, Array.from({ length: 71 }, (_, i) => n * (s + (g === Object.keys(shares)[0] ? i : g === Object.keys(shares).at(-1) ? 70 - i : 0) / 10) / 100)]));
 const buyQs = Array.from({ length: 71 }, (_, i) => `${2009 + Math.floor(i / 4)}Q${i % 4 + 1}`), buyers = (...g) => ({ unit: '筆', periods: buyQs, source_url: 'https://member.jcic.org.tw/main_member/MorgageQuery.aspx', values: Object.fromEntries([['台北市', 3000], ['新北市', 9000], ['全國', 40000]].map(([a, n], k) => [a, loans(n, Object.fromEntries(g.map((x, j) => [x, [10 + k, 30, 25, 18, 10 - k][j]])))])) });
 const buyData = { complete: true, series: { buyer_age: buyers('a20', 'a30', 'a40', 'a50', 'a60'), buyer_income: buyers('i0', 'i60', 'i100', 'i200', 'i300'), buyer_home_age: buyers('h0', 'h3', 'h12', 'h21', 'h30') } };

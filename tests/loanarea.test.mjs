@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openD1, migrate } from './d1-shim.mjs';
-import { importBatch, mortgage } from '../src/store.js';
+import { importBatch, mortgage, loanAreas } from '../src/store.js';
 import { runFetch } from '../tools/fetch-sources.mjs';
 import { LOAN_TABLES, findLoanTable, parseLoanTable, mergeLoanTables, buildLoanAreaBatches } from '../tools/loanarea.mjs';
 import { TAIPEI_DISTRICTS, NTPC_DISTRICTS } from '../src/registry.js';
@@ -50,6 +50,19 @@ test('district loans: import and read back only the latest quarter all metrics s
   const priced = { batch_id: 'x-price', metric: 'home_type_price', source_id: 'moi-lvr', period: '2026Q2', source_url: 'https://plvr.land.moi.gov.tw/x', quality: 'official', fetched_at: at, rows: [['大安區', 'all', 102.88, 925], ['大安區', 'lift', 120, 400], ['坪林區', 'all', 9, 12]].map(([area, segment, value, sample]) => ({ area, segment, value, sample })) };
   assert.equal((await importBatch(db, priced)).status, 'verified');
   const { districts: d } = await mortgage(db); assert.equal(d.period, '2026Q3'); assert.equal(Object.keys(d.areas).length, 41); assert.equal(d.price_period, '2026Q2'); assert.deepEqual([d.areas['大安區'].price, d.areas['大安區'].deals], [102.88, 925]); assert.deepEqual(d.areas['板橋區'], { loan: 14000, appraisal: 20000, ltv: 70, ratio: 99.5, rate: 2.44, n: 1000 });
+});
+
+test('district loans: the whole history keeps absent districts and quarters empty', async () => {
+  const db = openD1(); migrate(db); assert.equal((await loanAreas(db)).complete, false);
+  // 三芝區 is listed in the second quarter only.
+  const m = merge(make()); delete m.get('2026Q2')['三芝區'];
+  const all = buildLoanAreaBatches(m, { from: '2026Q2', fetched_at: at });
+  for (const b of all.filter(b => b.metric !== 'district_loan_rate')) await importBatch(db, b);
+  assert.equal((await loanAreas(db)).complete, false);
+  for (const b of all) await importBatch(db, b);
+  const d = await loanAreas(db); assert.equal(d.complete, true); assert.deepEqual(d.periods, ['2026Q2', '2026Q3']); assert.equal(d.areas['坪林區'], undefined); assert.match(d.source_url, /^https:/);
+  assert.deepEqual(d.areas['大安區'], { n: [1000, 1000], loan: [21000, 21000], appraisal: [30000, 30000], ltv: [70, 70], ratio: [99.5, 99.5], rate: [2.44, 2.44] });
+  assert.deepEqual([d.areas['三芝區'].n, d.areas['三芝區'].rate], [[null, 1000], [null, 2.44]]); assert.equal(d.areas['台北市'].ratio[1], 101);
 });
 
 test('district loans: fetched only when the next quarter is due; a failure writes checks', async () => {

@@ -377,6 +377,20 @@ export async function mortgage(db, env = {}) {
   return { complete: !!(out.house_loan_rate || out.housing_loan_burden), batch_seq: seq, version: env.RE_APP_VERSION || null, series: out, districts };
 }
 
+// The same district metrics for every quarter since 2009. A quarter in which the source leaves a district out (fewer than 10 loans) stays null.
+export async function loanAreas(db, env = {}) {
+  const got = await readAll(db, { ...Object.fromEntries(DISTRICT_LOANS.map(m => [m, rowsOf(db, m, { cols: SAMPLED })])),
+    newest: db.prepare("SELECT source_url FROM batches WHERE metric='district_loan_rate' AND status='verified' AND new_revisions>0 ORDER BY period DESC,seq DESC LIMIT 1") });
+  const base = { batch_seq: got.seq, version: env.RE_APP_VERSION || null };
+  if (!DISTRICT_LOANS.every(m => got[m].length)) return { complete: false, ...base };
+  const rows = DISTRICT_LOANS.flatMap(m => got[m]), all = rows.map(r => r.period).sort(), periods = periodRange(all[0], all.at(-1)), at = new Map(periods.map((p, i) => [p, i])), areas = {};
+  for (const r of rows) {
+    const a = areas[r.area] ||= Object.fromEntries(['n', 'loan', 'appraisal', 'ltv', 'ratio', 'rate'].map(k => [k, periods.map(() => null)])), i = at.get(r.period);
+    a[r.segment === 'all' ? 'rate' : r.segment][i] = r.value; a.n[i] = r.sample;
+  }
+  return { complete: true, ...base, periods, areas, source_url: got.newest[0].source_url };
+}
+
 // Who takes out new home loans: borrower age, yearly income and the age of the home, loans per group and quarter, for both cities and Taiwan.
 export async function buyers(db, env = {}) {
   const { seq, out } = await history(db, Object.keys(BUYER_GROUPS));
