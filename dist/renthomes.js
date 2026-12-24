@@ -1,5 +1,5 @@
 'use strict';
-// 「租屋」的用預算找房：每月預算對照各區各房型的月租，再試算租金補貼。月租取自 /api/v1/rents 的 kinds（算法在 tools/rentkinds.mjs），沒有這份資料時整段不出現。
+// 「我想租房」的用預算找房：每月預算對照各區各房型的月租，再試算租金補貼。月租取自 /api/v1/rents 的 kinds（算法在 tools/rentkinds.mjs），沒有這份資料時整段不出現。
 // 共用 start.js 的 dial、dialAt、refOf，app.js 的 f、ym、areas、group。補貼規則是人工整理，內政部修正時改 SUBSIDY。
 const RH_KINDS = [['room', '雅房'], ['suite', '分租套房'], ['one', '獨立套房或 1 房'], ['two', '2 房'], ['three', '3 房'], ['four', '4 房以上']];
 const RH = { kind: {}, add: false, people: 1, who: 'young', kids: 1, weak: 'none' }, RH_FEW = 30; // 不到幾筆要提醒

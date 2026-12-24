@@ -1,5 +1,5 @@
 'use strict';
-// 買賣租賃「起始點：賣方實拿」：賣價扣掉仲介費、土地增值稅、所得稅和剩餘貸款，還剩多少。算式在 linkstats.js 的 landTax、sellNet。
+// 「我想賣房」：賣價扣掉仲介費、土地增值稅、所得稅和剩餘貸款，還剩多少。算式在 linkstats.js 的 landTax、sellNet。
 // 共用 start.js 的滑桿（DIAL）、stack、costLine、REF，和 land.js 的 landAt。讀者沒填的數字用估計值，填過的留在 SELL.input，不儲存。
 const SELL = { self: true, input: {}, open: false, years: 8,
   // 土地持分中位數（平方公尺）和土地公告現值占總價的 %：近一年中古大樓、華廈、公寓成交，現值用該區都市土地平均推估。做法在 README「賣方實拿」。
@@ -81,7 +81,7 @@ function sellFill(c, r) {
 }
 function sellBlock(c) {
   const box = ([k, t], old) => `<label for="sl-${k}"${old ? ' class="sellold"' : ''}>${t}<input id="sl-${k}" type="number" inputmode="decimal" min="0" step="any" value="${SELL.input[c]?.[k] ?? ''}"></label>`;
-  return group('起始點：賣方實拿', `<p>賣掉房子，扣掉仲介費、稅和剩下的貸款，還剩多少。賣價和買方共用同一個滑桿。買價和貸款先用估計值，換成自己的數字會更準。</p><div class="dials">${['deal', 'held', 'cost', 'debt'].map(k => dial(k, c)).join('')}</div>
+  return group('賣房實拿多少', `<p>賣掉房子，扣掉仲介費、稅和剩下的貸款，還剩多少。賣價沿用「我想買房」選的總價。買價和貸款先用估計值，換成自己的數字會更準。</p><div class="dials">${['deal', 'held', 'cost', 'debt'].map(k => dial(k, c)).join('')}</div>
     <label class="own1" for="sl-self"><input id="sl-self" type="checkbox"${SELL.self ? ' checked' : ''}><span>自己住，符合自住優惠</span></label>
     <p class="verdict" data-say="seller" aria-live="polite"></p><div data-part="seller"></div>
     <details class="more" id="selladv"${SELL.open ? ' open' : ''}><summary>填自己的土地資料，讓稅算得更準</summary><p class="mute">留空就用估計值。持分面積和前次移轉現值看土地謄本，面積要乘上你的權利範圍。公告土地現值可以到<a target="_blank" rel="noopener" href="https://lvr.land.moi.gov.tw/">內政部地政司的查詢網站 ↗</a>查。</p><form id="sellform" class="fm">${SELL.fields.map(x => box(x)).join('')}${SELL.old.map(x => box(x, true)).join('')}<button type="button" id="sellreset">恢復估計值</button></form></details>
@@ -96,7 +96,7 @@ function sellBind(c, draw) {
   $('sellform').oninput = e => { const k = e.target.id.slice(3), v = e.target.value === '' ? NaN : +e.target.value, x = SELL.input[c] ||= {}; if (v >= 0 && (k !== 'area' || v > 0) && (k !== 'income' || v <= 100)) x[k] = v; else delete x[k]; draw('held'); };
   $('sellreset').onclick = () => { delete SELL.input[c]; $('sellform').reset(); $('sellform').querySelectorAll('input').forEach(i => { i.value = ''; }); draw('held'); };
 }
-const sellHow = `<p><b>起始點：賣方實拿</b>實拿＝賣價－仲介費 4%－土地增值稅－所得稅－剩餘貸款。買價的估計值用房價指數從賣價往回推，剩餘貸款用買進那一季的平均成數與利率、30 年本息平均攤還。土地漲價＝現在的土地現值－買進時的土地現值×物價調整。一般稅率依漲價是買進時的幾倍，分 20%、30%、40% 三級，持有超過 20、30、40 年，超過 20% 的那部分稅率再減 20%、30%、40%；自住 10%。土地現值沒填時，用全市中位數占總價的比例推估（台北 ${SELL.land.台北市.share}%、新北 ${SELL.land.新北市.share}%），再用歷年調幅往回推，每一戶差很多，中間一半的房子在台北是 8% 到 29%、新北 6% 到 24%。房地合一稅的獲利要再減掉土地漲價，避免重複課稅。2015 年以前買的房子適用舊制，只有房屋部分課所得稅，房屋評定現值用全市自住房屋平均（台北 ${RENT_BASE.台北市.house} 萬、新北 ${RENT_BASE.新北市.house} 萬元），所得稅率 ${SELL.income}% 是本站假設。</p>`;
+const sellHow = `<p><b>賣房實拿多少</b>實拿＝賣價－仲介費 4%－土地增值稅－所得稅－剩餘貸款。買價的估計值用房價指數從賣價往回推，剩餘貸款用買進那一季的平均成數與利率、30 年本息平均攤還。土地漲價＝現在的土地現值－買進時的土地現值×物價調整。一般稅率依漲價是買進時的幾倍，分 20%、30%、40% 三級，持有超過 20、30、40 年，超過 20% 的那部分稅率再減 20%、30%、40%；自住 10%。土地現值沒填時，用全市中位數占總價的比例推估（台北 ${SELL.land.台北市.share}%、新北 ${SELL.land.新北市.share}%），再用歷年調幅往回推，每一戶差很多，中間一半的房子在台北是 8% 到 29%、新北 6% 到 24%。房地合一稅的獲利要再減掉土地漲價，避免重複課稅。2015 年以前買的房子適用舊制，只有房屋部分課所得稅，房屋評定現值用全市自住房屋平均（台北 ${RENT_BASE.台北市.house} 萬、新北 ${RENT_BASE.新北市.house} 萬元），所得稅率 ${SELL.income}% 是本站假設。</p>`;
 function sellRows(c) {
   const r = sellNow(c), one = (n, v, u = '萬元') => [n, v, v, u];
   return [one('賣方：持有多久', r.held, '年'), one('賣方：買價', r.buy), one('賣方：仲介費', r.fee), one('賣方：土地增值稅', r.landTax), one(`賣方：${sellTaxName(r.old)}`, r.incomeTax), one('賣方：還貸款', r.debt), one('賣方：實拿', r.net)];

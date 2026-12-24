@@ -1,5 +1,5 @@
 'use strict';
-// 買賣租賃的「房東：淨投報率」：租金扣掉空租、修繕、代管費和稅之後，占房價多少，並比較五種出租方式。
+// 「我想出租」的淨投報率：租金扣掉空租、修繕、代管費和稅之後，占房價多少，並比較五種出租方式。
 // LL 只算數字，不碰畫面（測試見 tests/landlord.test.mjs）；後面是畫面，共用 start.js 的滑桿與 costLine、links.js 的 anData。
 // 稅率和補助是人工整理，法規改了要改 RULE 和 RENT_REF。
 const LL = (() => {
@@ -91,7 +91,7 @@ const landlordRateNote = c => `全年綜合所得淨額 ${RENT_RATES.find(r => r
 const landlordFields = c => { const x = rentOwn(c); return `<label for="ll-tier">全國出租等非自住房屋<select id="ll-tier">${RENT_TIER.map((t, i) => `<option value="${i}"${i === x.tier ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` + RENT_FIELDS.map(([k, t]) => `<label for="ll-${k}">${t}<input id="ll-${k}" type="number" inputmode="decimal" step="any" min="0" value="${Number.isFinite(x[k]) ? x[k] : ''}"></label>`).join('') + `<label class="chk" for="ll-filed"><input id="ll-filed" type="checkbox"${x.filed ? ' checked' : ''}><span>有申報租金，並達當地一般租金標準</span></label><button type="button" id="ll-reset">恢復預設值</button>`; };
 function landlordBlock(c) {
   if (!startRent(c) || !(anDeal(c)?.y > 0)) return '';
-  return group('房東：淨投報率', `<p>租金扣掉稅、修繕、空租和代管費後，還剩多少。月租和上面共用滑桿，房價可以改成你當初的買價。</p>${dial('rent', c)}${dial('home', c)}<p class="mute">房價預設用月租中位數和${c}毛投報率 ${anDeal(c).y.toFixed(2)}% 反推，取最接近的一格。</p>${landlordRates(c)}<p class="verdict" data-say="landlord" aria-live="polite"></p><div data-part="landlord"></div>
+  return group('出租的淨投報率', `<p>租金扣掉稅、修繕、空租和代管費後，還剩多少。拖動月租，房價可以改成你當初的買價。</p>${dial('rent', c)}${dial('home', c)}<p class="mute">房價預設用月租中位數和${c}毛投報率 ${anDeal(c).y.toFixed(2)}% 反推，取最接近的一格。</p>${landlordRates(c)}<p class="verdict" data-say="landlord" aria-live="polite"></p><div data-part="landlord"></div>
 <details class="more" id="ll-adv"><summary>進階：換成自己的條件</summary><p class="mute">修繕、空租和代管費是假設，不是官方統計。評定現值和公告地價可以看房屋稅單與地價稅單。</p><form id="ll-form" class="fm">${landlordFields(c)}</form></details>
 <details class="more"><summary>每一項的金額、依據和來源</summary><div class="start" data-more="landlord"></div></details>${roleLinks('房東')}`);
 }
@@ -104,10 +104,10 @@ function landlordBind(c, draw) {
   form.onclick = e => { if (e.target.id !== 'll-reset') return; const { rate } = rentOwn(c); delete rentState[c]; rentOwn(c).rate = rate; form.innerHTML = landlordFields(c); $('ll-reset').focus(); draw(); };
   const live = document.querySelector('[data-part="landlord"]'), show = e => tip(e, e.target.closest('.lb')?.dataset.t); live.onpointermove = show; live.onpointerleave = () => tip();
 }
-// 下載用：和起始點同樣的五欄。
+// 下載用：和 start.js 的 startRows 同樣的五欄。
 function landlordRows(c) {
   const x = landlordInput(c); if (rentBad(x).length) return [];
   const r = (n, v, u, d = 0) => [c, '房東：' + n, +v.toFixed(d), +v.toFixed(d), u];
   return [r('房價', x.price, '萬元'), r('所得稅率', x.rate, '%'), ...LL.all(x).filter(m => m.ok).flatMap(m => { const n = RENT_MODES[m.k][0]; return [r(n + '，淨投報率', m.yield, '%', 2), ...RENT_PARTS.map(([k, t]) => r(`${n}，一年${t}`, m[k], '元'))]; })];
 }
-const landlordHow = '<p><b>房東：淨投報率</b>一年的市場租金扣掉租金折讓、空租、代管費、修繕、所得稅、房屋稅、地價稅和補充保費，再除以房價。所得稅用沒有單據時的法定費用率。社會住宅租金依第 4 期計畫的上限，代管用市價 9 折、包租用 8 折。每年修繕、空租和代管費是假設，可以在「進階」修改。這是試算，不是正式稅額。</p>';
+const landlordHow = '<p><b>出租的淨投報率</b>一年的市場租金扣掉租金折讓、空租、代管費、修繕、所得稅、房屋稅、地價稅和補充保費，再除以房價。所得稅用沒有單據時的法定費用率。社會住宅租金依第 4 期計畫的上限，代管用市價 9 折、包租用 8 折。每年修繕、空租和代管費是假設，可以在「進階」修改。這是試算，不是正式稅額。</p>';

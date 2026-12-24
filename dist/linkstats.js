@@ -1,5 +1,5 @@
 'use strict';
-// 「買賣租賃」頁的計算，全部在瀏覽器用本站已有的官方資料算，不碰畫面。測試見 tests/analysis.test.mjs。
+// 「我想🔍」各試算頁和「連動與政策」頁的計算，全部在瀏覽器用本站已有的官方資料算，不碰畫面。測試見 tests/analysis.test.mjs。
 // 季以整數表示：年 × 4 ＋ 季 − 1。數列是 Map（季 → 值），缺期就沒有那一季，不補值。
 const LS = (() => {
   const LAGS = 9, DRAWS = 5000, BLOCK = 8, MIN = 20; // 看 0 到 8 季後；重抽次數；區塊平均長度；至少要有的配對季數
@@ -191,7 +191,7 @@ const LS = (() => {
     return { buy: pay + hold, rent, down: x.price - loan, path, tax, better };
   }
 
-  // ---------- 起始點 ----------
+  // ---------- 買方與建商的成本 ----------
   const payment = (loan, rate, term) => { const m = rate / 1200, n = term * 12; return m ? loan * m / (1 - (1 + m) ** -n) : loan / n; };
   // 寬限期：前 years 年只繳利息，之後把全部本金在剩下的年限本息平均攤還。loan 是萬元；interest、after（每月）是元，total（全部利息）是萬元。years 是 0 就是沒有寬限期。
   const grace = (loan, rate, years = 3, term = 30) => { const interest = loan * rate / 1200, after = payment(loan, rate, term - years); return { interest: interest * 1e4, after: after * 1e4, total: interest * years * 12 + after * (term - years) * 12 - loan }; };

@@ -16,7 +16,7 @@ assert.deepEqual([...data.totals.ntpc],[4347,3800]);
 const app=require('node:fs').readFileSync('dist/app.js','utf8');
 for(const literal of ['4347','4,347','3,800','131.67','130.17','485','423','2026 年','8 月','11 月'])assert(!app.includes(literal),'hard-coded figure in app.js: '+literal);
 console.log('Label checks passed');
-// 首頁先讀的介面寫在 index.html，要和 app.js 的 NEED.analysis 一致，否則會重複或漏讀。
+// 首頁先讀的介面寫在 index.html，要和 app.js 的 CALC 一致，否則會重複或漏讀。
 const list=s=>JSON.parse('['+s.replaceAll("'",'"')+']').sort(),html=require('node:fs').readFileSync('dist/index.html','utf8');
-assert.deepEqual(list(html.match(/for \(const n of \[(.*?)\]/)[1]),list(app.match(/\banalysis: \[(.*?)\]/)[1]));
+assert.deepEqual(list(html.match(/for \(const n of \[(.*?)\]/)[1]),list(app.match(/\bCALC = \[(.*?)\]/)[1]));
 console.log('Home preload checks passed');

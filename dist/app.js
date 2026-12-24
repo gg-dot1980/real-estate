@@ -1,9 +1,11 @@
 'use strict';
 // 市場總覽：地圖、時間軸與各區熱度共用同一組狀態 S。數列取自 /api/v1/series，頁面快照取自 /api/v1/snapshot。
 const $ = id => document.getElementById(id);
-const PAGES = [['analysis', '買賣租賃'], ['overview', '市場總覽'], ['thermo', '市場溫度計'], ['types', '房型價格'], ['index', '價格指數'], ['supply', '供給量'], ['renewal', '都更與社宅'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['buyers', '買方輪廓'], ['land', '公告地價'], ['ages', '屋齡'], ['credit', '房貸與資金'], ['loans', '各區房貸'], ['quality', '資料查核']];
-// 選單兩層：上排最多五項，有下排分頁的是分類。頁面的網址（#types 等）和分類無關。
-const MENU = [['買賣租賃', ['analysis']], ['市場總覽', ['overview']], ['房價與供給', ['thermo', 'types', 'index', 'land', 'supply', 'renewal', 'ages']], ['買方與資金', ['buyers', 'people', 'credit', 'loans', 'causes']], ['資料', ['quality']]];
+const PAGES = [['buy', '我想買房'], ['sell', '我想賣房'], ['rent', '我想租房'], ['let', '我想出租'], ['build', '我想蓋房'], ['cmp', '我想比較買或租'], ['overview', '市場總覽'], ['links', '連動與政策'], ['thermo', '市場溫度計'], ['types', '房型價格'], ['index', '價格指數'], ['supply', '供給量'], ['renewal', '都更與社宅'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['buyers', '買方輪廓'], ['land', '公告地價'], ['ages', '屋齡'], ['credit', '房貸與資金'], ['loans', '各區房貸'], ['quality', '資料查核']];
+// 選單：上排最多五項，第一項「我想🔍」開選單（want.js），其餘是分類。下排是分頁，每個分頁有一到兩頁，兩頁性質相近，在內容上方切換。頁面的網址（#types 等）和分類無關。
+const MENU = [['我想🔍', ROLES.map(k => ['', [k]])], ['市場總覽', [['各區行情', ['overview']], ['市場溫度計', ['thermo']], ['連動與政策', ['links']]]],
+  ['房價與供給', [['房價', ['types', 'index']], ['地價', ['land']], ['新房供給', ['supply', 'renewal']], ['屋齡', ['ages']]]],
+  ['買方與資金', [['買方輪廓', ['buyers']], ['人口與所得', ['people']], ['房貸', ['credit', 'loans']], ['繼承與法拍', ['causes']]]], ['資料', [['資料查核', ['quality']]]]];
 const CITY = ['新北市', '台北市'];
 // 伺服器以批次序辨識版本（ETag），沒有新批次時瀏覽器只問一次就沿用上次的內容。
 const get = path => fetch('api/v1/' + path).then(r => r.ok ? r.json() : Promise.reject(r.status));
@@ -404,17 +406,21 @@ const FEEDS = {
   supply: d => { U = d?.series || null; NC = d?.newcases && Object.keys(d.newcases).length ? d.newcases : null; }, renewal: d => { W = d; }, transfers: d => { T = d; },
   people: d => { FOLKS = d; }, income: d => { EARN = d; }, buyers: d => { BUY = d?.series || null; }, land: d => { G = d?.series || null; }, ages: d => { AG = d?.cities || null; }, mortgage: d => { M = d?.series || null; LOANS = d?.districts || null; }, layouts: d => { LAY = d; }, loanareas: d => { LH = d; },
 };
-const NEED = { overview: ['prices', 'rents'], analysis: ['index', 'mortgage', 'transfers', 'supply', 'rents', 'prices', 'layouts', 'land'], thermo: ['transfers', 'index', 'supply'], types: ['types'], index: ['index'], supply: ['supply'], renewal: ['renewal'], causes: ['transfers'], people: ['people', 'income'], buyers: ['buyers'], land: ['land'], ages: ['ages'],
+// 試算頁都用同一組介面，切換角色不必再等。
+const CALC = ['index', 'mortgage', 'transfers', 'supply', 'rents', 'prices', 'layouts', 'land'];
+const NEED = { ...Object.fromEntries([...ROLES, 'links'].map(k => [k, CALC])), overview: ['prices', 'rents'], thermo: ['transfers', 'index', 'supply'], types: ['types'], index: ['index'], supply: ['supply'], renewal: ['renewal'], causes: ['transfers'], people: ['people', 'income'], buyers: ['buyers'], land: ['land'], ages: ['ages'],
   credit: ['mortgage', 'supply', 'transfers', 'income', 'loanareas'], loans: ['loanareas'], quality: Object.keys(FEEDS) };
-// 買賣租賃要前四個介面都有資料才算得出來，還沒讀完時先列出。
-const BASIS = NEED.analysis.slice(0, 4), must = page => page === 'analysis' ? BASIS : page === 'thermo' ? NEED.thermo : NEED[page].slice(0, 1);
-const HAS = { analysis: () => BASIS.some(n => state[n] !== 'done') || anReady(), thermo: () => NEED.thermo.some(n => state[n] !== 'done') || thReady(), types: () => TYPES, index: () => N, supply: () => U, renewal: () => W, causes: () => T, people: () => FOLKS, buyers: () => BUY, land: () => G, ages: () => AG, loans: () => LH };
+// 有些頁要幾個介面都有資料才算得出來（MUST），還沒讀完時先列出。其他頁只看第一個介面。
+const BASIS = CALC.slice(0, 4), PRICED = [...BASIS, 'rents'], MUST = { buy: PRICED, sell: PRICED, rent: PRICED, let: PRICED, build: [...PRICED, 'layouts'], cmp: PRICED, links: BASIS, thermo: NEED.thermo }, must = page => MUST[page] || NEED[page].slice(0, 1);
+const READY = { ...AN_OK, thermo: () => thReady() };
+const HAS = { ...Object.fromEntries(Object.keys(MUST).map(k => [k, () => MUST[k].some(n => state[n] !== 'done') || READY[k]()])), types: () => TYPES, index: () => N, supply: () => U, renewal: () => W, causes: () => T, people: () => FOLKS, buyers: () => BUY, land: () => G, ages: () => AG, loans: () => LH };
 const state = {}, jobs = {}; // 各介面：busy 讀取中、done 讀完、failed 讀不到
 let base = location.protocol === 'file:' ? 'off' : 'busy'; // 快照：busy 讀取中、ok 用正式資料、off 用內建快照
 // 還沒讀到的頁先列出，確定沒有資料才拿掉。
 const hasTab = k => !HAS[k] || base !== 'off' && (state[NEED[k][0]] !== 'done' || !!HAS[k]());
-// 首頁是買賣租賃；它沒有資料或介面受阻時改用市場總覽，總覽有內建快照，一定畫得出來。
-const current = () => { const h = location.hash.slice(1); return PAGES.some(p => p[0] === h) && hasTab(h) ? h : hasTab('analysis') ? 'analysis' : 'overview'; };
+// 首頁是上次選的角色，第一次來是買房；沒有資料或介面受阻時改用市場總覽，總覽有內建快照，一定畫得出來。
+const homePage = () => [keep('role'), 'buy'].find(k => ROLES.includes(k) && hasTab(k)) || 'overview';
+const current = () => { const h = location.hash.slice(1); return PAGES.some(p => p[0] === h) && hasTab(h) ? h : homePage(); };
 const waiting = page => base !== 'off' && NEED[page].some(n => !['done', 'failed'].includes(state[n]));
 let first = Promise.resolve();
 function load(name) {
@@ -429,17 +435,22 @@ function load(name) {
 const loadPage = page => base === 'off' ? null : Promise.all(NEED[page].map(load));
 let shown = current(), listed = '';
 function tabs(page) {
-  const menu = MENU.map(([name, all]) => ({ name, all, pages: all.filter(hasTab) })).filter(m => m.pages.length), on = menu.find(m => m.pages.includes(page)), key = page + menu.map(m => m.pages);
+  const menu = MENU.map(([name, all]) => ({ name, all, tabs: all.map(([t, pages]) => [t, pages.filter(hasTab)]).filter(t => t[1].length) })).filter(m => m.tabs.length), on = menu.find(m => m.tabs.some(t => t[1].includes(page))), key = page + menu.map(m => m.tabs);
   if (key === listed) return; listed = key;
-  const button = (k, t, now) => `<button ${now ? `aria-current="${now}"` : ''} onclick="location.hash='${k}'">${t}</button>`, sub = $('sub'), two = on.all.length > 1;
+  const button = (k, t, now) => `<button ${now ? `aria-current="${now}"` : ''} onclick="location.hash='${k}'">${t}</button>`, sub = $('sub'), want = ROLES.includes(page), pair = on.tabs.find(t => t[1].includes(page))[1];
+  // 只有一個分頁時不出現下排；總覽少了其他資料時也是。
+  const two = !want && on.all.length > 1 && (page !== 'overview' || on.tabs.length > 1);
   // 點分類會開啟該類的第一頁；已經在這一類時留在目前這一頁。
-  $('menu').innerHTML = menu.map(m => button(m === on ? page : m.pages[0], m.name, m === on && (two ? 'true' : 'page'))).join('');
+  $('menu').innerHTML = menu.map(m => m.name === MENU[0][0] ? `<button ${want ? 'aria-current="page"' : ''} aria-haspopup="dialog" onclick="wantOpen()">${m.name}</button>` : button(m === on ? page : m.tabs[0][1][0], m.name, m === on && (two ? 'true' : 'page'))).join('');
   sub.hidden = !two; sub.setAttribute('aria-label', on.name);
-  sub.innerHTML = two ? on.pages.map(k => button(k, PAGES.find(p => p[0] === k)[1], k === page && 'page')).join('') : '';
+  sub.innerHTML = two ? on.tabs.map(([t, pages]) => pages.includes(page) ? button(page, t, 'page') : button(pages[0], t)).join('') : '';
+  $('twinbar').hidden = pair.length < 2;
+  if (pair.length > 1) seg('twin', pair.map(k => [k, PAGES.find(p => p[0] === k)[1]]), page, k => { location.hash = k; });
 }
 function render() {
   const page = shown = current(), over = page === 'overview';
   tabs(page); loadPage(page);
+  if (ROLES.includes(page) && location.hash === '#' + page) keep('role', page); // 下次直接開這個角色
   if (data.version) $('ver').textContent = 'v' + data.version.replace(/\.0$/, '');
   $('datadate').textContent = (data.data_date || data.date).replaceAll('-', '/'); // 最近一批驗證通過的資料是哪天取得的
   document.querySelector('.stamp').textContent = (data.origin === 'd1' ? 'D1 已驗證　' : '資料快照　') + data.date + (data.origin === 'd1' ? '' : '　·　' + (base === 'busy' ? '最新資料載入中…' : origin));
@@ -453,9 +464,9 @@ function render() {
     if (lost) $('again').onclick = () => { NEED[page].forEach(n => { if (state[n] === 'failed') delete state[n]; }); render(); };
     return;
   }
-  $('why').textContent = page === 'analysis' ? anWhy() : page === 'thermo' ? thWhy() : page === 'types' ? tyWhy() : page === 'index' ? idxWhy() : page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'people' ? folkWhy() : page === 'buyers' ? buyWhy() : page === 'land' ? landWhy() : page === 'ages' ? ageWhy() : page === 'loans' ? laWhy() : page === 'renewal' ? renewWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
-  $('page').innerHTML = page === 'analysis' ? anPage() : page === 'thermo' ? thPage() : page === 'types' ? typePage() : page === 'index' ? idxPage() : page === 'supply' ? supplyPage() : page === 'causes' ? movePage() : page === 'people' ? folkPage() : page === 'buyers' ? buyPage() : page === 'land' ? landPage() : page === 'ages' ? agePage() : page === 'loans' ? laPage() : page === 'renewal' ? renewPage() : page === 'credit' ? credit() : quality();
-  if (page === 'analysis') anDraw(); else if (page === 'thermo') thDraw(); else if (page === 'types') typeDraw(); else if (page === 'index') idxDraw(); else if (page === 'supply') supplyDraw(); else if (page === 'causes') moveDraw(); else if (page === 'people') folkDraw(); else if (page === 'buyers') buyDraw(); else if (page === 'land') landDraw(); else if (page === 'ages') ageDraw(); else if (page === 'loans') laDraw(); else if (page === 'renewal') renewDraw(); else if (page === 'credit' && M) loanDraw();
+  $('why').textContent = AN_OK[page] ? anWhy(page) : page === 'thermo' ? thWhy() : page === 'types' ? tyWhy() : page === 'index' ? idxWhy() : page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'people' ? folkWhy() : page === 'buyers' ? buyWhy() : page === 'land' ? landWhy() : page === 'ages' ? ageWhy() : page === 'loans' ? laWhy() : page === 'renewal' ? renewWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
+  $('page').innerHTML = AN_OK[page] ? anPage(page) : page === 'thermo' ? thPage() : page === 'types' ? typePage() : page === 'index' ? idxPage() : page === 'supply' ? supplyPage() : page === 'causes' ? movePage() : page === 'people' ? folkPage() : page === 'buyers' ? buyPage() : page === 'land' ? landPage() : page === 'ages' ? agePage() : page === 'loans' ? laPage() : page === 'renewal' ? renewPage() : page === 'credit' ? credit() : quality();
+  if (AN_OK[page]) anDraw(page); else if (page === 'thermo') thDraw(); else if (page === 'types') typeDraw(); else if (page === 'index') idxDraw(); else if (page === 'supply') supplyDraw(); else if (page === 'causes') moveDraw(); else if (page === 'people') folkDraw(); else if (page === 'buyers') buyDraw(); else if (page === 'land') landDraw(); else if (page === 'ages') ageDraw(); else if (page === 'loans') laDraw(); else if (page === 'renewal') renewDraw(); else if (page === 'credit' && M) loanDraw();
 }
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
 $('sort').onchange = e => { S.sort = e.target.value; heat(); };
