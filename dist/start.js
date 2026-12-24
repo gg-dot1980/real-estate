@@ -297,10 +297,11 @@ function startMake(c) {
 }
 function startLease(c) {
   const r = startRent(c); if (!r) return '';
-  return startBlock('起始點：租客', '租客', `租金和房價沒有固定比例，所以這裡直接拖動月租，每格 1,000 元。預設是${c}${startWhen(r)}的月租中位數 ${f(Math.round(r.v))} 元，取最接近的一格。`, 'rent', c, 'tenant') + startBlock('起始點：房東', '房東', '月租和租客共用同一個滑桿。', 'rent', c, 'owner') + landlordBlock(c); // 淨投報率在 landlord.js
+  return startBlock('起始點：租客', '租客', `租金和房價沒有固定比例，所以這裡直接拖動月租，每格 1,000 元。預設是${c}${startWhen(r)}的月租中位數 ${f(Math.round(r.v))} 元，取最接近的一格。`, 'rent', c, 'tenant') + rentFind(c) + startBlock('起始點：房東', '房東', '月租和租客共用同一個滑桿。', 'rent', c, 'owner') + landlordBlock(c); // 淨投報率在 landlord.js
 }
 function startDraw(c) {
   const draw = k => DIAL_PARTS[k].forEach(n => { const live = document.querySelector(`[data-part="${n}"]`); if (!live) return; const [say, a, b, extra] = VIEW[n](c); document.querySelector(`[data-say="${n}"]`).textContent = say; live.innerHTML = a; document.querySelector(`[data-more="${n}"]`).innerHTML = b; if (extra) document.querySelector(`[data-extra="${n}"]`).innerHTML = extra; });
+  rentFindDraw(c);
   const pick = document.querySelector('[data-part="maker"]');
   if (pick) pick.onclick = e => {
     const key = e.target.closest('[data-lay]')?.dataset.lay; if (!key) return;
@@ -310,7 +311,7 @@ function startDraw(c) {
   };
   // 換行政區：讀者拖過的總價留著，方便用同一個預算比較；沒拖過就跟著該區的中位數。
   if ($('anplace')) $('anplace').onchange = e => { placePick[c] = e.target.value; const open = $('placenote').querySelector('details')?.open; $('placenote').innerHTML = placeNote(c); if (open && placeAt(c)) $('placenote').querySelector('details').open = true; dialShow(c); draw('deal'); draw('make'); $('why').textContent = anWhy(); };
-  Object.keys(DIAL_PARTS).forEach(draw); landlordBind(c, () => draw('home')); dialBind(c, k => { draw(k); if (k === 'deal') { draw('make'); $('why').textContent = anWhy(); } });
+  Object.keys(DIAL_PARTS).forEach(draw); landlordBind(c, () => draw('home')); dialBind(c, k => { draw(k); if (k === 'rent') rentFindDraw(c); if (k === 'deal') { draw('make'); $('why').textContent = anWhy(); } });
   sellBind(c, k => { dialShow(c); draw(k); });
 }
 const startHow = tab => tab === 'buy' ? `<p><b>起始點：買方</b>自備款是房價減掉平均貸款。總價到央行的高價住宅門檻（台北 8,000 萬、新北 7,000 萬元，2026/12/18 起）改用上限 4 成，已經不高於 4 成時不變。高價住宅沒有寬限期，只列從第一個月開始還本金的算法。貸款 30 年本息平均攤還，利率用同一季的新承做房貸利率。選行政區時，成數和利率改用該區最近一季的平均，總價的中位數改用該區近四季的中古屋；來源不列不到 10 筆貸款的區，所以不能選。有寬限期時，前 ${GRACE} 年每月只繳利息，之後把全部本金用剩下的 ${30 - GRACE} 年本息平均攤還，總利息是 30 年付出的錢減掉貸款，假設利率不變。建議月收入是月付的 3 倍，有寬限期時用期滿後的月付。總額的仲介費用最大值 2%，直接向建商買則沒有，印花稅和登記費也用最高值。每月的持有費用是房價的 0.5% 除以 12。沒有算裝潢、搬家、保險和銀行手續費。</p>${sellHow}<p><b>起始點：建商</b>房價 ÷（1＋利潤率）÷（1＋利息率）－ 營造、設計、廣告銷售、管理和稅捐＝土地。利息率＝年利率 ×（土地占比＋建物占比的一半）× 年數。費率取範圍的中間值，再用最低和最高算出範圍。坪數和車位用該格局小、中、大三種常見值，不隨總價放大。造價用該價位常見建物的官方單價，乘上一戶連車位的坪數。車位的售價和造價都算在內。高樓蓋得比較久，這裡仍一律用 3 年，利息可能偏低。</p>`
