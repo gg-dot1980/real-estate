@@ -1,0 +1,9 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>台灣房市觀測站</title><link rel="stylesheet" href="taiwan.css?v=0.17.0"></head>
+<body><header><div class="w"><div class="brand"><svg viewBox="0 0 36 36" style="width:32px" aria-hidden="true"><rect width="36" height="36" rx="9" style="fill:#5cc4c8;stroke:none"/><path style="fill:#103e49;stroke:none" d="M7 27V15l6-4v16zm8 0V9l6-4v22zm8 0V14l6 4v9z"/></svg>台灣房市觀測站</div>
+<h1>選一個生活圈，看那裡的房市</h1><p>點地圖上的縣市，或直接從清單選。</p></div></header>
+<main class="w"><section aria-label="地圖"><div class="maps"><svg id="isle" role="group" aria-label="台灣縣市地圖"></svg><figure><div class="seg" id="seg" role="group" aria-label="放大哪一區"></div><svg id="zoom" class="z" role="group"></svg><figcaption>放大左圖虛線範圍</figcaption></figure><div class="far" id="far"></div></div>
+<div id="say" aria-live="polite"></div>
+<div class="key"><span><i style="background:var(--on)"></i>選取的生活圈</span><span><i style="background:var(--in)"></i>其他生活圈的縣市</span><span><i style="background:var(--off)"></i>尚未規劃</span></div></section>
+<section aria-label="生活圈清單"><div class="head"><h2>六個生活圈</h2><button id="loc">使用我的位置</button></div><p id="msg" role="status"></p><ul id="list"></ul></section></main>
+<footer><div class="w">縣市界線：taiwan-atlas。</div></footer>
+<script src="taiwangeo.js?v=0.17.0"></script><script src="taiwan.js?v=0.17.0"></script></body></html>

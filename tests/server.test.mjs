@@ -306,3 +306,15 @@ test('versioned files are kept for a day, only by the matching version', async (
   assert.equal(await cache('/app.js?v=next'), null); assert.equal(await cache('/'), null);
   assert.equal(await cache('/gone.js?v=test', { ASSETS: { fetch: () => new Response('', { status: 404 }) } }), null);
 });
+
+test('page addresses: /taiwan and /taipei-newtaipei serve their files, / is unchanged', async () => {
+  const { env } = setup({ ASSETS: { fetch: r => new Response(new URL(r.url).pathname) } });
+  const get = (p, method = 'GET') => worker.fetch(new Request(BASE + p, { method }), env);
+  for (const [p, file] of [['/taiwan', '/taiwan.html'], ['/taipei-newtaipei', '/index.html'], ['/', '/'], ['/style.css', '/style.css'], ['/taoyuan-hsinchu', '/taoyuan-hsinchu']]) assert.equal(await (await get(p)).text(), file);
+  const slash = await get('/taiwan/?a=1');
+  assert.deepEqual([slash.status, slash.headers.get('location')], [308, '/taiwan?a=1']);
+  // Every open group on the map must have an address here.
+  const open = [...readFileSync(new URL('dist/taiwan.js', root), 'utf8').matchAll(/^\{id:'([\w-]+)'.*ok:1\}/gm)].map(m => m[1]);
+  assert.deepEqual(open, ['taipei-newtaipei']);
+  for (const id of open) assert.equal(await (await get('/' + id)).text(), '/index.html');
+});

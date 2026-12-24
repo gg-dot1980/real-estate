@@ -92,9 +92,17 @@ async function asset(request, env, url) {
   const out = new Response(res.body, res); out.headers.set('cache-control', 'public, max-age=86400'); return out;
 }
 
+// 頁面網址 -> dist/ 的檔案。/ 沒有列在這裡，仍由 ASSETS 直接給 index.html。
+const PAGE = { '/taiwan': '/taiwan.html', '/taipei-newtaipei': '/index.html' };
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname.replace(/\/+$/, '') || '/';
+    if (env.ASSETS && PAGE[path] && ['GET', 'HEAD'].includes(request.method)) {
+      // 頁面用相對路徑讀檔案和 /api，網址結尾多一個斜線會讀錯位置。
+      if (url.pathname !== path) return new Response(null, { status: 308, headers: { location: path + url.search } });
+      return env.ASSETS.fetch(new Request(new URL(PAGE[path], url), request));
+    }
     if (!path.startsWith('/api/')) return env.ASSETS ? await asset(request, env, url) : new Response('Not found', { status: 404 });
     if (!env.HOUSING_DB) return fail(503, 'housing_db_not_bound');
     try {
