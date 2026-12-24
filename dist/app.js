@@ -1,9 +1,9 @@
 'use strict';
 // 市場總覽：地圖、時間軸與各區熱度共用同一組狀態 S。數列取自 /api/v1/series，頁面快照取自 /api/v1/snapshot。
 const $ = id => document.getElementById(id);
-const PAGES = [['analysis', '買賣租賃'], ['overview', '市場總覽'], ['types', '房型價格'], ['index', '價格指數'], ['supply', '供給量'], ['renewal', '都更與社宅'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['buyers', '買方輪廓'], ['land', '公告地價'], ['ages', '屋齡'], ['credit', '房貸與資金'], ['quality', '資料查核']];
+const PAGES = [['analysis', '買賣租賃'], ['overview', '市場總覽'], ['thermo', '市場溫度計'], ['types', '房型價格'], ['index', '價格指數'], ['supply', '供給量'], ['renewal', '都更與社宅'], ['causes', '繼承與法拍'], ['people', '人口與所得'], ['buyers', '買方輪廓'], ['land', '公告地價'], ['ages', '屋齡'], ['credit', '房貸與資金'], ['loans', '各區房貸'], ['quality', '資料查核']];
 // 選單兩層：上排最多五項，有下排分頁的是分類。頁面的網址（#types 等）和分類無關。
-const MENU = [['買賣租賃', ['analysis']], ['市場總覽', ['overview']], ['房價與供給', ['types', 'index', 'land', 'supply', 'renewal', 'ages']], ['買方與資金', ['buyers', 'people', 'credit', 'causes']], ['資料', ['quality']]];
+const MENU = [['買賣租賃', ['analysis']], ['市場總覽', ['overview']], ['房價與供給', ['thermo', 'types', 'index', 'land', 'supply', 'renewal', 'ages']], ['買方與資金', ['buyers', 'people', 'credit', 'loans', 'causes']], ['資料', ['quality']]];
 const CITY = ['新北市', '台北市'];
 // 伺服器以批次序辨識版本（ETag），沒有新批次時瀏覽器只問一次就沿用上次的內容。
 const get = path => fetch('api/v1/' + path).then(r => r.ok ? r.json() : Promise.reject(r.status));
@@ -380,7 +380,7 @@ function quality() {
     + group('公開資料來源', data.sources.map((_, i) => '<div class="line">' + source(i) + '</div>').join(''))
     + (td ? group('已接入分區統計', `<div class="line"><b>台北市 12 區交易件數與總額</b>　<span class="tag">已接入</span><p>${td.periods.map(ym).join('、')}，取自臺北市地政局新聞稿附件，12 區加總與全市一致。</p></div>` + table(['行政區', ym(td.period) + ' 件數', '總額（億元）'], td.rows.map(([n, a, b]) => [n, f(a), b == null ? '—' : b.toFixed(2)]))) : '')
     + (L.presale_cancellations ? group('預售屋解約', `<div class="line"><b>台北市解約申報件數</b>　<span class="tag">已接入</span><p>${ym(L.presale_cancellations.periods[0])}到 ${ym(L.presale_cancellations.periods.at(-1))}，每季一次。行政區從 2025 年第 1 季開始，更早只有全市。</p><small><a target="_blank" rel="noopener" href="https://land.gov.taipei/News.aspx?n=0ABE9F8A3E5B75C2">臺北市政府地政局 預售建案資訊動態季報 ↗</a></small></div><div class="line"><b>新北市解約件數</b>　<span class="tag wait">未接入</span><p>新北市的季報沒有解約件數。內政部的實價登錄下載檔雖有解約欄，但檔案產生後才解約的多半沒有補上，數字會少很多，所以不採用。</p></div>`) : '')
-    + has + (TYPES ? typeQuality() : '') + rentQuality() + (N ? idxQuality() + costQuality() + anQuality() : '') + sup + (W ? renewQuality() : '') + (T ? moveQuality() : '') + (FOLKS ? folkQuality() : '') + (EARN ? earnQuality() : '') + (BUY ? buyQuality() : '') + (G ? landQuality() : '') + (AG ? ageQuality() : '') + (M ? loanQuality() : '') + group('資料缺口', data.gaps.map((_, i) => i || !H ? gap(i) : '').join(''));
+    + has + (TYPES ? typeQuality() : '') + rentQuality() + (N ? idxQuality() + costQuality() + anQuality() : '') + sup + (W ? renewQuality() : '') + (T ? moveQuality() : '') + (FOLKS ? folkQuality() : '') + (EARN ? earnQuality() : '') + (BUY ? buyQuality() : '') + (G ? landQuality() : '') + (AG ? ageQuality() : '') + (M ? loanQuality() : '') + (LH ? laQuality() : '') + group('資料缺口', data.gaps.map((_, i) => i || !H ? gap(i) : '').join(''));
 }
 
 // ---------- 組頁 ----------
@@ -402,13 +402,13 @@ function draw() {
 const FEEDS = {
   prices: d => { H = d; }, rents: d => { R = d; }, types: d => { TYPES = d; }, index: d => { N = d?.series || null; BUILD = d?.costs || null; RENTS = d?.rents?.taipei && d.rents.national ? d.rents : null; },
   supply: d => { U = d?.series || null; NC = d?.newcases && Object.keys(d.newcases).length ? d.newcases : null; }, renewal: d => { W = d; }, transfers: d => { T = d; },
-  people: d => { FOLKS = d; }, income: d => { EARN = d; }, buyers: d => { BUY = d?.series || null; }, land: d => { G = d?.series || null; }, ages: d => { AG = d?.cities || null; }, mortgage: d => { M = d?.series || null; LOANS = d?.districts || null; }, layouts: d => { LAY = d; },
+  people: d => { FOLKS = d; }, income: d => { EARN = d; }, buyers: d => { BUY = d?.series || null; }, land: d => { G = d?.series || null; }, ages: d => { AG = d?.cities || null; }, mortgage: d => { M = d?.series || null; LOANS = d?.districts || null; }, layouts: d => { LAY = d; }, loanareas: d => { LH = d; },
 };
-const NEED = { overview: ['prices', 'rents'], analysis: ['index', 'mortgage', 'transfers', 'supply', 'rents', 'prices', 'layouts'], types: ['types'], index: ['index'], supply: ['supply'], renewal: ['renewal'], causes: ['transfers'], people: ['people', 'income'], buyers: ['buyers'], land: ['land'], ages: ['ages'],
-  credit: ['mortgage', 'supply', 'transfers', 'income'], quality: Object.keys(FEEDS) };
+const NEED = { overview: ['prices', 'rents'], analysis: ['index', 'mortgage', 'transfers', 'supply', 'rents', 'prices', 'layouts'], thermo: ['transfers', 'index', 'supply'], types: ['types'], index: ['index'], supply: ['supply'], renewal: ['renewal'], causes: ['transfers'], people: ['people', 'income'], buyers: ['buyers'], land: ['land'], ages: ['ages'],
+  credit: ['mortgage', 'supply', 'transfers', 'income', 'loanareas'], loans: ['loanareas'], quality: Object.keys(FEEDS) };
 // 買賣租賃要前四個介面都有資料才算得出來，還沒讀完時先列出。
-const BASIS = NEED.analysis.slice(0, 4), must = page => page === 'analysis' ? BASIS : NEED[page].slice(0, 1);
-const HAS = { analysis: () => BASIS.some(n => state[n] !== 'done') || anReady(), types: () => TYPES, index: () => N, supply: () => U, renewal: () => W, causes: () => T, people: () => FOLKS, buyers: () => BUY, land: () => G, ages: () => AG };
+const BASIS = NEED.analysis.slice(0, 4), must = page => page === 'analysis' ? BASIS : page === 'thermo' ? NEED.thermo : NEED[page].slice(0, 1);
+const HAS = { analysis: () => BASIS.some(n => state[n] !== 'done') || anReady(), thermo: () => NEED.thermo.some(n => state[n] !== 'done') || thReady(), types: () => TYPES, index: () => N, supply: () => U, renewal: () => W, causes: () => T, people: () => FOLKS, buyers: () => BUY, land: () => G, ages: () => AG, loans: () => LH };
 const state = {}, jobs = {}; // 各介面：busy 讀取中、done 讀完、failed 讀不到
 let base = location.protocol === 'file:' ? 'off' : 'busy'; // 快照：busy 讀取中、ok 用正式資料、off 用內建快照
 // 還沒讀到的頁先列出，確定沒有資料才拿掉。
@@ -453,9 +453,9 @@ function render() {
     if (lost) $('again').onclick = () => { NEED[page].forEach(n => { if (state[n] === 'failed') delete state[n]; }); render(); };
     return;
   }
-  $('why').textContent = page === 'analysis' ? anWhy() : page === 'types' ? tyWhy() : page === 'index' ? idxWhy() : page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'people' ? folkWhy() : page === 'buyers' ? buyWhy() : page === 'land' ? landWhy() : page === 'ages' ? ageWhy() : page === 'renewal' ? renewWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
-  $('page').innerHTML = page === 'analysis' ? anPage() : page === 'types' ? typePage() : page === 'index' ? idxPage() : page === 'supply' ? supplyPage() : page === 'causes' ? movePage() : page === 'people' ? folkPage() : page === 'buyers' ? buyPage() : page === 'land' ? landPage() : page === 'ages' ? agePage() : page === 'renewal' ? renewPage() : page === 'credit' ? credit() : quality();
-  if (page === 'analysis') anDraw(); else if (page === 'types') typeDraw(); else if (page === 'index') idxDraw(); else if (page === 'supply') supplyDraw(); else if (page === 'causes') moveDraw(); else if (page === 'people') folkDraw(); else if (page === 'buyers') buyDraw(); else if (page === 'land') landDraw(); else if (page === 'ages') ageDraw(); else if (page === 'renewal') renewDraw(); else if (page === 'credit' && M) loanDraw();
+  $('why').textContent = page === 'analysis' ? anWhy() : page === 'thermo' ? thWhy() : page === 'types' ? tyWhy() : page === 'index' ? idxWhy() : page === 'supply' ? supplyWhy() : page === 'causes' ? moveWhy() : page === 'people' ? folkWhy() : page === 'buyers' ? buyWhy() : page === 'land' ? landWhy() : page === 'ages' ? ageWhy() : page === 'loans' ? laWhy() : page === 'renewal' ? renewWhy() : page === 'credit' && M ? loanWhy() : '統計快照，' + data.date;
+  $('page').innerHTML = page === 'analysis' ? anPage() : page === 'thermo' ? thPage() : page === 'types' ? typePage() : page === 'index' ? idxPage() : page === 'supply' ? supplyPage() : page === 'causes' ? movePage() : page === 'people' ? folkPage() : page === 'buyers' ? buyPage() : page === 'land' ? landPage() : page === 'ages' ? agePage() : page === 'loans' ? laPage() : page === 'renewal' ? renewPage() : page === 'credit' ? credit() : quality();
+  if (page === 'analysis') anDraw(); else if (page === 'thermo') thDraw(); else if (page === 'types') typeDraw(); else if (page === 'index') idxDraw(); else if (page === 'supply') supplyDraw(); else if (page === 'causes') moveDraw(); else if (page === 'people') folkDraw(); else if (page === 'buyers') buyDraw(); else if (page === 'land') landDraw(); else if (page === 'ages') ageDraw(); else if (page === 'loans') laDraw(); else if (page === 'renewal') renewDraw(); else if (page === 'credit' && M) loanDraw();
 }
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
 $('sort').onchange = e => { S.sort = e.target.value; heat(); };
