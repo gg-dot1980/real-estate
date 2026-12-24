@@ -8,6 +8,7 @@ export const HOME_SEGMENTS = ['presale','new','existing']; // 預售屋、新成
 export const HOME_FROM = { existing: '2012-08', new: '2020-07', presale: '2021-09' };
 export const homeSegments = period => HOME_SEGMENTS.filter(s => HOME_FROM[s] <= period);
 const PERMIT_KINDS = ['build','use'];
+export const RENT_KINDS = ['room','suite','one','two','three','four']; // 雅房、分租套房、獨立套房或 1 房、2 房、3 房、4 房以上
 export const RENT_SEGMENTS = ['market','social','sublet']; // 一般（房東直租與一般代管）、社會住宅包租代管、一般包租與轉租
 // 建物移轉的登記原因：買賣、拍賣（法拍）、繼承、贈與、夫妻（配偶）贈與。信託、交換、判決等另有項目，不收錄。
 export const CAUSES = ['sale','auction','inherit','gift','spouse'];
@@ -202,6 +203,8 @@ export const METRICS = {
   home_rent4_yield_price: { source: 'moi-lvr', unit: '萬元/坪', period: QUARTER, areas: HOME_AREAS, segments: ['all'], min: 5, max: 500 },
   // 估算值：社會住宅包租代管的租金還原成市價。只做新北（台北誤差太大），只供對照，不計入上面任何一項。
   home_rent4_social: { source: 'moi-lvr', unit: '元/坪', period: QUARTER, areas: NTPC_DISTRICTS, segments: ['all'], min: 200, max: 6000 },
+  // 各區各房型的月租，每期是到該季為止的近 4 季。件數是兩市各房型用到的租約；各區的月租範圍是批次附的 doc，存在 batches.detail，每批整份換掉。
+  home_rent_kinds: { source: 'moi-lvr', unit: '件', period: QUARTER, areas: CITIES, segments: RENT_KINDS, integer: true, complete: true, total: true, min: 0, doc: 'rentkinds' },
 };
 
 export const LIMITS = { bodyBytes: 256 * 1024, rows: 2000, pageSize: 500, clockSkewSec: 300 };

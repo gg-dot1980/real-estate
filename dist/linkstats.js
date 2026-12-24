@@ -155,10 +155,25 @@ const LS = (() => {
   // 房地合一稅（個人、境內居住者，所得稅法第 4 條之 5、第 14 條之 4 與申報作業要點）。[持有到第幾個月（含），稅率 %]。法規改了要改這裡。
   const GAIN = [[24, 45], [60, 35], [120, 20], [Infinity, 15]], HOME = { months: 72, free: 400, rate: 10 };
   // 萬元。cost：買價加買進成本；fee：賣出的實際費用，不到成交價 3% 時可用 3%，最多 30 萬。self：持有期間都自住並設籍。賠錢賣不用繳。
-  // 沒有扣土地漲價總數額（要用公告現值，每間不同），也就沒有另計土地增值稅。
-  function gainTax({ cost, sale, fee, months, self }) {
-    const gain = Math.max(0, sale - cost - Math.max(fee, Math.min(sale * .03, 30)));
+  // rise：土地漲價總數額，已課土地增值稅，要從獲利減掉。「買或租」沒有逐戶的公告現值，不扣也不另計土地增值稅。
+  function gainTax({ cost, sale, fee, months, self, rise = 0 }) {
+    const gain = Math.max(0, sale - cost - Math.max(fee, Math.min(sale * .03, 30)) - rise);
     return self && months >= HOME.months ? Math.max(0, gain - HOME.free) * HOME.rate / 100 : gain * GAIN.find(([m]) => months <= m)[1] / 100;
+  }
+  // 土地增值稅（土地稅法第 33、34 條，財政部速算表）。萬元：now 現在的土地現值，then 前次移轉現值，cpi 物價調整倍數。
+  // 漲價不到調整後前次移轉現值的 1 倍、2 倍、2 倍以上，稅率 20%、30%、40%；[稅率, 累進差額] 依持有超過 20、30、40 年遞減。自用住宅 10%，沒有長期減徵。
+  const LAND_RATE = [[[20, 0], [30, 10], [40, 30]], [[20, 0], [28, 8], [36, 24]], [[20, 0], [27, 7], [34, 21]], [[20, 0], [26, 6], [32, 18]]];
+  function landTax({ now, then, cpi = 1, months, self }) {
+    const base = then * cpi, rise = Math.max(0, now - base), level = rise < base ? 0 : rise < base * 2 ? 1 : 2, [rate, less] = LAND_RATE[[240, 360, 480].filter(m => months > m).length][level];
+    return { base, rise, level, landRate: self ? 10 : rate, landTax: self ? rise * .1 : (rise * rate - base * less) / 100 };
+  }
+  // 貸款還了 months 個月後剩多少，本息平均攤還。
+  const left = (loan, rate, months, term = 30) => { const m = rate / 1200, n = term * 12; return months >= n ? 0 : m ? loan * ((1 + m) ** n - (1 + m) ** months) / ((1 + m) ** n - 1) : loan * (1 - months / n); };
+  // 賣屋實拿，萬元。cost 是買價加買進成本；old 是 2015 年以前買的，只有房屋部分課所得稅（獲利 × 房屋現值占房地現值的比例 × 所得稅率）。
+  function sellNet({ price, cost, debt, months, old, self, landNow, landThen, cpi, house = 0, income = 0, feeRate = 4 }) {
+    const fee = price * feeRate / 100, land = landTax({ now: landNow, then: landThen, cpi, months, self }), gain = price - cost - fee, part = house + landNow > 0 ? house / (house + landNow) : 0;
+    const relief = !old && !!self && months >= HOME.months, incomeTax = old ? Math.max(0, gain) * part * income / 100 : gainTax({ cost, sale: price, fee, months, self, rise: land.rise });
+    return { price, cost, debt, old: !!old, fee, ...land, landNow, landThen, gain, part, relief, rate: GAIN.find(([m]) => months <= m)[1], taxable: Math.max(0, price - cost - Math.max(fee, Math.min(price * .03, 30)) - land.rise), incomeTax, net: price - fee - land.landTax - incomeTax - debt };
   }
   // 住 0 到 years 年，買和租的累計淨成本（萬元，當年的錢）。付出去的錢都加上原本可以賺的投資報酬，買的一邊再扣掉賣房、還清貸款後拿回的錢。
   // x：price 房價萬元、yield 毛投報率、ltv 成數、rate 房貸利率、term 年限、invest 投資報酬、hold 每年持有成本、buyCost、sellCost 買進和賣出的成本占房價 %、rentUp 房租年漲幅、up 房價年漲幅。
@@ -218,5 +233,5 @@ const LS = (() => {
     }
     return out;
   }
-  return { qi, qs, pct, build, relations, BUY, RENTING, difficulty, light, thermo, yields, growth, gainTax, buyOrRent, entry, grace, builder, indexed, corr, monthly, quarterly, rank };
+  return { qi, qs, pct, build, relations, BUY, RENTING, difficulty, light, thermo, yields, growth, gainTax, landTax, left, sellNet, buyOrRent, entry, grace, builder, indexed, corr, monthly, quarterly, rank };
 })();

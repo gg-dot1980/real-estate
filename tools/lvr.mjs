@@ -14,14 +14,14 @@ export const LVR_CURRENT = LVR_BASE + 'Download?type=zip&fileName=lvr_landcsv.zi
 export const LVR_FILES = ['a_lvr_land_a.csv', 'a_lvr_land_b.csv', 'f_lvr_land_a.csv', 'f_lvr_land_b.csv'];
 // _c = 租賃. Same packages, but selected by contract date, one month behind the sales.
 export const LVR_RENT_FILES = ['a_lvr_land_c.csv', 'f_lvr_land_c.csv'];
-const CITY = { a: ['台北市', TAIPEI_DISTRICTS], f: ['新北市', NTPC_DISTRICTS] };
+export const CITY = { a: ['台北市', TAIPEI_DISTRICTS], f: ['新北市', NTPC_DISTRICTS] };
 
-const PING = 3.305785;       // 平方公尺 / 坪
+export const PING = 3.305785;       // 平方公尺 / 坪
 export const NEW_MAX_AGE = 2; // 新成屋：交易日距建築完成日不滿 2 年
 const MIN_AREA = 10;         // 平方公尺；更小的是零碎持分（2015 年 9 月中正區有上百筆 0.02 平方公尺的），不是一間房子
 const SANE = [5, 500];       // 萬元/坪；範圍外視為登錄錯誤，不進單價
 // 不代表市場行情的交易，件數與價格都不計。
-const SPECIAL = /特殊關係|二親等|債權債務|債務抵償|急買急賣|標讓售|協議價購|地清|標售|合建案|瑕疵|凶宅|民情風俗|地上權|持分買賣/;
+export const SPECIAL = /特殊關係|二親等|債權債務|債務抵償|急買急賣|標讓售|協議價購|地清|標售|合建案|瑕疵|凶宅|民情風俗|地上權|持分買賣/;
 const HOME_TYPE = /^(住宅大樓|華廈|公寓|透天厝|套房)/;
 const TYPES = { 住宅大樓: 'tower', 華廈: 'mid', 公寓: 'walkup', 透天厝: 'house', 套房: 'studio' };
 const HANDOVER = /預售屋、或土地及建物分件登記/;
@@ -63,12 +63,12 @@ export function seasonsBetween(fromDate, toDate) {
 // 買賣要登記後才公布。登記截止月往前 4 個月，歷年約 95% 的件數已到齊；更近的月份不發布。
 export const lastLvrPeriod = registeredTo => addMonths(registeredTo.slice(0, 7), -4);
 
-function day(s) { // 民國 YYYMMDD
+export function day(s) { // 民國 YYYMMDD
   const m = /^(\d{2,3})(\d{2})(\d{2})$/.exec(s || ''); if (!m) return null;
   const mm = Math.min(Math.max(+m[2], 1), 12), dd = Math.min(Math.max(+m[3], 1), 28);
   return { ym: `${+m[1] + 1911}-${pad(mm)}`, t: Date.UTC(+m[1] + 1911, mm - 1, dd) };
 }
-const isHome = d => HOME_TYPE.test(d['建物型態']) && (/住/.test(d['主要用途']) || (/^(見其他登記事項|見使用執照)$/.test(d['主要用途']) && +d['建物現況格局-房'] > 0));
+export const isHome = d => HOME_TYPE.test(d['建物型態']) && (/住/.test(d['主要用途']) || (/^(見其他登記事項|見使用執照)$/.test(d['主要用途']) && +d['建物現況格局-房'] > 0));
 
 // 單戶大樓、華廈、公寓的格局與車位，給 layouts.mjs 用。沒填格局時房、衛都是 0。common 是公設比（預售檔沒有主建物面積，是 null）。
 function layoutOf(d, area, carArea, carPrice) {
