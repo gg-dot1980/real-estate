@@ -73,7 +73,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{border:0;background:none;colo
 .r.ty{grid-template-columns:4.2em repeat(4,minmax(0,1fr));min-height:34px;border-bottom:1px solid var(--line);border-radius:0}.typick{padding-top:28px}.tyhb .hb{grid-template-columns:6.6em minmax(0,1fr) 3em}.typick select{max-width:100%}
 @media(max-width:560px){.r.ty{grid-template-columns:3.4em repeat(3,minmax(0,1fr)) 2.8em}.typick select{width:100%}}
 .r.age.buyer{grid-template-columns:4.2em minmax(0,1fr) 6em 5.6em}.r.buyer.h span{white-space:nowrap}.bands th:first-child{width:37%}@media(max-width:560px){.r.age.buyer{grid-template-columns:3.4em minmax(0,1fr) 5.4em 4.6em}}
-.own{margin:14px 0;padding-left:1.2em}.own li{margin:4px 0}
+.taxk{margin-top:12px}.taxk td:first-child{white-space:normal}.taxk th:first-child{width:46%}.own{margin:14px 0;padding-left:1.2em}.own li{margin:4px 0}
 .load{padding:48px 0;color:var(--mute)}.load button{margin-left:10px}
 .est{margin-top:24px;padding:16px 18px;border:2px solid var(--on);border-radius:10px;background:var(--panel)}.est strong{display:block;font-size:22px;line-height:1.35}.est h3{margin-top:10px}.est ul{margin:4px 0 12px;padding-left:1.2em}.est p,.est li{max-width:62em}
 #annet{height:350px}#annet .n rect{fill:var(--panel);stroke:var(--line)}#annet .n text{fill:var(--ink);font-size:16px;font-weight:700;text-anchor:middle}#annet .e{cursor:pointer}#annet .e path{fill:none}#annet .e .hit{stroke:transparent;stroke-width:30}#annet .e text{fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}#annet .e.on text{font-weight:700;font-size:14px}

@@ -1,5 +1,5 @@
 'use strict';
-// 人口與所得頁：每千戶成交量（41 區同一把尺）、人口與家戶變化，取自 /api/v1/people；房價與所得、失業率取自 /api/v1/income（earn 開頭的部分）。
+// 人口與所得頁：每千戶成交量（41 區同一把尺）、人口與家戶變化，取自 /api/v1/people；房價與所得、失業率、房屋稅類別取自 /api/v1/income（earn、tax、own 開頭的部分）。
 // 共用 app.js 的 f、cl、tip、ym、nums、top0、group、table、seg、swatch、geo、CITY，supply.js 的 grow、yh，transfers.js 的 moveSave。
 let FOLKS = null, EARN = null; // 沒有 FOLKS 時不出現這一頁，沒有 EARN 時少了所得那幾段
 const FOLK = { what: 'transfers', year: null, city: 'all', sort: 'rate', cities: ['台北市', '新北市'], few: 50, fewPrice: 100, lines: { households: ['戶數', 'var(--k0)'], people: ['人口', 'var(--k1)'] },
@@ -53,7 +53,8 @@ function folkTable() {
 <p>${r ? `淨遷入是 ${ym(r.from)}到 ${ym(r.to)}遷入減遷出的人數，包含同市其他區，不含在同一區內搬家。` : ''}戶數變化是和 ${ym(FOLKS.points[prev])}相比。戶籍不一定等於實際居住地，學區和設籍福利也會影響遷徙。</p><small><a target="_blank" rel="noopener" href="${FOLKS.moves_url || FOLKS.source_url}">內政部戶政司 ↗</a>　${ym(FOLKS.points.at(-1))}底</small>`);
 }
 // 兩市並排的折線圖，刻度相同。lines(城市) 回傳 [{ name, color, v, say }]；相對變化圖顯示正負號，say 是提示裡的原始數字。
-function folkCharts(kind, T, lines, { step, rel = true }) {
+// cut 是制度改變的第一期：線在這裡斷開並畫虛線，前後不相連；單獨一期畫成圓點。
+function folkCharts(kind, T, lines, { step, rel = true, cut = -1 }) {
   const n = T.length, sets = Object.fromEntries(FOLK.cities.map(c => [c, lines(c)])), vals = Object.values(sets).flatMap(l => l.flatMap(x => nums(x.v)));
   while (vals.length && (Math.max(...vals) - Math.min(0, ...vals)) / step > 8) step *= 2;
   const hi = Math.max(step, Math.ceil(Math.max(...vals) / step) * step), lo = Math.min(0, Math.floor(Math.min(...vals) / step) * step), H = 210, up = 14, dn = 24, lf = 48, rt = 8, pct = (v, d) => (rel ? signed(v, d) : v.toFixed(d)) + '%';
@@ -61,7 +62,8 @@ function folkCharts(kind, T, lines, { step, rel = true }) {
     const set = sets[s.dataset.c], W = Math.max(s.getBoundingClientRect().width, 260), st = (W - lf - rt) / n, x = i => lf + (i + .5) * st, y = v => up + (H - up - dn) * (hi - v) / (hi - lo);
     let g = ''; for (let q = lo; q <= hi; q += step) g += `<line x1="${lf}" x2="${W}" y1="${y(q)}" y2="${y(q)}" stroke="var(--${q ? 'line' : 'mute'})"/><text x="${lf - 6}" y="${y(q) + 4}" text-anchor="end">${pct(q, 0)}</text>`;
     const years = T.map((p, i) => [p, i]).filter(([p]) => p.length === 4 || /(-01|H1)$/.test(p)), skip = Math.ceil(years.length * 40 / (W - lf)); years.forEach(([p, i], j) => { if (j % skip === 0 && lf + i * st < W - 30) g += `<text x="${lf + i * st}" y="${H - 6}">${p.slice(0, 4)}</text>`; });
-    for (const l of set) { let pen = 'M', path = ''; l.v.forEach((v, i) => { if (v == null) { pen = 'M'; return; } path += `${pen}${x(i).toFixed(1)} ${y(v).toFixed(1)}`; pen = 'L'; }); g += `<path d="${path}" fill="none" stroke="${l.color}" stroke-width="2" stroke-linejoin="round"/>`; }
+    for (const l of set) { let pen = 'M', path = ''; l.v.forEach((v, i) => { if (i === cut) pen = 'M'; if (v == null) { pen = 'M'; return; } if (cut >= 0 && (i === cut || l.v[i - 1] == null) && (i + 1 === cut || l.v[i + 1] == null)) g += `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="4" fill="${l.color}"/>`; path += `${pen}${x(i).toFixed(1)} ${y(v).toFixed(1)}`; pen = 'L'; }); g += `<path d="${path}" fill="none" stroke="${l.color}" stroke-width="2" stroke-linejoin="round"/>`; }
+    if (cut > 0) g += `<line x1="${lf + cut * st}" x2="${lf + cut * st}" y1="${up}" y2="${H - dn}" stroke="var(--mute)" stroke-dasharray="4 3"/><text x="${lf + cut * st - 4}" y="${H - dn - 6}" text-anchor="end">新制</text>`;
     s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.innerHTML = g + `<line class="x" y1="${up}" y2="${H - dn}" stroke="var(--mute)" visibility="hidden"/>`;
     const m = s.querySelector('.x');
     s.onpointermove = e => { const i = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - s.getBoundingClientRect().left - lf) / st))); m.setAttribute('x1', x(i)); m.setAttribute('x2', x(i)); m.setAttribute('visibility', 'visible'); tip(e, `<b>${s.dataset.c}</b> ${T[i][4] === 'H' ? yh(T[i]) : ym(T[i])}<br>` + set.map(l => `${l.name} ${l.v[i] == null ? '缺資料' : l.say ? `${l.say(i)}（${pct(l.v[i], 1)}）` : pct(l.v[i], 1)}`).join('<br>')); };
@@ -115,7 +117,31 @@ function earnPage() {
     h += group('房價跑得比收入快嗎', `<p>和 ${a} 年相比，中古屋單價與家庭可支配所得各漲了多少。兩者都沒有扣掉物價。</p><div class="key">${col('中古屋單價', 'var(--k0)')}${col('可支配所得', 'var(--k1)')}</div><div class="cols">${FOLK.cities.map(c => { const p = turn(E.cost(c, b), E.cost(c, a)), q = turn(E.pay(c, b), E.pay(c, a)); return `<div><h3 style="margin-top:16px">${c}</h3><div class="facts"><div><span>${b} 年中古屋單價</span><b>${f(E.cost(c, b))} 萬元/坪</b><span>比 ${a} 年 ${grow(p)}</span></div><div><span>${b} 年每戶可支配所得</span><b>${wanY(E.pay(c, b))}</b><span>比 ${a} 年 ${grow(q)}</span></div></div><svg class="sup" data-t="earn" data-c="${c}" role="img" aria-label="${c}中古屋單價與可支配所得，和 ${a} 年相比的變化"></svg></div>`; }).join('')}</div><p>所得是家庭收支調查的中位數，抽樣調查，單一年度的小幅變動不要太在意。單價是各月中位數依成交件數加權的全年平均，會受當年成交的房屋組成影響。</p><small><a target="_blank" rel="noopener" href="${EARN.survey.source_url}">主計總處家庭收支調查 ↗</a>　${b} 年</small><br><button id="earncsv" style="margin-top:12px">下載每年 CSV</button>`); }
   if (D) h += group('各區的房價與所得漲幅', `<p>${D.from} 年到 ${D.to} 年。最後一欄是房價漲幅減所得漲幅，越高代表房價漲得比當地所得快越多。</p>${`<div class="fit">${table(['行政區', D.to + ' 年所得（萬元）', '所得漲幅', '房價漲幅', '差距（百分點）'], D.rows.map(r => [r.a, (r.now / 10).toFixed(1), grow(r.pay), r.cost == null ? '—' : grow(r.cost), `<b>${signed(r.gap, 1)}</b>`]))}</div>`}<p>所得是綜合所得稅每個申報戶的中位數，依戶籍地計算。它不含免稅和分離課稅的所得，也不等於家庭收入，所以金額不要和上面的可支配所得比較。${D.from} 年以前算法不同，不能接在一起。稅務資料大約晚兩年半公布。中古屋成交任一年不到 ${FOLK.fewPrice} 件的區，不計算房價漲幅。</p><small><a target="_blank" rel="noopener" href="${EARN.tax.source_url}">財政部財政資訊中心 ↗</a>　${D.to} 年</small><br><button id="earntab" style="margin-top:12px">下載這張表 CSV</button>`);
   if (J) { const n = J.periods.length - 1; h += group('失業率', `<div class="cols">${FOLK.cities.map(c => { const v = J.values[c].all, d = v[n - 2] == null ? null : Math.round((v[n] - v[n - 2]) * 10) / 10; return `<div><h3 style="margin-top:16px">${c}</h3><div class="big">${v[n].toFixed(1)}<small>%</small></div><p class="mute">${d == null ? '' : d ? `比去年同期${d > 0 ? '高' : '低'} ${Math.abs(d).toFixed(1)} 個百分點` : '和去年同期相同'}　全國 ${J.values['全國'].all[n].toFixed(1)}%</p><svg class="sup" data-t="jobless" data-c="${c}" role="img" aria-label="${c}失業率，最近一期 ${v[n].toFixed(1)}%"></svg></div>`; }).join('')}</div><p>每半年一個數字，是抽樣調查，兩市差 0.1、0.2 個百分點不算有差別。</p><small><a target="_blank" rel="noopener" href="${J.source_url}">主計總處人力資源調查 ↗</a>　${yh(J.periods[n])}</small>`); }
-  return h + ownPage();
+  return h + taxPage() + ownPage();
+}
+// 自住與非自住房屋（房屋稅使用類別）：2025 年度起自住要設戶籍，前後不能直接比，所以比例圖在那裡斷開，也不算跨越新制的變化。
+const TAXNEW = '2025';
+const TAXK = [['sole', '全國唯一自住', '1%'], ['self', '其他自住，3 戶以內', '1.2%'], ['welfare', '公益出租', '1.2%'], ['rented', '達標出租、繼承共有', '1.5%～2.4%'], ['unsold2', '建商待售，2 年內', '2%～3.6%'], ['unsold', '建商待售，超過 2 年', '2%～4.8%'], ['other', '其他非自住', '2%～4.8%'], ['uncounted', '不計入全國戶數', '依類別']];
+const taxAt = (d, c, k, y) => { const i = d.periods.indexOf(y); return i < 0 ? null : d.values[c][k][i]; };
+const taxShare = (d, c, y) => { const a = taxAt(d, c, 'self', y), b = taxAt(d, c, 'other', y); return a == null || b == null ? null : b / (a + b) * 100; };
+const taxYears = () => { const X = EARN.housetax; return X.cases.periods.filter(y => X.amount.periods.includes(y) && FOLK.cities.every(c => taxShare(X.cases, c, y) != null && taxShare(X.amount, c, y) != null)); };
+const perCase = (n, a) => n ? f(Math.round(a * 1000 / n)) + ' 元' : '—';
+function taxPage() {
+  const X = EARN.housetax, T = X ? taxYears() : []; if (!T.length) return '';
+  const y = T.at(-1), old = T.filter(p => p < TAXNEW).at(-1), fresh = y >= TAXNEW, C = X.cases, A = X.amount, K = X.kinds && [X.kinds.cases, X.kinds.amount].every(d => d.periods.includes(y)) ? X.kinds : null;
+  const head = c => `<div class="facts"><div><span>非自住占住家件數</span><b>${taxShare(C, c, y).toFixed(1)}%</b><span>${fresh ? old ? `新制，舊制 ${old} 年度是 ${taxShare(C, c, old).toFixed(1)}%` : '新制' : ''}</span></div><div><span>非自住占住家稅額</span><b>${taxShare(A, c, y).toFixed(1)}%</b><span>${f(Math.round(taxAt(A, c, 'other', y) / 1e4) / 10)} 億元</span></div><div><span>自住，含公益出租</span><b>${f(taxAt(C, c, 'self', y))} 件</b><span>平均每件 ${perCase(taxAt(C, c, 'self', y), taxAt(A, c, 'self', y))}</span></div><div><span>非自住</span><b>${f(taxAt(C, c, 'other', y))} 件</b><span>平均每件 ${perCase(taxAt(C, c, 'other', y), taxAt(A, c, 'other', y))}</span></div></div>`;
+  const kinds = c => K ? `<div class="fit taxk">${table(['類別與法定稅率', '件數', '平均每件稅額'], TAXK.map(([k, t, r]) => [`${t}<br><span class="mute">${r}</span>`, f(taxAt(K.cases, c, k, y)), perCase(taxAt(K.cases, c, k, y), taxAt(K.amount, c, k, y))]))}</div>` : '';
+  return group('自住與非自住房屋', `<p>${y} 年度的房屋稅，把住家分成自住和非自住。非自住的稅率較高，包括出租、空著和沒有設戶籍的房子。${T.length > 1 ? '線圖是非自住占住家件數的比例。' : ''}</p>${fresh && old ? `<p><b>${TAXNEW} 年度的跳升，不代表突然多了這麼多非自住房屋。</b>新制規定自住要設戶籍，沒設的就改算非自住，所以新制和舊制不能直接比。</p>` : ''}<div class="cols">${FOLK.cities.map(c => `<div><h3 style="margin-top:16px">${c}</h3>${head(c)}${T.length > 1 ? `<svg class="sup" data-t="tax" data-c="${c}" role="img" aria-label="${c}非自住占住家件數的比例，${T[0]} 到 ${y} 年度"></svg>` : ''}${kinds(c)}</div>`).join('')}</div>
+<ul class="own"><li>件數是房屋稅的課稅件數，不等於房屋棟數或戶數。</li><li>免稅的房子沒有再分自住或非自住，不算在比例裡。${y} 年度${FOLK.cities.map(c => `${c}有 ${f(taxAt(C, c, 'exempt', y))} 件`).join('，')}。</li><li>${y} 年度是 ${y - 1} 年 7 月到 ${y} 年 6 月。稅額只有房屋稅，不含地價稅。</li>${K ? '<li>法定稅率是全國的範圍，實際稅率由兩市各自訂定。「全國唯一自住」還要房屋現值在一定金額以下，超過的算在其他自住。每件稅額也受房屋大小、屋齡和地段影響，不只看稅率。</li>' : ''}</ul>
+<small><a target="_blank" rel="noopener" href="${C.source_url}">財政部財政資訊中心 ↗</a>　${y} 年度${fresh ? '　<a target="_blank" rel="noopener" href="https://www.etax.nat.gov.tw/etwmain/announcement/news/PpKgYrM">財政部說明新制 ↗</a>' : ''}</small><br><button id="taxcsv" style="margin-top:12px">下載每年 CSV</button>`);
+}
+function taxDraw() {
+  const X = EARN.housetax; if (!X || !$('taxcsv')) return;
+  const T = taxYears(), C = X.cases, A = X.amount, all = Array.from({ length: +T.at(-1) - +T[0] + 1 }, (_, i) => String(+T[0] + i));
+  if (T.length > 1) folkCharts('tax', all, c => [{ name: '非自住占比', color: 'var(--k1)', v: all.map(y => T.includes(y) ? taxShare(C, c, y) : null) }], { step: 5, rel: false, cut: all.indexOf(TAXNEW) });
+  const names = [['self', '自住含公益出租'], ['other', '非自住']], sub = X.kinds ? TAXK : [], v = (d, c, k, y) => taxAt(d, c, k, y) ?? '';
+  $('taxcsv').onclick = () => moveSave(`house-tax-self-use-${T[0]}-${T.at(-1)}.csv`, [['年度', '制度', '城市', ...names.flatMap(([, t]) => [t + '件數', t + '稅額（千元）']), '非自住占件數%', '免稅件數', ...sub.flatMap(([, t]) => [t.replace('，', '') + '件數', t.replace('，', '') + '稅額（千元）'])],
+    ...T.flatMap(y => FOLK.cities.map(c => [y, y >= TAXNEW ? '新制' : '舊制', c, ...names.flatMap(([k]) => [v(C, c, k, y), v(A, c, k, y)]), taxShare(C, c, y).toFixed(2), v(C, c, 'exempt', y), ...sub.flatMap(([k]) => [v(X.kinds.cases, c, k, y), v(X.kinds.amount, c, k, y)])]))]);
 }
 // 非自住房屋持有人數：兩市各自歸戶，不能相加。戶數只算非自住的房子，所以不稱為多屋族。
 const OWN = [['h1', '1 戶'], ['h2', '2 戶'], ['h3', '3 戶'], ['h4', '4 戶'], ['h5', '5 戶以上']];
@@ -134,7 +160,7 @@ function ownDraw() {
   $('owncsv').onclick = () => moveSave(`non-owner-occupied-home-owners-${O.periods[0]}-${O.periods.at(-1)}.csv`, [['年度', '城市', '合計（人）', ...OWN.map(([, t]) => t)], ...O.periods.flatMap((p, i) => FOLK.cities.map(c => [p, c, ownSum(c, i), ...OWN.map(([k]) => O.values[c][k][i])]))]);
 }
 function earnDraw() {
-  ownDraw();
+  taxDraw(); ownDraw();
   const E = earnBase(), J = EARN.jobless, D = earnRows();
   if (E) {
     const a = E.years[0];
@@ -145,6 +171,6 @@ function earnDraw() {
   if (J) folkCharts('jobless', J.periods, c => [{ name: '失業率', color: 'var(--k1)', v: J.values[c].all }], { step: 1, rel: false });
 }
 function earnQuality() {
-  const line = (n, t, d, org) => d ? `<div class="line"><b>${n}</b>　<span class="tag">已接入</span><p>${t}</p><small><a target="_blank" rel="noopener" href="${d.source_url}">${org} ↗</a></small></div>` : '', { survey: S, tax: T, jobless: J, owners: O } = EARN;
-  return group('所得與就業', line('兩市每戶可支配所得', S && `${ym(S.periods[0])}到 ${ym(S.periods.at(-1))}，每年一次，抽樣調查，沒有行政區數字。`, S, '主計總處') + line('41 區每個申報戶所得', T && `${ym(T.periods[0])}到 ${ym(T.periods.at(-1))}，每年一次。更早的算法不同，不收錄。`, T, '財政部財政資訊中心') + line('兩市失業率', J && `${yh(J.periods[0])}到${yh(J.periods.at(-1))}，每半年一次，沒有行政區數字。`, J, '主計總處') + line('兩市非自住房屋持有人數', O && `${O.periods[0]} 到 ${O.periods.at(-1)} 年度，沒有行政區數字。財政部從 2025 年度起只公布全國數字，不再分縣市。`, O, '財政部財政資訊中心'));
+  const line = (n, t, d, org) => d ? `<div class="line"><b>${n}</b>　<span class="tag">已接入</span><p>${t}</p><small><a target="_blank" rel="noopener" href="${d.source_url}">${org} ↗</a></small></div>` : '', { survey: S, tax: T, jobless: J, owners: O, housetax: X } = EARN, C = X?.cases;
+  return group('所得與就業', line('兩市每戶可支配所得', S && `${ym(S.periods[0])}到 ${ym(S.periods.at(-1))}，每年一次，抽樣調查，沒有行政區數字。`, S, '主計總處') + line('41 區每個申報戶所得', T && `${ym(T.periods[0])}到 ${ym(T.periods.at(-1))}，每年一次。更早的算法不同，不收錄。`, T, '財政部財政資訊中心') + line('兩市失業率', J && `${yh(J.periods[0])}到${yh(J.periods.at(-1))}，每半年一次，沒有行政區數字。`, J, '主計總處') + line('兩市非自住房屋持有人數', O && `${O.periods[0]} 到 ${O.periods.at(-1)} 年度，沒有行政區數字。財政部從 2025 年度起只公布全國數字，不再分縣市。`, O, '財政部財政資訊中心') + line('兩市自住與非自住房屋', C && `${C.periods[0]} 到 ${C.periods.at(-1)} 年度的房屋稅件數與稅額，每年一次，沒有行政區數字。${C.periods.at(-1) >= TAXNEW ? '2025 年度起自住要設戶籍，不能和以前直接比。' : ''}`, C, '財政部財政資訊中心'));
 }

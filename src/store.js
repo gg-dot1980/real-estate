@@ -475,9 +475,10 @@ export async function people(db, env = {}) {
 
 // Income and jobs next to home prices. survey: disposable income per household, both cities and the country. tax: assessed income per filing unit, 41 districts.
 // owners: people holding homes taxed as not owner-occupied, by number of such homes, each city on its own.
+// housetax: cases and tax by house tax category, both cities; kinds: the eight home categories of the rules since the 2025 tax year.
 // price: existing-home unit price per calendar year, the monthly medians weighted by their deals; only years with all twelve months.
 export async function income(db, env = {}) {
-  const { seq, out: { household_income: S, district_income: T, unemployment_rate: J, extra_home_owners: O }, rest: { rows } } = await history(db, ['household_income', 'district_income', 'unemployment_rate', 'extra_home_owners'],
+  const { seq, out: { household_income: S, district_income: T, unemployment_rate: J, extra_home_owners: O, house_tax_cases: C, house_tax_amount: A, home_tax_kind_cases: KC, home_tax_kind_amount: KA }, rest: { rows } } = await history(db, ['household_income', 'district_income', 'unemployment_rate', 'extra_home_owners', 'house_tax_cases', 'house_tax_amount', 'home_tax_kind_cases', 'home_tax_kind_amount'],
     { rows: rowsOf(db, 'home_unit_price', { cols: 'o.area,o.period,o.value,m.sample', where: "AND o.segment='existing'" }) });
   const cells = new Map(rows.map(r => [r.area + '|' + r.period, r])), months = new Set(rows.map(r => r.period)), price = { years: [], values: {}, deals: {} };
   price.years = [...new Set([...months].map(p => p.slice(0, 4)))].sort().filter(y => [...months].filter(p => p.startsWith(y)).length === 12);
@@ -487,7 +488,7 @@ export async function income(db, env = {}) {
     price.values[a].push(n ? +(sum / n).toFixed(2) : null); price.deals[a].push(n);
   }
   const flat = d => d && { periods: d.periods, values: d.values, source_url: d.source_url };
-  return { complete: !!(S || T || J || O), batch_seq: seq, version: env.RE_APP_VERSION || null, survey: flat(S) || null, tax: flat(T) || null, jobless: flat(J) || null, owners: flat(O) || null, price: price.years.length ? price : null };
+  return { complete: !!(S || T || J || O || C), batch_seq: seq, version: env.RE_APP_VERSION || null, survey: flat(S) || null, tax: flat(T) || null, jobless: flat(J) || null, owners: flat(O) || null, housetax: C && A ? { cases: flat(C), amount: flat(A), kinds: KC && KA ? { cases: flat(KC), amount: flat(KA) } : null } : null, price: price.years.length ? price : null };
 }
 
 // Registered buildings by age band, per district, one snapshot a month. Taipei has no undated band: its source files those under 50 years and over.
