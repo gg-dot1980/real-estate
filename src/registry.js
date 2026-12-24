@@ -38,6 +38,11 @@ export const BUYER_GROUPS = {
   buyer_income: { i0: [0, 60], i60: [60, 100], i100: [100, 200], i200: [200, 300], i300: [300] },
   buyer_home_age: { h0: [0, 3], h3: [3, 12], h12: [12, 21], h21: [21, 30], h30: [30] },
 };
+// 房屋稅使用類別。self 自住（含公益出租）、other 非自住住家用、business 營業、half 營業減半、office 醫院診所與事務所、nonhome 非住家非營業、exempt 免稅（只有件數）。
+export const HOUSE_TAX_SEGMENTS = ['self', 'other', 'business', 'half', 'office', 'nonhome', 'exempt'];
+// 2025 年度起的住家用八類，前三類合計是 self，後五類合計是 other：全國單一自住、其他自住、公益出租、出租達租金標準或繼承共有、起造人待銷售 2 年內、超過 2 年、其他非自住、不計入全國戶數。
+export const HOUSE_TAX_NEW = 2025;
+export const HOUSE_TAX_KINDS = ['sole', 'self', 'welfare', 'rented', 'unsold2', 'unsold', 'other', 'uncounted'];
 export const OWNER_SEGMENTS = ['h1', 'h2', 'h3', 'h4', 'h5']; // 持有 1、2、3、4 戶、5 戶以上
 // 建商試算列出的房型格局：'1' 是套房或 1 房（登錄分不出來），其他是「房-衛」。
 export const LAYOUT_KEYS = ['1', '2-1', '2-2', '3-2', '3-3', '4-2', '4-3'];
@@ -59,7 +64,7 @@ export const SOURCES = {
   'ntpc-dbas': { org: '新北市政府主計處', title: '新北市營造工程物價指數', cadence: 'monthly', host: 'data.gov.tw', also: ['data.ntpc.gov.tw'] },
   'dgbas-fies': { org: '行政院主計總處', title: '家庭收支調查', cadence: 'yearly', host: 'www.stat.gov.tw' },
   'dgbas-labour': { org: '行政院主計總處', title: '人力資源調查縣市別失業率', cadence: 'every 6 months', host: 'data.gov.tw' },
-  'fia-tax': { org: '財政部財政資訊中心', title: '綜合所得稅各區所得統計、非自住房屋歸戶統計', cadence: 'yearly', host: 'data.gov.tw', also: ['www.fia.gov.tw'] },
+  'fia-tax': { org: '財政部財政資訊中心', title: '綜合所得稅各區所得統計、非自住房屋歸戶統計、房屋稅使用類別統計', cadence: 'yearly', host: 'data.gov.tw', also: ['www.fia.gov.tw'] },
   'moi-land': { org: '內政部地政司', title: '歷年公告土地現值與公告地價調幅', cadence: 'yearly', host: 'opdadm.moi.gov.tw' },
   'moi-permit': { org: '內政部統計處', title: '核發建築物建造執照與使用執照統計', cadence: 'monthly', host: 'statis.moi.gov.tw' },
   'moi-bulletin': { org: '內政部統計處', title: '內政統計通報：低度使用住宅與待售新成屋', cadence: 'every 6 months', host: 'ws.moi.gov.tw' },
@@ -161,6 +166,11 @@ export const METRICS = {
   // 非自住住家用房屋的持有人數，依在該市持有的戶數。年度 N 是 N-1 年 7 月到 N 年 6 月。不含法人與共有房屋；戶數不含自住的房子。
   // 兩市各自歸戶，同一人在兩市都有就各算一次，不可相加。2025 年度起來源不分縣市。
   extra_home_owners: { source: 'fia-tax', unit: '人', period: YEAR, areas: CITIES, segments: OWNER_SEGMENTS, integer: true, complete: true, min: 0 },
+  // 房屋稅使用類別，年度同上，2015 年度起。2025 年度起自住要設戶籍，self 與 other 不可和以前直接比；kind 是新制的住家用八類，2025 年度起才有。
+  house_tax_cases: { source: 'fia-tax', unit: '件', period: YEAR, areas: CITIES, segments: HOUSE_TAX_SEGMENTS, integer: true, complete: true, total: true, min: 0 },
+  house_tax_amount: { source: 'fia-tax', unit: '千元', period: YEAR, areas: CITIES, segments: HOUSE_TAX_SEGMENTS.filter(s => s !== 'exempt'), integer: true, complete: true, total: true, min: 0 },
+  home_tax_kind_cases: { source: 'fia-tax', unit: '件', period: YEAR, areas: CITIES, segments: HOUSE_TAX_KINDS, integer: true, complete: true, total: true, min: 0 },
+  home_tax_kind_amount: { source: 'fia-tax', unit: '千元', period: YEAR, areas: CITIES, segments: HOUSE_TAX_KINDS, integer: true, complete: true, total: true, min: 0 },
   unemployment_rate: { source: 'dgbas-labour', unit: '%', period: HALF, areas: [...CITIES, '全國'], segments: ['all'], complete: true, min: 0.1, max: 30 },
   // 供給量：來源只到縣市層級，不拆行政區。build 建照（核准興建）、use 使照（完工），只取住宿類（H類）住宅。
   home_permit_floor: { source: 'moi-permit', unit: '平方公尺', period: MONTH, areas: CITIES, segments: PERMIT_KINDS, integer: true, complete: true, min: 0 },

@@ -179,6 +179,11 @@ CG 更新及驗收正式網站，同一排程每天 08:00、20:00 發布及驗�
   - 限制：戶數不含自住的房子，所以標題不用「多屋族」；不含法人與共有房屋；兩市各自歸戶，不可相加。
   - 2025 年度起表 23 與 23-A 只有全國，沒有縣市，2018、2019 年度的年冊沒有這張縣市表。不要改用「房屋稅籍所有人歸戶」（表 23，2024 年度以前），它含所有房屋，並且先按行政區歸戶再加總。
   - 讀 PDF 而不讀 CSV：2023 年度 CSV 的千分位是壞的。擷取 --source owners，檔案為固定清單，已匯入的年度不重抓；首次回補不需 --since（5 批）。需連線 www.fia.gov.tw。若來源恢復分縣市，要在 tools/owners.mjs 加檔案。
+- 自住與非自住房屋（房屋稅使用類別，來源 fia-tax，年度，兩市，2015 年度起）：財政資訊中心「財稅資訊地方稅統計表」表 22（件數）與表 19（稅額，千元），由 /api/v1/income 的 housetax 回傳，顯示在「人口與所得」頁。
+  - house_tax_cases、house_tax_amount：self 自住含公益出租、other 非自住住家用、business、half、office、nonhome，件數另有 exempt 免稅。來源 2023 年度以前把自住與公益出租合成一欄，所以每年都合併。
+  - home_tax_kind_cases、home_tax_kind_amount：2025 年度起的住家用八類，前三類相加是 self，後五類相加是 other。
+  - 2025 年度（2024 年 7 月到 2025 年 6 月）起自住要設戶籍，self 與 other 不可和以前直接比：線圖斷開，頁面不算跨越新制的變化。
+  - 擷取 --source housetax：2015、2016 讀開放資料 CSV，2017 起讀 PDF。解析時核對各欄加總等於合計、每欄占比等於來源印的百分比。固定清單到 2025 年度，更新的年度從財政資訊中心名單頁自動找，版面改變時回報失敗而不寫入。首次回補不需 --since（24 批）。
 - 房價與所得對照由 /api/v1/income 計算，不入庫：中古屋單價是各月中位數依件數加權的全年平均，12 個月齊全的年份才算。頁面只比漲幅，各區任一年不到 100 件不計算。名目值，未扣物價。
 - 擷取：--source people、survey、tax、jobless，預設重讀最新一期並補上新的。首次回補：people 用 --since 2015-01（393 批，約 5 分鐘），survey、tax、jobless 用 --since 2001-01（15、5、51 批）。站台 status 列出指標後才會送。需連線 data.gov.tw、opdadm.moi.gov.tw、statis.moi.gov.tw、www.stat.gov.tw、ws.dgbas.gov.tw、www.fia.gov.tw。
 
