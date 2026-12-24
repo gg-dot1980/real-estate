@@ -481,7 +481,7 @@ const analysisRoutes = rents => ({ index: { complete: true, series: { taipei: id
   layouts: { complete: true, ...JSON.parse(readFileSync(new URL('./fixtures/layouts-202608.json', import.meta.url), 'utf8')).doc },
   prices: { complete: true, range: 'recent', first: {}, periods: am.slice(-24), areas: Object.fromEntries([...['台北市', '新北市'].map((c, k) => [c, { presale: { u: am.slice(-24).map((_, i) => i === 20 ? null : 120 - 45 * k) } }]), ...[['大同區', 1], ['中山區', 2], ['大安區', 3], ['信義區', 0]].map(([a, n]) => [a, { existing: { n: am.slice(-24).map((_, i) => i < 12 ? 9 : n) } }])]) },
   rents: { complete: true, periods: aq.slice(-8), areas: Object.fromEntries(['台北市', '新北市'].map(c => [c, Object.fromEntries([['r', 1500], ['rn', 50], ['t', 40000], ['tn', 50], ['y', 2.4], ['yn', 50], ['p', 80], ['market', 50], ['social', 5], ['sublet', 5]].map(([k, v]) => [k, aq.slice(-8).map((_, i) => i === 7 && 'yp'.includes(k[0]) ? null : v)]))])),
-    ...(rents === 'pooled' && { year: { periods: aq.slice(-4), areas: Object.fromEntries([['台北市', 2.5, 300], ['新北市', 2.5, 300], ['板橋區', 3.2, 60], ['林口區', 1.1, 30], ['三芝區', 5, 12]].map(([a, y, n]) => [a, Object.fromEntries([['r', 1500], ['rn', n], ['t', 40000], ['tn', n], ['y', y], ['yn', n], ['p', 60], ['s', null], ['sn', null]].map(([k, v]) => [k, aq.slice(-4).map((_, i) => i === 3 && 'yp'.includes(k[0]) ? null : v)]))])) } }) } });
+    ...(rents === 'pooled' && { kinds: { period: '2026Q3', ...JSON.parse(readFileSync(new URL('./fixtures/rent-kinds-2026q3.json', import.meta.url), 'utf8')).doc }, year: { periods: aq.slice(-4), areas: Object.fromEntries([['台北市', 2.5, 300], ['新北市', 2.5, 300], ['板橋區', 3.2, 60], ['林口區', 1.1, 30], ['三芝區', 5, 12]].map(([a, y, n]) => [a, Object.fromEntries([['r', 1500], ['rn', n], ['t', 40000], ['tn', n], ['y', y], ['yn', n], ['p', 60], ['s', null], ['sn', null]].map(([k, v]) => [k, aq.slice(-4).map((_, i) => i === 3 && 'yp'.includes(k[0]) ? null : v)]))])) } }) } });
 assert.equal((await menu(p)).includes('買賣租賃'), false);
 // Thermometer: one light per city, an item less where a source is missing, and no page without the presale cases.
 for (const [name, viewport] of [['thermo-wide', { width: 1280, height: 900 }], ['thermo-phone', { width: 360, height: 800 }]]) {
@@ -558,6 +558,16 @@ for (const [name, viewport, rents] of [['analysis-wide', { width: 1280, height: 
   await p.click('#anlist summary'); await p.click('#anlist details button'); assert.match(await text(p, '#andet h3'), /看不出/); assert.equal(await p.$eval('#anlist details', e => e.open), true); await fits(p);
   if (!rents) { assert.equal(await p.$('#antab'), null); continue; }
   await p.click('#ancity [data-k="新北市"]'); assert.equal(await p.getAttribute('[data-dial="deal"] input', 'max'), '14000'); await p.click('#antab [data-k="rent"]'); assert.match(await text(p, '#why'), /全國房租指數.*新北沒有自己的房租指數/); assert.equal(await p.$$eval('#anrent path', l => l.length), 2); assert.equal(await text(p, '[data-say="tenant"]'), '月租 40,000 元，簽約時最多準備 180,000 元，之後每個月 40,000 元。'); await p.click('[data-dial="rent"] [data-by="1"]'); assert.match(await text(p, '[data-say="owner"]'), /^月租 41,000 元/); await p.click('[data-dial="rent"] .mid'); await fits(p);
+  // Homes by rent budget: only with the rents by kind; the slider, the kind, the household and the subsidy all move the districts.
+  assert.equal(await p.$$eval('#rhlist', l => l.length), rents === 'pooled' ? 1 : 0);
+  if (rents === 'pooled') {
+    const budget = v => p.$eval('[data-dial="rent"] input', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }, v), kind = () => p.$eval('#rhkinds [aria-pressed="true"]', e => e.dataset.kind), say = () => text(p, '#rhsay');
+    await budget(25000); assert.equal(await kind(), 'two'); assert.equal(await say(), '每月 25,000 元找 2 房，新北市有 8 區過半的租約在預算內，例如淡水區、汐止區、三峽區。另外 5 區要挑比較便宜的。');
+    await p.check('#rhadd'); assert.match(await say(), /加上補貼找 2 房，新北市有 10 區/); assert.match(await text(p, '#rhsub'), /最多補貼 2,880 元.*11 個較遠的區是 2,400 元/); await fits(p);
+    await p.selectOption('#rhpeople', '3'); assert.equal(await p.$('#rhkids'), null); await p.selectOption('#rhwho', 'baby'); await p.selectOption('#rhkids', '1'); assert.match(await text(p, '#rhsub'), /最多補貼 8,000 元[\s\S]*低於 62,125 元，3 人合計一年低於 223\.6 萬元/);
+    await p.selectOption('#rhpeople', '1'); assert.equal(await p.$eval('#rhwho', e => e.value), 'young'); await p.uncheck('#rhadd');
+    await p.click('#rhkinds [data-kind="four"]'); await budget(5000); assert.equal(await kind(), 'four'); assert.match(await say(), /各區都不容易/); assert.equal(await p.$eval('[data-rhno]', e => e.open), true); await fits(p); await shot(p, name + '-rent');
+  }
   await p.click('#antab [data-k="cmp"]'); assert.equal(await p.$$eval('#angap circle', l => l.length), 7); assert.equal(await p.$eval('.block h2', e => e.textContent), '買和租，哪個比較省'); await fits(p); await shot(p, name + '-cmp');
   // District yields need the four-quarter rents; districts with few leases are left out.
   assert.deepEqual(await p.$$eval('.dr:not(.h)', l => l.map(e => e.textContent.slice(0, 3))), rents === 'pooled' ? ['板橋區', '林口區'] : []);

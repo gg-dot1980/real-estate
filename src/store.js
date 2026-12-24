@@ -1,6 +1,7 @@
 // Housing D1 data access. All SQL is fixed and parameterised.
 import { BUYER_GROUPS, METRICS, SOURCES, LIMITS, TAIPEI_DISTRICTS, NTPC_DISTRICTS, CITIES, HOME_SEGMENTS, HOME_TYPES, RENT_SEGMENTS, CAUSES, AGES } from './registry.js';
 import { layoutProblem } from './layouts.js';
+import { rentKindProblem } from './rentkinds.js';
 import { sha256hex, b64url, b64decode } from './auth.js';
 
 export class InputError extends Error {
@@ -64,7 +65,7 @@ export function validateBatch(b) {
     checks.push({ area: '_batch', segment: 'total', status: Math.abs(summary.expected_total - summary.actual_total) < 1e-6 ? 'ok' : 'invalid',
       reason: `sum ${summary.actual_total} expected ${summary.expected_total}` });
   // A doc is only stored whole, so a bad one is refused instead of recorded.
-  const problem = m.doc === 'layouts' ? layoutProblem(b.doc, rows, b.period) : null; need(!problem, 'bad_doc', problem);
+  const check = { layouts: layoutProblem, rentkinds: rentKindProblem }[m.doc], problem = check ? check(b.doc, rows, b.period) : null; need(!problem, 'bad_doc', problem);
   const verified = checks.every(c => c.status === 'ok');
   return { metric: m, rows, checks, summary, verified };
 }
@@ -525,7 +526,7 @@ const RENT4 = { home_rent4_unit: ['r', 'rn'], home_rent4_total: ['t', 'tn'], hom
 export async function rents(db, env = {}) {
   // The last five years and the current quarter.
   const last5 = `AND o.period>=(SELECT (substr(MAX(period),1,4)-5)||substr(MAX(period),5) FROM batches WHERE metric='home_rentals' AND status='verified')`;
-  const got = await readAll(db, { last: db.prepare(`SELECT ${LAST('home_rentals')} p`), ...Object.fromEntries(['home_rentals', ...Object.keys(RENT), ...Object.keys(RENT4)].map(m => [m, rowsOf(db, m, { cols: SAMPLED, where: last5 })])) });
+  const got = await readAll(db, { last: db.prepare(`SELECT ${LAST('home_rentals')} p`), kinds: db.prepare("SELECT period,detail FROM batches WHERE metric='home_rent_kinds' AND status='verified' ORDER BY period DESC,seq DESC LIMIT 1"), ...Object.fromEntries(['home_rentals', ...Object.keys(RENT), ...Object.keys(RENT4)].map(m => [m, rowsOf(db, m, { cols: SAMPLED, where: last5 })])) });
   const { seq, home_rentals: counts } = got, last = got.last[0].p, q = p => +p.slice(0, 4) * 4 + +p.slice(5) - 1;
   if (!last) return { complete: false, batch_seq: seq };
   const first = Math.min(...counts.map(r => q(r.period))), periods = Array.from({ length: q(last) - first + 1 }, (_, i) => Math.floor((first + i) / 4) + 'Q' + ((first + i) % 4 + 1)), areas = {};
@@ -547,7 +548,8 @@ export async function rents(db, env = {}) {
     }
     year = { periods: k, areas: at };
   }
-  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas, year };
+  const [k] = got.kinds, kinds = k ? { period: k.period, ...JSON.parse(k.detail) } : null; // 各房型月租，只有最新一期
+  return { complete: true, batch_seq: seq, version: env.RE_APP_VERSION || null, periods, areas, year, kinds };
 }
 
 // Existing homes by type, size and age; every period covers the four quarters that end there. Without area: the latest period, one and five years earlier
