@@ -119,6 +119,31 @@ const LS = (() => {
     return list.includes(null) ? null : { K, list };
   }
 
+  // ---------- 市場溫度計 ----------
+  // 0 到 100 分，越高越熱，每 20 分一個燈號。每項先換成「比過去 40 季的多少季熱」，再加權平均。
+  // 成交量和房價有十年以上資料，各算兩份；新案和解約只有幾年，各算一份。解約越多越冷。
+  const LIGHTS = ['cold', 'cool', 'mid', 'warm', 'hot'], light = s => LIGHTS[Math.min(4, Math.floor(s / 20))];
+  // s：{ sale 買賣移轉（季合計）, hpi 房價指數, cases 新申報預售案數, cancel 預售解約件數（可省略） }，都是季 → 值。
+  function thermo(s) {
+    const items = [['sale', 1, 2, year(s.sale)], ['hpi', 1, 2, pct(s.hpi)], ['cases', 1, 1, year(s.cases)], ['cancel', -1, 1, s.cancel]].filter(x => x[3]?.size).map(([id, sign, weight, v]) => ({ id, sign, weight, v })), [sale, hpi] = ['sale', 'hpi'].map(id => items.find(x => x.id === id));
+    if (!sale || !hpi) return null;
+    // 最新一季以成交量為準；其他來源晚公布時，先用它的前一季，再晚就退回前一季的燈號。
+    let K = Math.max(...sale.v.keys()); const last = x => Math.max(...x.v.keys()); K = Math.min(K, last(hpi) + 1);
+    const at = (x, k) => x.v.has(k) ? k : k === K && x.v.has(k - 1) ? k - 1 : null;
+    const pcOf = (x, k, window) => { const j = at(x, k); return j == null ? null : rank(x.v, j, x.sign, window); };
+    const total = (k, { window = WINDOW, skip, equal } = {}) => {
+      const r = items.filter(x => x !== skip).map(x => [equal ? 1 : x.weight, pcOf(x, k, window), x]).filter(q => q[1]);
+      if ([sale, hpi].some(x => x !== skip && !r.some(q => q[2] === x))) return null; // 這兩項是主幹，缺了就不給分
+      const w = r.reduce((a, q) => a + q[0], 0); return w ? r.reduce((a, q) => a + q[0] * q[1].pc, 0) / w : null;
+    };
+    const score = total(K); if (score == null) return null;
+    const hist = []; for (let k = Math.min(...sale.v.keys()); k <= K; k++) { const v = total(k); if (v != null) hist.push([k, v]); }
+    const used = items.map(x => ({ x, r: pcOf(x, K) })).filter(q => q.r), other = [total(K, { equal: true }), total(K, { window: 20 }), ...used.map(q => total(K, { skip: q.x }))].filter(v => v != null);
+    const lo = Math.min(score, ...other), hi = Math.max(score, ...other);
+    return { K, score, light: light(score), lo, hi, robust: light(lo) === light(hi), prev: total(K - 1), year: total(K - 4), hist,
+      items: used.map(({ x, r }) => { const q = at(x, K); return { id: x.id, weight: x.weight, q, late: q !== K, now: x.v.get(q), before: x.v.get(q - 4) ?? null, pc: r.pc, n: r.n, light: light(r.pc) }; }), parts: k => items.map(x => [x.id, pcOf(x, k)?.pc ?? null]).filter(q => q[1] != null) };
+  }
+
   // ---------- 買或租 ----------
   // 實價登錄的投報率只有幾年，更早的用房租指數 ÷ 房價指數往回推，再對齊有實際值的季。
   function yields(s) {
@@ -193,5 +218,5 @@ const LS = (() => {
     }
     return out;
   }
-  return { qi, qs, pct, build, relations, BUY, RENTING, difficulty, yields, growth, gainTax, buyOrRent, entry, grace, builder, indexed, corr, monthly, quarterly, rank };
+  return { qi, qs, pct, build, relations, BUY, RENTING, difficulty, light, thermo, yields, growth, gainTax, buyOrRent, entry, grace, builder, indexed, corr, monthly, quarterly, rank };
 })();

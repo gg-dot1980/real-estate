@@ -120,3 +120,24 @@ test('estimated yield is fitted to the actual quarters; missing data gives no pa
   near(y.est.get(2010 * 4), 4.8); near(y.error, 0); assert.equal(y.n, 4); assert.equal(LS.yields({ ...s, yield: new Map() }), null);
   assert.equal(LS.build({}), null); near(LS.growth(wave(41, i => 1.02 ** (i / 4))), 2, 1e-9);
 });
+
+// ---------- 市場溫度計 ----------
+test('thermometer: weights, five lights, and cancellations count the other way round', () => {
+  assert.deepEqual([0, 19.9, 20, 40, 60, 80, 100].map(LS.light), ['cold', 'cold', 'cool', 'mid', 'warm', 'hot', 'hot']);
+  const up = wave(60, i => 1000 + i), price = wave(60, i => 100 * 1.0002 ** (i * i)), cases = wave(16, i => 10 + i, 2010 * 4 + 44), cancel = wave(16, i => 10 + i, 2010 * 4 + 44), K = 2010 * 4 + 59;
+  const o = LS.thermo({ sale: up, hpi: price, cases, cancel });
+  assert.equal(o.K, K); assert.deepEqual(o.items.map(i => [i.id, i.pc, i.light, i.late]), [['sale', 100, 'hot', false], ['hpi', 100, 'hot', false], ['cases', 100, 'hot', false], ['cancel', 0, 'cold', false]]);
+  near(o.score, 500 / 6); assert.equal(o.light, 'hot'); near(o.lo, 75); near(o.hi, 100); assert.equal(o.robust, false); // 一樣重是 75，拿掉解約是 100
+  const n = LS.thermo({ sale: up, hpi: price, cases }); near(n.score, 100); assert.equal(n.items.length, 3); assert.equal(n.robust, true);
+});
+test('thermometer: a late source lends its previous quarter, only for the newest light, and never further back', () => {
+  const sale = wave(60, i => 1000 + i), full = wave(60, i => 100 * 1.0002 ** (i * i)), cut = n => new Map([...full].slice(0, 60 - n)), cases = wave(20, i => 10 + i, 2010 * 4 + 40), K = 2010 * 4 + 59;
+  const one = LS.thermo({ sale, hpi: cut(1), cases }); assert.equal(one.K, K); assert.deepEqual(one.items.map(i => [i.id, i.q, i.late]), [['sale', K, false], ['hpi', K - 1, true], ['cases', K, false]]);
+  const two = LS.thermo({ sale, hpi: cut(2), cases }); assert.equal(two.K, K - 1); assert.equal(two.items.find(i => i.id === 'hpi').q, K - 2);
+  const gap = new Map(full); gap.delete(K - 10); const g = LS.thermo({ sale, hpi: gap, cases }); assert.equal(g.hist.some(([k]) => k === K - 10), false); assert.equal(g.hist.some(([k]) => k === K - 11), true);
+  assert.equal(LS.thermo({ sale: wave(10, i => i + 1), hpi: wave(10, i => i + 1), cases }), null); // 太短不給燈號
+});
+test('thermometer: the early years carry fewer items', () => {
+  const o = LS.thermo({ sale: wave(60, i => 1000 + i), hpi: wave(60, i => 100 * 1.0002 ** (i * i)), cases: wave(20, i => 10 + i, 2010 * 4 + 40) });
+  assert.deepEqual(o.parts(2010 * 4 + 40).map(p => p[0]), ['sale', 'hpi']); assert.deepEqual(o.parts(o.K).map(p => p[0]), ['sale', 'hpi', 'cases']);
+});

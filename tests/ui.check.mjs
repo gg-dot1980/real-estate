@@ -460,6 +460,21 @@ const analysisRoutes = rents => ({ index: { complete: true, series: { taipei: id
   rents: { complete: true, periods: aq.slice(-8), areas: Object.fromEntries(['台北市', '新北市'].map(c => [c, Object.fromEntries([['r', 1500], ['rn', 50], ['t', 40000], ['tn', 50], ['y', 2.4], ['yn', 50], ['p', 80], ['market', 50], ['social', 5], ['sublet', 5]].map(([k, v]) => [k, aq.slice(-8).map((_, i) => i === 7 && 'yp'.includes(k[0]) ? null : v)]))])),
     ...(rents === 'pooled' && { year: { periods: aq.slice(-4), areas: Object.fromEntries([['台北市', 2.5, 300], ['新北市', 2.5, 300], ['板橋區', 3.2, 60], ['林口區', 1.1, 30], ['三芝區', 5, 12]].map(([a, y, n]) => [a, Object.fromEntries([['r', 1500], ['rn', n], ['t', 40000], ['tn', n], ['y', y], ['yn', n], ['p', 60], ['s', null], ['sn', null]].map(([k, v]) => [k, aq.slice(-4).map((_, i) => i === 3 && 'yp'.includes(k[0]) ? null : v)]))])) } }) } });
 assert.equal((await menu(p)).includes('買賣租賃'), false);
+// Thermometer: one light per city, an item less where a source is missing, and no page without the presale cases.
+for (const [name, viewport] of [['thermo-wide', { width: 1280, height: 900 }], ['thermo-phone', { width: 360, height: 800 }]]) {
+  p = await browser.newPage({ viewport }); p.on('pageerror', e => errors.push(e.message));
+  const routes = analysisRoutes(true), cq = aq.slice(-20), cases = k => ({ unit: '案', periods: cq, values: { 甲區: { all: cq.map((_, i) => k + i) } }, source_url: 'https://plvr.land.moi.gov.tw/' });
+  routes.supply.newcases = { taipei_presale_cases: cases(10), ntpc_presale_list_cases: cases(20) };
+  for (const [k, json] of Object.entries(routes)) await p.route('**/api/v1/' + k, r => r.fulfill({ json }));
+  await p.goto(S + '#thermo'); await p.waitForSelector('#page svg.sup rect'); assert.equal(await text(p, '#h1'), '市場溫度計'); assert.match(await text(p, '#why'), /台北市 \d{4} 年第 \d 季.*是「(冷|偏冷|普通|偏熱|熱)」，新北市/);
+  assert.match(await text(p, '.est strong'), /計算推估，僅供參考/); assert.equal(await p.$$eval('.th', l => l.length), 2); assert.equal(await p.$$eval('.th .ths>div', l => l.length), 6); // no cancellations here
+  await p.hover('#page svg.sup'); assert.match(await text(p, '#tip'), /分成交量 \d+房價 \d+/); await fits(p); await shot(p, name);
+  const [d] = await Promise.all([p.waitForEvent('download'), p.click('#thcsv')]); assert.match(readFileSync(await d.path(), 'utf8'), /城市,季,分數,燈號,成交量分數,房價分數,預售新案分數,預售解約分數\r\n台北市,/);
+  await p.click('#menu button:nth-child(1)'); await p.click('#menu button:nth-child(3)'); assert.equal(await p.evaluate(() => location.hash), '#thermo'); // first page of its category
+}
+p = await browser.newPage({ viewport: { width: 1280, height: 900 } }); p.on('pageerror', e => errors.push(e.message));
+for (const [k, json] of Object.entries(analysisRoutes(true))) await p.route('**/api/v1/' + k, r => r.fulfill({ json }));
+await p.goto(S + '#thermo'); await p.waitForSelector('#annet .e'); assert.equal(await text(p, '#h1'), '買賣租賃');
 // Before the first import of the layouts, the builder and the list of homes stay away and the rest of the page works.
 p = await browser.newPage({ viewport: { width: 360, height: 800 } }); p.on('pageerror', e => errors.push(e.message));
 for (const [k, json] of Object.entries({ ...analysisRoutes(true), layouts: { complete: false } })) await p.route('**/api/v1/' + k, r => r.fulfill({ json }));
