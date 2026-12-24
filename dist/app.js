@@ -404,7 +404,7 @@ const FEEDS = {
   supply: d => { U = d?.series || null; NC = d?.newcases && Object.keys(d.newcases).length ? d.newcases : null; }, renewal: d => { W = d; }, transfers: d => { T = d; },
   people: d => { FOLKS = d; }, income: d => { EARN = d; }, buyers: d => { BUY = d?.series || null; }, land: d => { G = d?.series || null; }, ages: d => { AG = d?.cities || null; }, mortgage: d => { M = d?.series || null; LOANS = d?.districts || null; }, layouts: d => { LAY = d; }, loanareas: d => { LH = d; },
 };
-const NEED = { overview: ['prices', 'rents'], analysis: ['index', 'mortgage', 'transfers', 'supply', 'rents', 'prices', 'layouts'], thermo: ['transfers', 'index', 'supply'], types: ['types'], index: ['index'], supply: ['supply'], renewal: ['renewal'], causes: ['transfers'], people: ['people', 'income'], buyers: ['buyers'], land: ['land'], ages: ['ages'],
+const NEED = { overview: ['prices', 'rents'], analysis: ['index', 'mortgage', 'transfers', 'supply', 'rents', 'prices', 'layouts', 'land'], thermo: ['transfers', 'index', 'supply'], types: ['types'], index: ['index'], supply: ['supply'], renewal: ['renewal'], causes: ['transfers'], people: ['people', 'income'], buyers: ['buyers'], land: ['land'], ages: ['ages'],
   credit: ['mortgage', 'supply', 'transfers', 'income', 'loanareas'], loans: ['loanareas'], quality: Object.keys(FEEDS) };
 // 買賣租賃要前四個介面都有資料才算得出來，還沒讀完時先列出。
 const BASIS = NEED.analysis.slice(0, 4), must = page => page === 'analysis' ? BASIS : page === 'thermo' ? NEED.thermo : NEED[page].slice(0, 1);
