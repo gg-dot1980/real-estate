@@ -4,7 +4,7 @@
 const SELL = { self: true, input: {}, open: false, years: 8,
   // 土地持分中位數（平方公尺）和土地公告現值占總價的 %：近一年中古大樓、華廈、公寓成交，現值用該區都市土地平均推估。做法在 README「賣方實拿」。
   land: { 台北市: { area: 23.4, share: 14.5, n: 7261 }, 新北市: { area: 20.2, share: 10.9, n: 13647 } },
-  house: 40, income: 20, // 只用在 2015 年以前買的房子：房屋評定現值（萬元）、所得稅率 %，都是本站假設
+  income: 12, // 所得稅率 %，本站假設。和房屋評定現值（landlord.js 的 RENT_BASE）一樣，只用在 2015 年以前買的房子
   fields: [['area', '土地持分面積（平方公尺）'], ['now', '現在的公告土地現值（元／平方公尺）'], ['then', '前次移轉現值（元／平方公尺）']], old: [['house', '房屋評定現值（萬元）'], ['income', '所得稅率（%）']] };
 Object.assign(DIAL, {
   held: { min: .5, max: { 台北市: 40, 新北市: 40 }, step: .5, unit: '年', name: '持有多久', back: '回到 8 年' },
@@ -36,7 +36,7 @@ function sellRise(c, year) {
 function sellCpi({ y, m }) { const d = RENTS?.national, v = d?.values.all, i = d ? d.periods.indexOf(`${y}-${String(m).padStart(2, '0')}`) : -1; return i >= 0 && v[i] ? v.findLast(x => x != null) / v[i] : null; }
 function sellGuess(c) {
   const L = SELL.land[c], at = sellFrom(dialAt('held', c)), rise = sellRise(c, at.y), own = SELL.input[c] || {}, area = L.area, use = own.area ?? area, now = dialAt('deal', c) * 1e4 * L.share / 100 / use;
-  return { area, now: Math.round(now), then: Math.round((own.now ?? now) / (rise?.k ?? 1)), house: SELL.house, income: SELL.income, rise };
+  return { area, now: Math.round(now), then: Math.round((own.now ?? now) / (rise?.k ?? 1)), house: RENT_BASE[c].house, income: SELL.income, rise };
 }
 function sellNow(c) {
   const g = sellGuess(c), own = SELL.input[c] || {}, x = Object.fromEntries([...SELL.fields, ...SELL.old].map(([k]) => [k, own[k] ?? g[k]])), held = dialAt('held', c), at = sellFrom(held), cpi = sellCpi(at), buy = dialAt('cost', c), s = anData().C[c];
@@ -96,7 +96,7 @@ function sellBind(c, draw) {
   $('sellform').oninput = e => { const k = e.target.id.slice(3), v = e.target.value === '' ? NaN : +e.target.value, x = SELL.input[c] ||= {}; if (v >= 0 && (k !== 'area' || v > 0) && (k !== 'income' || v <= 100)) x[k] = v; else delete x[k]; draw('held'); };
   $('sellreset').onclick = () => { delete SELL.input[c]; $('sellform').reset(); $('sellform').querySelectorAll('input').forEach(i => { i.value = ''; }); draw('held'); };
 }
-const sellHow = `<p><b>起始點：賣方實拿</b>實拿＝賣價－仲介費 4%－土地增值稅－所得稅－剩餘貸款。買價的估計值用房價指數從賣價往回推，剩餘貸款用買進那一季的平均成數與利率、30 年本息平均攤還。土地漲價＝現在的土地現值－買進時的土地現值×物價調整。一般稅率依漲價是買進時的幾倍，分 20%、30%、40% 三級，持有超過 20、30、40 年，超過 20% 的那部分稅率再減 20%、30%、40%；自住 10%。土地現值沒填時，用全市中位數占總價的比例推估（台北 ${SELL.land.台北市.share}%、新北 ${SELL.land.新北市.share}%），再用歷年調幅往回推，每一戶差很多，中間一半的房子在台北是 8% 到 29%、新北 6% 到 24%。房地合一稅的獲利要再減掉土地漲價，避免重複課稅。2015 年以前買的房子適用舊制，只有房屋部分課所得稅，房屋評定現值 ${SELL.house} 萬元和所得稅率 ${SELL.income}% 是本站假設。</p>`;
+const sellHow = `<p><b>起始點：賣方實拿</b>實拿＝賣價－仲介費 4%－土地增值稅－所得稅－剩餘貸款。買價的估計值用房價指數從賣價往回推，剩餘貸款用買進那一季的平均成數與利率、30 年本息平均攤還。土地漲價＝現在的土地現值－買進時的土地現值×物價調整。一般稅率依漲價是買進時的幾倍，分 20%、30%、40% 三級，持有超過 20、30、40 年，超過 20% 的那部分稅率再減 20%、30%、40%；自住 10%。土地現值沒填時，用全市中位數占總價的比例推估（台北 ${SELL.land.台北市.share}%、新北 ${SELL.land.新北市.share}%），再用歷年調幅往回推，每一戶差很多，中間一半的房子在台北是 8% 到 29%、新北 6% 到 24%。房地合一稅的獲利要再減掉土地漲價，避免重複課稅。2015 年以前買的房子適用舊制，只有房屋部分課所得稅，房屋評定現值用全市自住房屋平均（台北 ${RENT_BASE.台北市.house} 萬、新北 ${RENT_BASE.新北市.house} 萬元），所得稅率 ${SELL.income}% 是本站假設。</p>`;
 function sellRows(c) {
   const r = sellNow(c), one = (n, v, u = '萬元') => [n, v, v, u];
   return [one('賣方：持有多久', r.held, '年'), one('賣方：買價', r.buy), one('賣方：仲介費', r.fee), one('賣方：土地增值稅', r.landTax), one(`賣方：${sellTaxName(r.old)}`, r.incomeTax), one('賣方：還貸款', r.debt), one('賣方：實拿', r.net)];
