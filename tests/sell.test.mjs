@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const LS = vm.runInThisContext(readFileSync(new URL('../dist/linkstats.js', import.meta.url), 'utf8') + '\nLS');
+const LS = vm.runInThisContext(readFileSync(new URL('../web/app/linkstats.js', import.meta.url), 'utf8') + '\nLS');
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`);
 
 test('land value increment tax: three levels, the long-holding table, price adjustment and the own-home rate', () => {

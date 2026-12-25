@@ -244,7 +244,7 @@ async function readAll(db, stmts) {
   return { ...Object.fromEntries(names.map((n, i) => [n, rest[i].results])), seq: head.results[0].s };
 }
 
-// Builds the page snapshot (same shape as dist/data.js) from the two latest verified periods.
+// Builds the page snapshot (same shape as web/app/data.js) from the two latest verified periods.
 export async function snapshot(db, env = {}) {
   const cur = (metric, where = '') => rowsOf(db, metric, { cols: 'o.area,o.period,o.segment,o.value,o.fetched_at,b.source_url', where, order: 'o.period,o.area,o.segment,o.revision' });
   const two = metric => `AND o.period IN (SELECT DISTINCT period FROM batches WHERE metric='${metric}' AND status='verified' ORDER BY period DESC LIMIT 2)`;

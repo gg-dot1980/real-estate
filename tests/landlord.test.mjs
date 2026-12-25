@@ -1,10 +1,14 @@
-// 房東淨投報率（dist/landlord.js 的 LL）：每種出租方式的稅、費用和淨額，用手算的數字核對。
+// 房東淨投報率（web/app/landlord.js 的 LL）：每種出租方式的稅、費用和淨額，用手算的數字核對。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { REGIONS, prelude } from '../tools/site.mjs';
 
-const src = readFileSync(new URL('../dist/landlord.js', import.meta.url), 'utf8'), LL = vm.runInNewContext(src.slice(0, src.indexOf('const RENT_REF')) + '\nLL');
+const src = readFileSync(new URL('../web/app/landlord.js', import.meta.url), 'utf8');
+// 各縣市的稅率由 tools/site.mjs 放在程式前面，這裡用同一份常數。
+const load = key => { const r = REGIONS.find(r => r.key === key); return vm.runInNewContext(`const OPT = {}, S = {};\n${prelude(r, JSON.parse(readFileSync(new URL(`../web/geo/${key}.json`, import.meta.url), 'utf8')))}${src.slice(0, src.indexOf('const RENT_REF'))}\n({ LL, tiers })`, { window: {} }); };
+const { LL } = load('taipei-newtaipei');
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`);
 const x = { city: '台北市', rent: 30000, price: 1500, rate: 12, house: 60, land: 200, tier: 0, filed: true, vacancy: .5, repair: 10000, dues: 0, fee: 10, socialShare: 90, leaseShare: 80 };
 
@@ -36,4 +40,9 @@ test('social housing: lower rent, no fee, repair subsidy; leasing has no empty m
 test('the parts always add up to the market rent, also when nothing is left', () => {
   for (const city of ['台北市', '新北市']) for (const rent of [5000, 20000, 35000, 150000]) for (const o of [{}, { vacancy: 12, dues: 3000 }, { rate: 40, filed: false, tier: 3 }])
     for (const m of LL.all({ ...x, city, rent, ...o })) { near(m.net + m.tax + m.fee + m.upkeep + m.empty + m.less, rent * 12, 1e-5); near(m.tax, m.income + m.house + m.land + m.health); assert.ok(m.income >= 0); }
+});
+test('other cities use their own house tax steps: five steps where the first home has its own rate', () => {
+  const north = load('taoyuan-hsinchu'), south = load('tainan-kaohsiung'), pc = (m, city, filed) => Array.from({ length: m.tiers(city) }, (_, tier) => m.LL.mode('self', { ...x, city, tier, filed }).housePc);
+  assert.deepEqual(pc(north, '桃園市', false), [3.2, 3.8, 4.2, 4.8]); assert.deepEqual(pc(north, '新竹市', false), [2.6, 3.2, 3.2, 3.8, 4.8]);
+  assert.deepEqual(pc(south, '台南市', false), [2.6, 3.8, 4.2, 4.8]); assert.deepEqual(pc(south, '高雄市', true), [1.5, 1.5, 2, 2.4]); assert.equal(south.LL.mode('social', { ...x, city: '高雄市', tier: 0 }).housePc, 1.2);
 });

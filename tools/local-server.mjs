@@ -18,7 +18,7 @@ if (process.argv.includes('--seed')) for (const f of readdirSync(join(root, 'dat
   const r = await importBatch(db, JSON.parse(readFileSync(join(root, 'data/batches', f), 'utf8')));
   console.log(r.batch_id, r.status, r.idempotent_replay ? '(already imported)' : '+' + r.new_revisions);
 }
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8' };
 const ASSETS = { fetch: async req => {
   let p = normalize(new URL(req.url).pathname).replace(/^(\.\.[/\\])+/, '');
   if (p === '/' || p === '') p = '/index.html';

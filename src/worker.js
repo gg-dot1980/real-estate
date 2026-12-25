@@ -1,4 +1,4 @@
-// 雙北房市觀測站 server. Bindings: HOUSING_DB (D1), ASSETS (static dist/),
+// 台灣房市觀測站 server. Bindings: HOUSING_DB (D1), ASSETS (static dist/),
 // RE_DEV_PUBLIC_KEY (secret, Slime DEV Ed25519 public key), optional RE_SITE_HOST, RE_READ_TOKEN, RE_APP_VERSION.
 import { verifyRequest, AuthError } from './auth.js';
 import { importBatch, recordChecks, upsertReleases, listObservations, headSeq, status, snapshot, series, prices, supply, rents, mortgage, loanAreas, buyers, transfers, people, income, land, priceIndex, ages, renewal, types, layouts, InputError } from './store.js';
@@ -92,9 +92,17 @@ async function asset(request, env, url) {
   const out = new Response(res.body, res); out.headers.set('cache-control', 'public, max-age=86400'); return out;
 }
 
+// 全國圖與六個分區共用 dist/index.html，由 dist/main.js 依網址決定內容（名單和 web/regions.json 相同，測試會核對）。
+export const PAGES = ['/taiwan', '/taipei-newtaipei', '/keelung-taipei-newtaipei', '/taipei-newtaipei-taoyuan', '/taoyuan-hsinchu', '/taichung', '/tainan-kaohsiung'];
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname.replace(/\/+$/, '') || '/';
+    if (env.ASSETS && PAGES.includes(path) && ['GET', 'HEAD'].includes(request.method)) {
+      // 頁面用相對路徑讀檔案，網址結尾多一個斜線會讀錯位置。向 ASSETS 要 /，因為有些主機會把 /index.html 再轉走。
+      if (url.pathname !== path) return new Response(null, { status: 308, headers: { location: path + url.search } });
+      return env.ASSETS.fetch(new Request(new URL('/', url), request));
+    }
     if (!path.startsWith('/api/')) return env.ASSETS ? await asset(request, env, url) : new Response('Not found', { status: 404 });
     if (!env.HOUSING_DB) return fail(503, 'housing_db_not_bound');
     try {

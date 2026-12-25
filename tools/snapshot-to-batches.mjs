@@ -1,10 +1,10 @@
-// Converts the manually verified static snapshot (dist/data.js) into import batches
+// Converts the manually verified static snapshot (web/app/data.js) into import batches
 // that keep each figure's original statistical period. Output: data/batches/*.json
-// Usage: node tools/snapshot-to-batches.mjs [dist/data.js] [data/batches]
+// Usage: node tools/snapshot-to-batches.mjs [web/app/data.js] [data/batches]
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import vm from 'node:vm';
 
-const [file = 'dist/data.js', out = 'data/batches'] = process.argv.slice(2);
+const [file = 'web/app/data.js', out = 'data/batches'] = process.argv.slice(2);
 const s = vm.runInNewContext(readFileSync(file, 'utf8') + '\nsnapshot');
 const tag = s.date.replace(/-/g, '');
 const note = `人工核對快照 ${s.date}（dist/data.js）；數值與期別依快照原樣匯入`;

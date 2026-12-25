@@ -58,7 +58,7 @@ test('fetch: built only when the site lists the metric, and a failure is a check
 });
 
 test('subsidy: grade, highest multiplier, income and rent limits of the 2026-10-06 tables', () => {
-  const { sub, reach } = vm.runInNewContext(readFileSync(new URL('../dist/renthomes.js', import.meta.url), 'utf8') + '\n({ sub: subsidyFor, reach: subsidyReach })'), most = o => sub({ city: '台北市', people: 1, who: 'old', ...o }).most;
+  const { sub, reach } = vm.runInNewContext(readFileSync(new URL('../web/app/renthomes.js', import.meta.url), 'utf8') + '\n({ sub: subsidyFor, reach: subsidyReach })'), most = o => sub({ city: '台北市', people: 1, who: 'old', ...o }).most;
   assert.deepEqual([most({ who: 'young' }), most(), most({ weak: 'social' }), most({ who: 'young', weak: 'social' }), most({ weak: 'low' })], [3600, 5000, 6000, 6000, 7000]); // a disadvantaged young single is grade 2
   assert.deepEqual([['wed'], ['wedOld'], ['none']].map(([who]) => most({ people: 2, who })), [7500, 6500, 5000]);
   assert.deepEqual([1, 2, 3, 4].map(kids => most({ people: kids + 1, who: 'kids', kids })), [7000, 8000, 9000, 10000]); assert.deepEqual([1, 2, 3, 4].map(kids => most({ people: kids + 1, who: 'baby', kids })), [10000, 12500, 15000, 17500]);

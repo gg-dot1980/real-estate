@@ -1,0 +1,8 @@
+[
+ {"key":"taipei-newtaipei","name":"雙北","cities":["newtaipei","taipei"],"show":["taipei","newtaipei"]},
+ {"key":"keelung-taipei-newtaipei","name":"基北","cities":["newtaipei","taipei","keelung"],"show":["taipei","newtaipei","keelung"]},
+ {"key":"taipei-newtaipei-taoyuan","name":"北桃","cities":["newtaipei","taipei","taoyuan"],"show":["taipei","newtaipei","taoyuan"]},
+ {"key":"taoyuan-hsinchu","name":"桃竹","cities":["taoyuan","hsinchu","hsinchucounty"],"show":["taoyuan","hsinchu","hsinchucounty"]},
+ {"key":"taichung","name":"台中","cities":["taichung"],"show":["taichung"]},
+ {"key":"tainan-kaohsiung","name":"南高","cities":["tainan","kaohsiung"],"show":["tainan","kaohsiung"]}
+]
