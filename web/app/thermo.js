@@ -17,7 +17,7 @@ function thData() {
 const thReady = () => Object.values(thData()).every(Boolean);
 const thWord = s => TH.lights[LS.light(s)][0], thQ = k => ym(LS.qs(k)), thLamp = k => `<i class="lamp" style="background:${TH.lights[k][1]}"></i>`;
 const thMore = (a, b, up = '多', down = '少') => { const c = rate(b, a, 0); return c == null || isNaN(c) ? '' : flat(c) ? '和一年前差不多' : `比一年前${c > 0 ? up : down} ${Math.abs(c).toFixed(1)}%`; };
-const thSay = { sale: i => [`近一年 ${f(i.now)} 棟`, thMore(i.now, i.before)], hpi: i => [`比一年前${i.now < 0 ? '跌' : '漲'} ${Math.abs(i.now).toFixed(1)}%`, i.before == null ? '' : `一年前是${i.before < 0 ? '跌' : '漲'} ${Math.abs(i.before).toFixed(1)}%`],
+const thSay = { sale: i => [`近一年 ${f(i.now)} 棟`, thMore(i.now, i.before)], hpi: i => [flat(i.now) ? '和一年前差不多' : `比一年前${i.now < 0 ? '跌' : '漲'} ${Math.abs(i.now).toFixed(1)}%`, i.before == null ? '' : flat(i.before) ? '一年前是持平' : `一年前是${i.before < 0 ? '跌' : '漲'} ${Math.abs(i.before).toFixed(1)}%`],
   cases: i => [`近一年 ${f(i.now)} 案`, thMore(i.now, i.before)], cancel: i => [`當季 ${f(i.now)} 件`, i.before == null ? '' : `一年前 ${f(i.before)} 件`] };
 
 function thWhy() {

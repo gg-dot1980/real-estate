@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { coverage, percent } from './coverage.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), read = f => readFileSync(join(root, f), 'utf8'), json = f => JSON.parse(read(f)), J = JSON.stringify;
 export const REGIONS = json('web/regions.json'), CITY = json('web/cities.json');
@@ -72,8 +73,18 @@ export function appCode(region) {
   return `window.startRegion = OPT => {\n${prelude(region, geo)}${wording(code, region, geo.length).replace(/^\/\/ .*$/gm, '')}\n};\n`;
 }
 
+// 全國頁的資料完成度：每個縣市看它所在的第一個分區，由高到低。[代號, 百分比, 沒有的項目, [部分有的項目, 說明]]
+export function completeness() {
+  const rows = Object.keys(CITY).map(c => {
+    const r = REGIONS.find(r => r.cities.includes(c)), geo = json(`web/geo/${r.key}.json`), n = r.cities.indexOf(c), files = {}, feed = f => files[f] ||= json(`dist/data/${r.key}/${f}.json`);
+    const items = coverage(feed, CITY[c].name, KEY[c] || c, geo.filter(g => g.c === n).map(g => g.n));
+    return [c, percent(items), items.filter(i => !i[1]).map(i => i[0]), items.filter(i => i[1] === 0.5).map(i => [i[0], i[2]])];
+  });
+  return rows.sort((a, b) => b[1] - a[1]);
+}
+
 export function build(paths = true) {
-  const out = { 'main.js': read('web/main.js').replace("/*REGIONS*/[]", J(REGIONS.map(r => [r.key, r.name, r.show]))).replace('/*NAMES*/{}', J(Object.fromEntries(Object.entries(CITY).map(([k, c]) => [k, c.name])))), 'style.css': read('web/style.css'), 'data/nation.json': read('web/geo/nation.json') };
+  const out = { 'main.js': read('web/main.js').replace('/*COVER*/[]', J(completeness())).replace("/*REGIONS*/[]", J(REGIONS.map(r => [r.key, r.name, r.show]))).replace('/*NAMES*/{}', J(Object.fromEntries(Object.entries(CITY).map(([k, c]) => [k, c.name])))), 'style.css': read('web/style.css'), 'data/nation.json': read('web/geo/nation.json') };
   out['index.html'] = read('web/index.html').replace('<!--region-->', () => read('web/page.html').trim()).replaceAll('?v=', '?v=' + VERSION).replace('>v0.17<', `>v${VERSION.replace(/\.0$/, '')}<`).replace('<html ', paths ? '<html data-paths ' : '<html ');
   for (const r of REGIONS) { out[`app-${r.key}.js`] = appCode(r); const f = `data/${r.key}/snapshot.json`; out[f] = J({ ...json('dist/' + f), version: VERSION }); }
   return out;

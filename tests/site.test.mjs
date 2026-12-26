@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import worker, { PAGES } from '../src/worker.js';
 import { TAIPEI_DISTRICTS, NTPC_DISTRICTS } from '../src/registry.js';
-import { REGIONS, CITY, build } from '../tools/site.mjs';
+import { REGIONS, CITY, build, completeness } from '../tools/site.mjs';
 
 const root = new URL('../', import.meta.url), read = f => readFileSync(new URL(f, root), 'utf8'), json = f => JSON.parse(read(f));
 const FEEDS = ['ages', 'buyers', 'income', 'index', 'land', 'layouts', 'loanareas', 'mortgage', 'people', 'prices', 'prices-all', 'renewal', 'rents', 'series', 'snapshot', 'supply', 'transfers', 'typeareas', 'types'];
@@ -49,4 +49,14 @@ test('Taoyuan shows its official price index next to our estimate, the same in b
     for (const [n, v] of Object.entries(a[k].values)) { assert.equal(v.length, a[k].periods.length, n); assert.equal(v[0], 100, n); assert.ok(v.every(x => x > 50 && x < 400), n); }
   }
   assert.equal(a.taoyuan.est, true); assert.equal(a.taoyuan_official.values['全市'][a.taoyuan_official.periods.indexOf('2026-09')], 149.79);
+});
+test('data completeness on the national map: nine cities, 27 items, from the files the pages read', () => {
+  const rows = completeness(); assert.equal(rows.length, 9); assert.ok(rows.every((r, i) => !i || rows[i - 1][1] >= r[1]));
+  assert.deepEqual(rows[0], ['taipei', 100, [], []]);
+  for (const [c, p, none, part] of rows) { assert.equal(p, Math.round((27 - none.length - part.length / 2) / 27 * 100), c); assert.ok(part.every(x => x[1]), c + ' lacks a reason'); }
+  assert.ok(read('dist/main.js').includes('COVER = ' + JSON.stringify(rows)));
+});
+test('central social homes are counted for every city outside Taipei and New Taipei', () => {
+  for (const r of REGIONS) { const a = json(`dist/data/${r.key}/renewal.json`).social.central.areas, geo = json(`web/geo/${r.key}.json`);
+    r.cities.forEach((c, i) => assert.ok(geo.filter(g => g.c === i).reduce((s, g) => s + Object.values(a[g.n] || {}).reduce((t, v) => t + v[1], 0), 0) > 0, r.key + ' ' + c)); }
 });
