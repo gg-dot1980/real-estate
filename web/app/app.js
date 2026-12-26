@@ -10,7 +10,7 @@ const MENU = [['我想🔍', ROLES.map(k => ['', [k]])], ['市場總覽', [['各
 const file = k => fetch(DATA + k + '.json').then(r => r.ok ? r.json() : Promise.reject(r.status));
 const get = path => { const [k, q] = path.split('?'); return k === 'types' && q ? file('typeareas').then(d => ({ series: { [decodeURIComponent(q.slice(5))]: d.series[decodeURIComponent(q.slice(5))] || {} } })) : file(k === 'prices' && q ? 'prices-all' : k); };
 let data = snapshot, origin = '內建快照', L = fromSnapshot(snapshot), H = null; // H：實價登錄房價，取自 /api/v1/prices
-const S = { city: START,  topic: 'deal', kind: 'existing', what: 'hu', rent: 'ru', level: 'qty', met: 'mon', at: {}, wide: false, area: null, mode: 'yoy', sort: 'v', find: '', zoom: +!!ZOOMED[CITY[START]] };
+const S = { city: START,  topic: 'deal', kind: 'existing', what: 'hu', rent: 'ru', rk: 'all', level: 'qty', met: 'mon', at: {}, wide: false, area: null, mode: 'yoy', sort: 'v', find: '', zoom: +!!ZOOMED[CITY[START]] };
 
 // ---------- 期別與數字 ----------
 const f = n => n == null ? '—' : n.toLocaleString('zh-TW', { maximumFractionDigits: 2 });
@@ -326,6 +326,7 @@ function side() {
   $('side').innerHTML = h + '<div class="facts">' + facts.map(([t, x, c]) => `<div><span>${t}</span><b class="${c || ''}">${x}</b></div>`).join('') + '</div>' + more;
   if (S.area) $('back').onclick = () => pick(S.area);
   $('side').querySelectorAll('.mv button').forEach(b => { b.onclick = () => pick(b.dataset.a); });
+  $('side').querySelectorAll('.rk').forEach(b => { b.onclick = () => { const k = b.dataset.rk; pickRentKind(k === X.rk ? 'all' : k); $('side').querySelector(`[data-rk="${k}"]`)?.focus({ preventScroll: true }); }; });
 }
 function drawHeat() {
   const strip = X.long && X.k !== 'mon' && X.periods.length > 2, P = X.periods, n = P.length, V = a => P.map((_, i) => val(a, i));
@@ -334,7 +335,7 @@ function drawHeat() {
   rows.sort((a, b) => S.sort === 'n' ? a.localeCompare(b, 'zh-TW') : S.sort === 'd' ? (K(b) > K(a) ? 1 : K(b) < K(a) ? -1 : 0) : (val(b) ?? -1) - (val(a) ?? -1));
   $('heath').textContent = strip ? `各區${n === 60 ? '五年' : X.wide ? ` ${P[0].slice(0, 4)} 年起` : isQ(P[0]) ? ` ${n} 季` : ` ${n} 個月`}熱度` : `${ym(P[I])}各區比較`;
   $('heatn').textContent = strip && X.price ? `顏色是${X.rent ? rolling() ? '每一期' : '每一季' : '每個月'}和該區自己期間平均的差距，藍色較低，橘色較高。點一列看該區。` : strip ? '顏色是每個月和該區自己期間平均的差距，大區小區都看得出冷熱。點一列看該區。' : X.list.every(a => val(a) == null) ? '這一期只有全市數字，沒有各區資料。' : (Y ? '每月移轉沒有分區資料，這裡是全年棟數。' : '') + '點一列看該區。';
-  const max = top0(rows.map(a => val(a))), box = $('heat'), every = Math.ceil(36 / ((box.clientWidth - (innerWidth <= 560 ? 190 : 330)) / n * (isQ(P[0]) ? 4 : 12)));
+  const max = top0(rows.map(a => val(a))), box = $('heat'), money = box.classList.toggle('money', X.k === 'rt'), every = Math.ceil(36 / ((box.clientWidth - (innerWidth <= 560 ? money ? 205 : 190 : 330)) / n * (isQ(P[0]) ? 4 : 12)));
   let h = strip && rows.length ? `<div class="r h"><span></span><div class="yr">${P.map((p, i) => mo(p) === 1 && +p.slice(0, 4) % every === 0 ? `<span style="left:${i / n * 100}%">${p.slice(0, 4)}</span>` : '').join('')}</div><span>${X.rent ? rolling() ? '本期' : '本季' : '本月'}</span><span>比去年</span></div>` : '';
   h += rows.map(a => {
     const l = V(a), m = mean(l), v = val(a), c = X.few ? delta(a) : chg(a);
@@ -359,9 +360,9 @@ function drawHeat() {
   $('hkey').innerHTML = strip && rows.length ? changeKey() : '';
   $('small').textContent = X.none || X.list.every(a => val(a) == null) && !X.price ? `${X.all}各行政區的${X.name}：資料不足。` : !strip ? `右欄${X.vs}${X.few ? '增減的' + X.unit + '數' : ''}。` : low.length && X.price ? `另有 ${low.length} 區超過一半的${X.rent ? '季樣本' : '月份成交'}不到 ${FEW} 件，不畫熱度：${low.join('、')}。` : low.length ? `另有 ${low.length} 區每月平均不到 10 ${X.unit}，不畫熱度，避免一兩棟看起來像大漲大跌。本月：${low.map(a => a + ' ' + f(val(a))).join('、')}。` : '';
   $('export').onclick = () => districts(() => {
-    const q = [...rows, ...low, ...(X.home ? [X.all] : [])], head = X.home ? `${X.name}（${X.unit}）` : `行政區（${X.unit}）`, csv = [[head, ...P], ...q.map(a => [a, ...V(a).map(x => x ?? '')])].map(r => r.join(',')).join('\r\n'), a = document.createElement('a');
+    const q = [...rows, ...low, ...(X.home ? [X.all] : [])], head = X.home ? `${X.name}（${X.unit}）` : `行政區（${X.unit}）`, csv = [[head, ...P], ...q.flatMap(a => [[a, ...V(a).map(x => x ?? '')], ...(X.rk ? [['lo', '25%'], ['hi', '75%']].map(([k, t]) => [`${a}，${t}`, ...P.map(p => kindCell(a, X.rk, p)[k] ?? '')]) : [])])].map(r => r.join(',')).join('\r\n'), a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = (X.rent ? `${FILE[CITY[S.city]]}-${{ ru: 'rent-per-ping', rt: 'monthly-rent', ry: 'gross-yield' }[X.k]}` : X.home ? `${FILE[CITY[S.city]]}-${S.kind}-${{ hu: 'unit-price', ht: 'total-price', hn: 'deals' }[X.k]}` : FILE[CITY[S.city]] + { nt: '-transfers', mon: '-transfers-monthly', tx: '-transactions', amt: '-amount', ann: '-transfers-annual', can: '-presale-cancellations' }[X.k]) + '-' + P[0].replace('-', '') + '-' + P[n - 1].replace('-', '') + '.csv';
+    a.download = (X.rent ? `${FILE[CITY[S.city]]}-${{ ru: 'rent-per-ping', rt: 'monthly-rent', ry: 'gross-yield' }[X.k]}${X.rk ? '-' + X.rk : ''}` : X.home ? `${FILE[CITY[S.city]]}-${S.kind}-${{ hu: 'unit-price', ht: 'total-price', hn: 'deals' }[X.k]}` : FILE[CITY[S.city]] + { nt: '-transfers', mon: '-transfers-monthly', tx: '-transactions', amt: '-amount', ann: '-transfers-annual', can: '-presale-cancellations' }[X.k]) + '-' + P[0].replace('-', '') + '-' + P[n - 1].replace('-', '') + '.csv';
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
 }
@@ -410,9 +411,9 @@ function quality() {
 function draw() {
   tip(); sync();
   seg('city', CITY.map((n, i) => [i, n]), S.city, x => { S.city = +x; S.area = null; S.zoom = +!!ZOOMED[CITY[x]]; draw(); });
-  $('topic').hidden = !H && !R; $('kind').hidden = !X.home || !!X.rent; $('what').hidden = !X.home && isNT();
+  $('topic').hidden = !H && !R; $('kind').hidden = !X.home || !!X.rent && !R.kindYears; $('kind').setAttribute('aria-label', X.rent ? '房型' : '房屋類型'); $('what').hidden = !X.home && isNT();
   if (H || R) seg('topic', [['deal', '交易量'], ...(H ? [['price', '房價']] : []), ...(R ? [['rent', '租金']] : [])], S.topic, x => { S.topic = x; draw(); });
-  if (X.rent) seg('what', Object.entries(RENT).map(([k, r]) => [k, r.tab]), S.rent, x => { S.rent = x; draw(); });
+  if (X.rent) { if (R.kindYears) seg('kind', Object.entries(KIND_TAB), S.rk, pickRentKind); seg('what', Object.entries(RENT).map(([k, r]) => [k, r.tab]), S.rent, x => { S.rent = x; if (x !== 'rt') S.rk = 'all'; draw(); }); }
   else if (X.home) { seg('kind', Object.entries(KIND), S.kind, x => { S.kind = x; draw(); }); seg('what', Object.entries(HOME).map(([k, h]) => [k, h.tab]), S.what, x => { S.what = x; draw(); }); }
   else if (!isNT()) seg('what', ['mon', ...(hasM('nt') ? ['nt'] : []), 'ann', 'tx', 'amt', 'can'].map(m => [m, SPEC[m].tab]), X.k, m => { S.met = m; if (m === 'mon') S.area = null; draw(); });
   $('sort').options[0].textContent = X.pts ? '依本期投報率排序' : X.rent ? '依本期租金排序' : X.price ? '依本期價格排序' : '依本期數量排序';

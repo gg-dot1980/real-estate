@@ -20,8 +20,9 @@ function kindOf(d) {
 }
 
 // One rent CSV → [{ id, pub, city, area, q, kind, rent, ping }]. Null when the file predates the lease-type columns.
-export function parseRentKinds(text, file, pub = '') {
-  const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean), head = lines[0].split(','), [city, districts] = CITY[file[0]], out = [];
+// cities：檔名代號對應的 [縣市, 行政區]。九縣市的檔由 rentkind-years.mjs 讀。
+export function parseRentKinds(text, file, pub = '', cities = CITY) {
+  const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean), head = lines[0].split(','), [city, districts] = cities[file[0]], out = [];
   if (!head.includes('出租型態')) return null;
   for (const h of ['鄉鎮市區', '交易標的', '租賃年月日', '租賃筆棟數', '建物型態', '主要用途', '建物總面積平方公尺', '建物現況格局-房', '總額元', '備註', '編號', '租賃住宅服務']) need(head.includes(h), `${file} lacks column ${h}`);
   for (const line of lines.slice(2)) {
@@ -38,7 +39,7 @@ export function parseRentKinds(text, file, pub = '') {
 
 const at = (sorted, p) => { const i = p * (sorted.length - 1), k = Math.floor(i); return sorted[k] + (i - k) * ((sorted[k + 1] ?? sorted[k]) - sorted[k]); };
 // [筆數, 25%、中位數、75% 的月租, 坪數中位數]，不到 10 筆只留筆數。
-function cell(list) {
+export function cell(list) {
   if (list.length < MIN_CELL) return [list.length];
   const rents = list.map(d => d.rent).sort((a, b) => a - b), ping = list.filter(d => d.ping).map(d => d.ping).sort((a, b) => a - b);
   return [list.length, ...[.25, .5, .75].map(p => Math.round(at(rents, p))), ping.length >= MIN_CELL ? Math.round(at(ping, .5)) : null];
