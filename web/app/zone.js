@@ -64,7 +64,7 @@ function zonePicker() {
   const state = !n ? `還沒選，下面先顯示${AN.city}全市。` : dealsJob === 'failed' ? `讀不到各區的成交資料，下面先顯示${AN.city}全市。<button type="button" data-zone="again">再試一次</button>` : !DEALS ? '正在讀取各區的成交資料…' : '下面的數字都只看所選的區。' + (zoneCities(PICKED).includes('新竹市') ? '新竹市的登錄沒有寫行政區，本站用路名和地段判斷，判斷不出來的案件不算在內。' : '');
   const chips = n > ZONE_CHIPS ? `<p>${zoneCities(PICKED).map(c => { const l = areas(CITY.indexOf(c)), k = l.filter(has).length; return `${c}${k === l.length ? '全部' : ''} ${k} 區`; }).join('、')}</p>` : n ? `<div class="zp">${ZONE.picks.map(a => `<button type="button" data-area="${a}" data-from="top" aria-label="移除${a}">${a} ✕</button>`).join('')}</div>` : '';
   const list = () => CITIES.map(c => { const l = areas(CITY.indexOf(c)), k = l.filter(has).length; return `<details data-city="${c}"${ZONE.open[c] ?? (!n && c === AN.city) ? ' open' : ''}><summary>${c}${k ? `<small>已選 ${k} 區</small>` : ''}</summary><div class="zl" role="group" aria-label="${c}的行政區">${l.map(a => `<button type="button" data-area="${a}" aria-pressed="${has(a)}">${zoneShort(a)}</button>`).join('')}<button type="button" class="zc" data-all="${c}">${k === l.length ? '取消全選' : '全選'}</button></div></details>`; }).join('');
-  const chart = () => `<div class="zv"><div class="seg" id="zoneview" role="group" aria-label="地圖範圍"></div></div><svg id="zonemap" role="group" aria-label="${REGION.name}行政區地圖，點選可複選"></svg><div class="key">${CITIES.length > 1 ? CITIES.map(c => `<span><i style="background:${zoneTint(CITY.indexOf(c))}"></i>${c}</span>`).join('') : ''}<span><i style="background:var(--on)"></i>已選</span></div>`;
+  const chart = () => `<div class="zv"><div class="seg" id="zoneview" role="group" aria-label="地圖範圍"></div></div><svg id="zonemap" role="group" aria-label="${REGION.name}行政區地圖，點選可複選"></svg><div class="key">${CITIES.length > 1 ? CITIES.map(c => `<span><i style="background:${zoneTint(CITY.indexOf(c))}"></i>${c}</span>`).join('') : ''}<span><i style="background:var(--on)"></i>已選</span></div><div class="zz"><button type="button" id="zoneout" aria-label="縮小地圖">－</button><button type="button" id="zonein" aria-label="放大地圖">＋</button><span class="mute">雙指拉開可放大，看到更多區名。放大後可拖動。</span></div>`;
   return `<div class="zone" id="zone"><div class="zt"><div class="seg" id="zonehow" role="group" aria-label="選擇方式"></div><button type="button" data-zone="all"${n === geo.length ? ' disabled' : ''}>全選</button><button type="button" data-zone="clear"${n ? '' : ' disabled'}>清除</button></div><p class="zs" role="status"><b>${n ? `已選 ${n} 區` : `點選行政區，可以${CITIES.length > 1 ? '跨縣市' : ''}複選`}</b>　${state}</p>${chips}${ZONE.how === 'map' ? chart() : list()}</div>`;
 }
 const zoneTint = c => `color-mix(in srgb, ${COLOR[CITY[c]]} 24%, var(--bg))`;
@@ -73,16 +73,103 @@ function zoneBox() {
   if (ZONE.view === 'all') return [0, 0, 640, 600]; if (BOX[ZONE.view]) return BOX[ZONE.view];
   const l = Object.values(BOX), x = Math.min(...l.map(b => b[0])), y = Math.min(...l.map(b => b[1])); return [x, y, Math.max(...l.map(b => b[0] + b[2])) - x, Math.max(...l.map(b => b[1] + b[3])) - y];
 }
-function zoneMap() {
-  const s = $('zonemap'); if (!s) return; const box = zoneBox(), W = s.getBoundingClientRect().width || 330, H = Math.min(W * box[3] / box[2], ZONE_HIGH), k = Math.max(box[2] / W, box[3] / H), fs = 13 * k, put = [], has = a => ZONE.picks.includes(a);
-  seg('zoneview', [...(CITIES.length > 1 ? [['core', '市區']] : []), ...CITIES.map(c => [c, CITIES.length > 1 ? c.slice(0, CITY.filter(n => n.slice(0, 2) === c.slice(0, 2)).length > 1 ? 3 : 2) : '市區']), ['all', '全圖']], ZONE.view === 'core' && CITIES.length === 1 ? CITIES[0] : ZONE.view, v => { ZONE.view = v; zoneMap(); });
-  s.setAttribute('viewBox', box.join(' ')); s.style.height = H + 'px';
-  const tag = g => { // 會重疊或超出畫面的名稱不放，點選後會列在上面
-    const t = short(g.n), x = g.x[0], y = g.x[1] + fs * .35, w = t.length * fs + 4 * k, q = [x - w / 2, y - fs, x + w / 2, y + fs * .3];
-    if (q[0] < box[0] || q[2] > box[0] + box[2] || q[1] < box[1] || q[3] > box[1] + box[3] || put.some(p => p[0] < q[2] && p[2] > q[0] && p[1] < q[3] && p[3] > q[1])) return ''; put.push(q);
-    return `<text class="${has(g.n) ? 'on' : ''}" x="${x}" y="${y}" style="font-size:${fs}px;stroke-width:${3 * k}px">${t}</text>`;
+// 地圖縮放：雙指、按鈕，電腦上按住 Ctrl 滾動。放大後一指（或滑鼠）拖動地圖，沒放大時一指照常捲動頁面。
+// ZONE.at 是縮放後的範圍 [x, y, 寬, 高]，null 是原本的範圍。手勢進行中只改 viewBox，放開才重畫名稱。
+const ZONE_ZOOM = 12;
+function zoneZoom(s, base, full, W) {
+  const lim = [Math.min(base[0], full[0]), Math.min(base[1], full[1]), Math.max(base[0] + base[2], full[0] + full[2]), Math.max(base[1] + base[3], full[1] + full[3])], most = Math.max(base[2], full[2]), least = most / ZONE_ZOOM, held = (v, lo, hi) => hi < lo ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v));
+  const show = () => { const b = ZONE.at || base; s.setAttribute('viewBox', b.join(' ')); s.style.touchAction = free() ? 'none' : ''; $('zonein').disabled = b[2] <= least * 1.01; $('zoneout').disabled = b[2] >= most * .99; };
+  const free = () => ZONE.at && ZONE.at[2] < most * .99, now = () => ZONE.at || base;
+  // 讓地圖上的 p 點留在畫面 (fx, fy) 的比例位置，寬度改成 w。
+  const go = (p, fx, fy, w) => { w = held(w, least, most); const h = w * base[3] / base[2]; ZONE.at = [held(p[0] - fx * w, lim[0], lim[2] - w), held(p[1] - fy * h, lim[1], lim[3] - h), w, h]; if (ZONE.at.every((v, i) => Math.abs(v - base[i]) < base[2] * .01)) ZONE.at = null; show(); };
+  const frac = (x, y) => { const r = s.getBoundingClientRect(); return [(x - r.left) / r.width, (y - r.top) / r.height]; }, spot = ([fx, fy]) => { const b = now(); return [b[0] + fx * b[2], b[1] + fy * b[3]]; };
+  const step = m => { go(spot([.5, .5]), .5, .5, now()[2] * m); zoneMap(); };
+  $('zonein').onclick = () => step(1 / 1.6); $('zoneout').onclick = () => step(1.6);
+  let grip = null, moved = false;
+  const mid = t => { const l = [...t].slice(0, 2), x = l.reduce((a, q) => a + q.clientX, 0) / l.length, y = l.reduce((a, q) => a + q.clientY, 0) / l.length; return { x, y, d: l.length > 1 ? Math.hypot(l[0].clientX - l[1].clientX, l[0].clientY - l[1].clientY) : 0 }; };
+  const take = t => { const m = mid(t); grip = { ...m, p: spot(frac(m.x, m.y)), w: now()[2] }; };
+  s.ontouchstart = e => { if (e.touches.length === 1) moved = false; if (e.touches.length > 1) { e.preventDefault(); moved = true; take(e.touches); } else grip = null, free() && take(e.touches); };
+  s.ontouchmove = e => {
+    if (!grip) return; const m = mid(e.touches); if (!moved && Math.hypot(m.x - grip.x, m.y - grip.y) < 8) return;
+    if (e.cancelable) e.preventDefault(); moved = true; const f = frac(m.x, m.y); go(grip.p, f[0], f[1], m.d && grip.d ? grip.w * grip.d / m.d : grip.w);
   };
-  s.innerHTML = geo.map(g => `<path d="${g.p}" data-area="${g.n}" style="fill:${has(g.n) ? 'var(--on)' : zoneTint(g.c)}" tabindex="0" role="button" aria-pressed="${has(g.n)}" aria-label="${CITY[g.c]}${zoneShort(g.n)}"/>`).join('') + [...geo].sort((a, b) => has(b.n) - has(a.n)).map(tag).join('');
+  s.ontouchend = s.ontouchcancel = e => { if (!moved) { grip = null; return; } if (e.cancelable) e.preventDefault(); if (e.touches.length) return take(e.touches); grip = null; moved = false; zoneMap(); };
+  s.ongesturestart = e => e.preventDefault();
+  s.onwheel = e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const f = frac(e.clientX, e.clientY); go(spot(f), f[0], f[1], now()[2] * Math.exp(Math.max(-60, Math.min(60, e.deltaY)) / 150)); clearTimeout(zoneWait); zoneWait = setTimeout(zoneMap, 120); };
+  s.onmousedown = e => {
+    if (e.button || !free()) return; const m = { x: e.clientX, y: e.clientY }, p = spot(frac(m.x, m.y)), w = now()[2]; let drag = false; e.preventDefault();
+    const move = v => { if (!drag && Math.hypot(v.clientX - m.x, v.clientY - m.y) < 4) return; drag = true; const f = frac(v.clientX, v.clientY); go(p, f[0], f[1], w); };
+    // 拖動結束的那一下不算點選。
+    const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); if (!drag) return; const stop = c => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => { removeEventListener('click', stop, { capture: true }); zoneMap(); }); };
+    addEventListener('mousemove', move); addEventListener('mouseup', up);
+  };
+  show();
+}
+let zoneWait = 0;
+// 地圖上每一區的名稱放哪裡：先放在區內，放不下就縮小，再放不下就用線拉到旁邊的空位。
+// 把畫面切成 3 px 的格子，記下每格屬於哪一區。位置只看範圍和寬度，點選時不會跳動。
+const ZONE_CELL = 3, ZONE_FONT = [13, 12, 11], ZONE_LEAD = 11, ZONE_FAR = [18, 28], ZONE_MANY = 24; // 引線的名稱最遠幾格，引線太多時不拉遠
+const zoneSize = g => g.size ??= Math.abs(g.p.split('M').slice(1).reduce((t, r) => { const l = r.replace(/Z/gi, '').split('L').map(q => q.split(',').map(Number)); return t + l.reduce((u, p, i) => { const q = l[(i + 1) % l.length]; return u + p[0] * q[1] - q[0] * p[1]; }, 0) / 2; }, 0));
+let zoneSpots = {};
+function zoneNames(box, W, H, k) {
+  const id = [box, Math.round(W)].join(); if (zoneSpots[id]) return zoneSpots[id]; if (Object.keys(zoneSpots).length > 30) zoneSpots = {};
+  const w = Math.floor(W / ZONE_CELL), h = Math.floor(H / ZONE_CELL), [x0, y0] = box, own = new Int16Array(w * h).fill(-1);
+  const cells = geo.map((g, i) => { // 逐列填滿多邊形
+    const rings = g.p.split('M').slice(1).map(r => r.replace(/Z/gi, '').split('L').map(q => { const [x, y] = q.split(',').map(Number); return [(x - x0) / k / ZONE_CELL, (y - y0) / k / ZONE_CELL]; })), mine = [];
+    for (let y = 0; y < h; y++) {
+      const cut = []; for (const r of rings) for (let j = 0; j < r.length; j++) { const p = r[j], q = r[(j + 1) % r.length], m = y + .5; if (p[1] > m !== q[1] > m) cut.push(p[0] + (m - p[1]) / (q[1] - p[1]) * (q[0] - p[0])); }
+      cut.sort((a, b) => a - b); for (let j = 0; j + 1 < cut.length; j += 2) for (let x = Math.max(0, Math.ceil(cut[j] - .5)); x < Math.min(w, cut[j + 1] - .5); x++) { own[y * w + x] = i; mine.push([x, y]); }
+    }
+    return mine;
+  });
+  const size = (g, fs) => [(short(g.n).length * fs + 3) / ZONE_CELL, (fs + 3) / ZONE_CELL];
+  const area = (x, y, [bw, bh]) => [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2], inside = q => q[0] >= 0 && q[1] >= 0 && q[2] <= w && q[3] <= h;
+  const part = (q, ok) => { let n = 0, all = 0; for (let y = Math.max(0, Math.round(q[1])); y < Math.min(h, q[3]); y++) for (let x = Math.max(0, Math.round(q[0])); x < Math.min(w, q[2]); x++) { all++; if (ok(own[y * w + x])) n++; } return all ? n / all : 0; };
+  const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  const side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), cross = (a, b, c, d) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+  const through = (a, b, q) => { for (let t = 0; t <= 1; t += .04) { const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t; if (x > q[0] && x < q[2] && y > q[1] && y < q[3]) return true; } return false; };
+  const add = (g, x, y, fs, to, end) => { const real = p => [x0 + p[0] * ZONE_CELL * k, y0 + p[1] * ZONE_CELL * k], [rx, ry] = real([x, y]); out.push({ n: g.n, x: rx, y: ry, fs: fs * k, ...(to ? { to: real(to), end: real(end) } : {}) }); };
+  // 畫面邊緣只露出一小角的區不放名稱。
+  const need = geo.map((g, i) => ({ g, i, mine: cells[i] })).filter(d => { const seen = d.mine.length * ZONE_CELL ** 2; return seen >= 18 && (seen >= 900 || seen > .4 * zoneSize(d.g) / k / k); }).sort((a, b) => a.mine.length - b.mine.length);
+  let put, leads, out, lost, good = null;
+  const layout = fonts => {
+    put = []; leads = []; out = []; lost = 0; let rest = need;
+    for (const fs of fonts) rest = rest.filter(d => {
+      const s = size(d.g, fs), home = [(d.g.x[0] - x0) / k / ZONE_CELL, (d.g.x[1] - y0) / k / ZONE_CELL]; let best = null;
+      for (const [cx, cy] of [...d.mine.map(c => [c[0] + .5, c[1] + .5]), home]) {
+        const q = area(cx, cy, s); if (!inside(q) || put.some(p => hit(p, q))) continue;
+        const cover = part(q, o => o === d.i); if (cover < .8) continue; const v = Math.min(cover, .97) * 60 - Math.hypot(cx - home[0], cy - home[1]); if (!best || v > best.v) best = { v, q, cx, cy };
+      }
+      if (best) { put.push(best.q); add(d.g, best.cx, best.cy, fs); } return !best;
+    });
+    // 其餘用引線，附近沒有空位的等放大後再出現。圓點放在區內最寬的地方，名稱找最近、壓到最少陸地的空位。
+    const dots = rest.map(d => { let best = null; for (const [cx, cy] of d.mine) { let r = 1; while (r < 12 && part([cx - r, cy - r, cx + r + 1, cy + r + 1], o => o === d.i) === 1) r++; const v = r * 10 - Math.hypot(cx - (d.g.x[0] - x0) / k / ZONE_CELL, cy - (d.g.x[1] - y0) / k / ZONE_CELL) / 10; if (!best || v > best.v) best = { v, at: [cx + .5, cy + .5] }; } return { ...d, at: best.at }; });
+    let left = dots;
+    for (const reach of dots.length > ZONE_MANY ? ZONE_FAR.slice(0, 1) : ZONE_FAR) left = left.filter(d => {
+      const s = size(d.g, ZONE_LEAD); let best = null;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const far = Math.hypot(x - d.at[0], y - d.at[1]); if (far > reach || best && far >= best.v) continue;
+        const q = area(x, y, s); if (!inside(q) || put.some(p => hit(p, q)) || dots.some(o => o.at[0] > q[0] - 1 && o.at[0] < q[2] + 1 && o.at[1] > q[1] - 1 && o.at[1] < q[3] + 1)) continue;
+        const end = [Math.max(q[0], Math.min(q[2], d.at[0])), Math.max(q[1], Math.min(q[3], d.at[1]))], v = far + 14 * part(q, o => o >= 0 && o !== d.i); if (best && v >= best.v) continue;
+        if (put.some(p => through(d.at, end, p)) || dots.some(o => o !== d && through(d.at, end, [o.at[0] - 1.5, o.at[1] - 1.5, o.at[0] + 1.5, o.at[1] + 1.5])) || leads.some(l => cross(d.at, end, l[0], l[1]) || through(l[0], l[1], q))) continue; best = { v, q, x, y, end };
+      }
+      if (best) { put.push(best.q); leads.push([d.at, best.end]); add(d.g, best.x, best.y, ZONE_LEAD, d.at, best.end); } return !best;
+    });
+    lost = left.length;
+  };
+  // 有名稱放不下時，整張圖改用小字再排一次，留下名稱較多的。
+  for (const fonts of [ZONE_FONT, ZONE_FONT.slice(-1)]) { layout(fonts); if (!good || lost < good.lost) good = { out, lost }; if (!lost) break; }
+  return zoneSpots[id] = good.out;
+}
+function zoneMap() {
+  const s = $('zonemap'); if (!s) return; const box = zoneBox(), W = s.getBoundingClientRect().width || 330, H = Math.min(W * box[3] / box[2], ZONE_HIGH), fit = b => { const k = Math.max(b[2] / W, b[3] / H); return [b[0] + b[2] / 2 - W * k / 2, b[1] + b[3] / 2 - H * k / 2, W * k, H * k]; }, base = fit(box), full = fit([0, 0, 640, 600]), has = a => ZONE.picks.includes(a);
+  seg('zoneview', [...(CITIES.length > 1 ? [['core', '市區']] : []), ...CITIES.map(c => [c, CITIES.length > 1 ? c.slice(0, CITY.filter(n => n.slice(0, 2) === c.slice(0, 2)).length > 1 ? 3 : 2) : '市區']), ['all', '全圖']], ZONE.view === 'core' && CITIES.length === 1 ? CITIES[0] : ZONE.view, v => { ZONE.view = v; ZONE.at = null; zoneMap(); });
+  s.style.height = H + 'px'; zoneZoom(s, base, full, W); const now = ZONE.at || base, k = now[2] / W;
+  const spots = zoneNames(now, W, H, k), tag = l => { // 引線的名稱也可以點
+    const c = has(l.n) ? 'on' : '', at = v => v.toFixed(2), lead = l.to ? `<path class="zlead" d="M${l.to.map(at)}L${l.end.map(at)}" style="stroke-width:${1.2 * k}px"/><circle class="${c}" cx="${at(l.to[0])}" cy="${at(l.to[1])}" r="${2 * k}"/>` : '';
+    return `${lead}<text class="${c}"${l.to ? ` data-area="${l.n}"` : ''} x="${at(l.x)}" y="${at(l.y + l.fs * .36)}" style="font-size:${at(l.fs)}px;stroke-width:${at(3 * k)}px">${short(l.n)}</text>`;
+  };
+  s.innerHTML = geo.map(g => `<path d="${g.p}" data-area="${g.n}" style="fill:${has(g.n) ? 'var(--on)' : zoneTint(g.c)}" tabindex="0" role="button" aria-pressed="${has(g.n)}" aria-label="${CITY[g.c]}${zoneShort(g.n)}"/>`).join('') + spots.map(tag).join('');
   s.onpointermove = e => { const a = e.target.dataset.area; tip(e, a && e.pointerType === 'mouse' ? `<b>${CITY[geo.find(g => g.n === a).c]}${zoneShort(a)}</b><br>${has(a) ? '已選，再點一下取消' : '點一下加入'}` : ''); }; s.onpointerleave = () => tip();
   s.onkeydown = e => { if (e.target.dataset.area && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } };
 }
@@ -114,7 +201,7 @@ function zoneBind() {
     });
     // 整頁重畫後，按鈕留在手指下方原來的位置。
     const now = $('zone'); if (!from && now) scrollBy(0, now.getBoundingClientRect().bottom - y);
-    if (e.target.closest('path') && e.detail) return; // 用滑鼠或手指點地圖時不必移動焦點
+    if (e.target.closest('#zonemap') && e.detail) return; // 用滑鼠或手指點地圖時不必移動焦點
     (area && !from ? now?.querySelector(`.zl [data-area="${area}"],path[data-area="${area}"]`) : all ? now?.querySelector(`[data-all="${all}"]`) : now?.querySelector(zone ? `[data-zone=${zone === 'all' ? 'clear' : 'all'}]` : '.zp button,[data-zone=all]'))?.focus({ preventScroll: true });
   };
 }
