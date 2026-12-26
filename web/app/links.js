@@ -85,7 +85,7 @@ const anHow = {
 };
 function anPage(page) {
   const c = AN.city, cmp = anRenting() ? anBuyRent(page) : '';
-  const body = { buy: () => startDeal(c) + cmp, sell: () => sellBlock(c), rent: () => rentFind(c) + startLease(c) + cmp, let: () => landlordBlock(c) + startOwner(c), build: () => startMake(c), cmp: anCmp, links: () => anLinks() + (anRenting() ? anRent() : '') }[page]();
+  const body = { buy: () => startDeal(c) + cmp, sell: () => sellBlock(c), rent: () => rentFind(c) + kindRents(c) + startLease(c) + cmp, let: () => landlordBlock(c) + startOwner(c), build: () => startMake(c), cmp: anCmp, links: () => anLinks() + (anRenting() ? anRent() : '') }[page]();
   return `<aside class="est"><strong>計算推估，僅供參考</strong><p>本頁由本站用官方公開資料計算，不是官方公布的數字，也不是投資或購屋建議。<button id="anmore">看計算方式</button></p></aside>
 <div class="pick typick"><div class="seg" id="ancity" role="group" aria-label="城市"></div></div>` + body + anMethod(page) + '<p style="margin:20px 0"><button id="ancsv">下載本頁計算結果 CSV</button></p>';
 }
@@ -323,7 +323,7 @@ function anSave(page) {
       const e = anYield(c).est, d = anDistrictRows(c);
       return [...cmp(), ['季', '推估毛投報率%', '實際毛投報率%', '新承做房貸利率%', '推估差距（百分點）'], ...[...e.keys()].sort((x, y) => x - y).map(k => [q(k), v(e.get(k), 3), s.yield.get(k), s.rate.get(k), s.rate.has(k) ? v(e.get(k) - s.rate.get(k), 3) : '']), ...(d?.rows.length ? [[], ['行政區', `近四季毛投報率%（到${d.p}）`, '件數', '全市房貸利率%'], ...d.rows.map(r => [...r, d.rate])] : [])];
     },
-    buy: () => [...startRows(c, page), ...cmp()], rent: () => [...startRows(c, page), ...rentFindRows(c), ...cmp()],
+    buy: () => [...startRows(c, page), ...cmp()], rent: () => [...startRows(c, page), ...rentFindRows(c), ...kindRentRows(c), ...cmp()],
   }[page] || (() => startRows(c, page));
   moveSave(`housing-${{ buy: 'buying', sell: 'selling', rent: 'renting', let: 'letting', build: 'building', cmp: 'buy-or-rent', links: 'links' }[page]}-${file}.csv`, rows());
 }

@@ -1,4 +1,4 @@
-// 九縣市各房型月租的歷年走勢，寫進 dist/data/<分區>/rents.json 的 kinds（最新一期）和 kindYears（2024Q3 起每一期）。
+// 九縣市各房型月租的歷年走勢，寫進 dist/data/<分區>/rents.json 的 kinds（最新一期）、kindYears（2024Q3 起每一期）和 kindEst（租約太少時的推估）。
 //   node tools/rentkind-years.mjs [下載檔暫存資料夾]     需連線 plvr.land.moi.gov.tw，約 3 分鐘；有暫存資料夾就不重複下載
 // 每期和市場總覽的租金一樣，合併當季和前三季的租約。分類與排除規則同 rentkinds.mjs。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -8,6 +8,7 @@ import { RENT_KINDS } from '../src/registry.js';
 import { unzipText } from './fetch-sources.mjs';
 import { LVR_CURRENT, LVR_HISTORY, LVR_LIST, LVR_SEASON, RENT4_FIRST, assertContiguous, lastFullQuarter, newest, nextQuarter, parseLvrHistory, parseLvrRange, parseRentRange, quarterOf, seasonsBetween, windowStart } from './lvr.mjs';
 import { cell, parseRentKinds } from './rentkinds.mjs';
+import { backtest, kindEstimates } from './rentkind-est.mjs';
 import { addMonths } from './sources.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), json = f => JSON.parse(readFileSync(join(root, f), 'utf8'));
@@ -51,6 +52,15 @@ export function kindYears(leases, periods) {
   return { years: out, latest };
 }
 
+// 各區中古屋單價是全市的幾倍，近 24 個月，依件數加權。不到 5 件不算。取自隨版的 prices.json。
+function priceLevels(areas) {
+  return Object.fromEntries(areas.map(([city, list, key]) => {
+    const d = json(`dist/data/${REGIONS.find(r => r.cities.includes(key)).key}/prices.json`);
+    const mean = a => { const x = d.areas[a]?.existing; let sum = 0, n = 0; for (let i = Math.max(0, d.periods.length - 24); x && i < d.periods.length; i++) if (x.u[i] != null && x.un[i]) { sum += x.u[i] * x.un[i]; n += x.un[i]; } return n >= 5 ? sum / n : null; }, whole = mean(city);
+    return [city, Object.fromEntries(list.map(a => [a, mean(shown(key, a))]).filter(([, v]) => v && whole).map(([a, v]) => [a, v / whole]))];
+  }));
+}
+
 async function main(dir) {
   if (dir) mkdirSync(dir, { recursive: true });
   const get = async (url, name) => {
@@ -78,11 +88,14 @@ async function main(dir) {
   if (cover.from > start) throw new Error(`leases start at ${cover.from}, after ${start}`);
   for (let q = RENT4_FIRST; q <= to; q = nextQuarter(q)) periods.push(q);
   const { years, latest } = kindYears(leases, periods), from = windowStart(to);
+  const areas = Object.entries(cities).map(([l, [city, list]]) => [city, list.filter(a => a !== UNKNOWN), LETTER[l]]), options = { from: quarterOf(from), to, prices: priceLevels(areas) };
+  const est = kindEstimates(leases, areas, options), miss = backtest(leases, areas, options), within = Math.round(100 * miss.filter(x => x <= .2).length / miss.length);
   for (const r of REGIONS) {
     const f = join(root, `dist/data/${r.key}/rents.json`), d = JSON.parse(readFileSync(f, 'utf8')), pick = src => Object.fromEntries(r.cities.flatMap(k => Object.entries(src[CITY[k].name] || {}).map(([a, v]) => [shown(k, a), v])));
     d.kinds = { period: to, from, to: addMonths(from, 11), areas: pick(latest) }; d.kindYears = { periods, areas: pick(years) };
+    d.kindEst = { from: cover.from.slice(0, 7), within, areas: pick(est) }; // within：回測有百分之幾的誤差在 20% 以內
     writeFileSync(f, JSON.stringify(d));
   }
-  console.log(`租約 ${cover.from} 至 ${cover.to}，${periods[0]} 至 ${to}，${RENT_KINDS.length} 種房型，${newest(leases).length} 筆`);
+  console.log(`租約 ${cover.from} 至 ${cover.to}，${periods[0]} 至 ${to}，${RENT_KINDS.length} 種房型，${newest(leases).length} 筆；推估 ${Object.values(est).flatMap(c => Object.values(c)).reduce((s, a) => s + Object.keys(a).length, 0)} 格，回測 ${miss.length} 次，${within}% 誤差在 20% 以內`);
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv[2] && resolve(process.argv[2]));

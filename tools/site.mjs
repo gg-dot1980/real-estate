@@ -11,7 +11,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..'), read = f => re
 export const REGIONS = json('web/regions.json'), CITY = json('web/cities.json');
 const VERSION = json('package.json').version;
 // 載入順序有關係：後面的檔案用到前面的常數。
-const ORDER = 'data rent supply newcases transfers people land priceindex costs ages renewal types buyers mortgage loans want linkstats start renthomes landlord sell links thermo app'.split(' ');
+const ORDER = 'data rent supply newcases transfers people land priceindex costs ages renewal types buyers mortgage loans want linkstats start renthomes kindrents landlord sell links thermo app'.split(' ');
 const KEY = { taipei: 'taipei', newtaipei: 'ntpc' }; // 資料數列名稱的開頭，其他縣市用自己的代號
 const OFFICIAL = ['taipei', 'newtaipei', 'tainan']; // 有自己的官方房價指數，其他縣市用本站推估
 const SMALL = ['taipei', 'keelung', 'hsinchu']; // 面積小，地圖一開始就放大
