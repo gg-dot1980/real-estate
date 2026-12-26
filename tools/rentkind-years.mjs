@@ -12,8 +12,9 @@ import { addMonths } from './sources.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), json = f => JSON.parse(readFileSync(join(root, f), 'utf8'));
 const LETTER = { a: 'taipei', f: 'newtaipei', c: 'keelung', h: 'taoyuan', o: 'hsinchu', j: 'hsinchucounty', b: 'taichung', d: 'tainan', e: 'kaohsiung' };
-const REGIONS = json('web/regions.json'), CITY = json('web/cities.json'), UNKNOWN = '不明';
-const shown = (key, area) => key === 'keelung' && area !== CITY[key].name ? '基隆' + area : area; // 基隆的區名和台北重複，網站上加「基隆」
+const REGIONS = json('web/regions.json'), CITY = json('web/cities.json');
+export const UNKNOWN = '不明';
+export const shown = (key, area) => key === 'keelung' && area !== CITY[key].name ? '基隆' + area : area; // 基隆的區名和台北重複，網站上加「基隆」
 
 // 檔名代號 → [縣市, 行政區]，行政區取自地圖。
 export function lvrCities() {
@@ -25,15 +26,29 @@ export function lvrCities() {
 
 // 新竹市的檔只寫「新竹市」，沒有行政區，用路名判斷；路名跨區或對不到的只算進全市。
 // tools/hsinchu-roads.json 由內政部「全國路名資料」整理，跨行政區的路名是空字串。
-export function hsinchuDistricts(text, roads) {
-  const names = Object.keys(roads).sort((a, b) => b.length - a.length), own = ['東區', '北區', '香山區'];
-  const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/), at = lines[0].split(',').findIndex(h => h.includes('門牌'));
+const HSINCHU = ['東區', '北區', '香山區'];
+export function hsinchuArea(address, roads, names = Object.keys(roads).sort((a, b) => b.length - a.length)) {
+  const a = address.normalize('NFKC').replace(/\s/g, '').replace(/^(新竹市)+/, ''), rest = a.replace(/^.{1,3}里(\d+鄰)?/, '');
+  return HSINCHU.find(d => a.startsWith(d)) || roads[names.find(n => a.startsWith(n)) ?? names.find(n => rest.startsWith(n))] || UNKNOWN;
+}
+// land 是同一包的土地檔（編號、土地位置）。給了 land 和 sections，路名判斷不出來時再看地段。
+export function hsinchuDistricts(text, roads, land, sections = {}) {
+  const names = Object.keys(roads).sort((a, b) => b.length - a.length), own = new Map(), bare = t => t.replace(/[\d０-９].*$/, '').trim();
+  const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/), head = lines[0].split(','), at = head.findIndex(h => h.includes('門牌')), id = head.indexOf('編號');
+  if (land) for (const l of land.split(/\r?\n/).slice(2)) { const [k, place] = l.split(','), d = place && sections[bare(place)]; if (d) own.set(k, (own.get(k) || new Set()).add(d)); }
   return lines.map((line, i) => {
     if (i < 2 || !line) return line;
-    const v = line.split(','); if (own.includes(v[0])) return line;
-    const a = v[at].normalize('NFKC').replace(/\s/g, '').replace(/^(新竹市)+/, ''), rest = a.replace(/^.{1,3}里(\d+鄰)?/, '');
-    v[0] = own.find(d => a.startsWith(d)) || roads[names.find(n => a.startsWith(n)) ?? names.find(n => rest.startsWith(n))] || UNKNOWN;
-    return v.join(',');
+    const v = line.split(','); if (HSINCHU.includes(v[0])) return line;
+    v[0] = hsinchuArea(v[at], roads, names); const by = own.get(v[id]); if (v[0] === UNKNOWN && by?.size === 1) v[0] = [...by][0]; return v.join(',');
+  }).join('\n');
+}
+
+// 預售備查建案清冊：先看路名，再看基地的地段（tools/hsinchu-sections.json，由實價登錄同時寫了路名和地段的案件整理），最後看文字裡有沒有寫行政區。
+export function hsinchuCases(text, roads, sections) {
+  return String(text).split('\n').map(line => {
+    if (!line.startsWith('新竹市,')) return line;
+    const road = hsinchuArea(line.split(',')[2] || '', roads), own = new Set([...line.matchAll(/([^,;、\d\s]{2,4}段(?:.小段)?)\s*[\d０-９]/g)].map(m => sections[m[1]]).filter(Boolean));
+    return (road !== UNKNOWN ? road : own.size === 1 ? [...own][0] : line.match(/東區|北區|香山區/)?.[0] || UNKNOWN) + line.slice(3);
   }).join('\n');
 }
 

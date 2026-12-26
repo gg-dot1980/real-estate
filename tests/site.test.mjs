@@ -7,7 +7,7 @@ import { TAIPEI_DISTRICTS, NTPC_DISTRICTS } from '../src/registry.js';
 import { REGIONS, CITY, build, completeness } from '../tools/site.mjs';
 
 const root = new URL('../', import.meta.url), read = f => readFileSync(new URL(f, root), 'utf8'), json = f => JSON.parse(read(f));
-const FEEDS = ['ages', 'buyers', 'income', 'index', 'land', 'layouts', 'loanareas', 'mortgage', 'people', 'prices', 'prices-all', 'renewal', 'rents', 'series', 'snapshot', 'supply', 'transfers', 'typeareas', 'types'];
+const FEEDS = ['ages', 'buyers', 'deals', 'income', 'index', 'land', 'layouts', 'loanareas', 'mortgage', 'people', 'prices', 'prices-all', 'renewal', 'rents', 'series', 'snapshot', 'supply', 'transfers', 'typeareas', 'types'];
 
 test('dist/ is what tools/site.mjs builds from web/, with one version everywhere', () => {
   for (const [f, text] of Object.entries(build())) assert.ok(read('dist/' + f) === text, `dist/${f} is stale: run node tools/site.mjs`);

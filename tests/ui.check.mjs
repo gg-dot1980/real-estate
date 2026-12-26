@@ -31,6 +31,16 @@ async function crawl(region) {
     for (const s of await page.locator('#page select').all()) if (await s.isVisible() && await s.isEnabled()) { const v = await s.locator('option').evaluateAll(o => o.map(x => x.value)); at = `${region} ${p} 選單 ${v.at(-1)}`; await s.selectOption(v.at(-1)); await page.waitForTimeout(50); await look(); }
     await press(await page.evaluate(() => [...document.querySelectorAll('#page .seg[id]')].filter(e => e.offsetParent).map(e => e.id)), at);
   }
+  // 複選行政區：每個縣市各選第一區和最後一區，再加選一整個縣市，再清除。買房和租房共用同一組。
+  const tap = async (sel, i = 0) => { const b = page.locator(sel).nth(i); await b.click(); await page.waitForTimeout(80); };
+  for (const p of ['buy', 'rent']) {
+    at = `${region} ${p} 複選`; await page.evaluate(h => { location.hash = h; }, p); await page.waitForTimeout(300); await tap('#ancity [data-k="+"]'); await page.waitForTimeout(700);
+    const cities = await page.locator('#zone details').count();
+    for (let c = 0; c < cities; c++) { const d = page.locator('#zone details').nth(c); if (!await d.evaluate(e => e.open)) await d.locator('summary').click(); for (const i of [0, -1]) { const b = d.locator('[data-area]').nth(i); if (await b.getAttribute('aria-pressed') === 'false') await b.click(); await page.waitForTimeout(80); await look(); } }
+    const text = await page.innerText('#page'); if (!text.includes('所選區域')) bad.add(at + ' 沒有換成所選區域');
+    if (p === 'rent') { at += ' 房型'; for (let i = 0; i < 6; i++) { await tap('#rhkinds button', i); await look(); } }
+    at = `${region} ${p} 全選`; await tap('#zone [data-all]'); await look(); at = `${region} ${p} 只剩一區`; await tap('#zone [data-zone=clear]'); await look(); await tap('#zone details[open] [data-area]'); await look(); await tap('#zone [data-zone=clear]'); await tap('#ancity button');
+  }
   await page.close(); console.log('檢查完', region, width);
 }
 async function addresses() {

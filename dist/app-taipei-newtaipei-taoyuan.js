@@ -1654,24 +1654,11 @@ function roleLinks(role) {
 
 
 
-
 let LOANS = null;
-const placePick = {}, PLACE_FEW = 30, DOWN_FROM = 98; // 不到幾筆要提醒；鑑價占成交價低於多少 % 要提醒
-const placeHas = c => !!LOANS?.areas[c], placeAt = c => { const a = placePick[c]; return a && placeHas(c) && LOANS.areas[a] ? a : null; };
-const placeName = c => c + (placeAt(c) || '');
-const placeLoan = c => { const a = placeAt(c); return a ? LOANS.areas[a] : null; };
-
-function placeDeal(c) {
-  const x = placeLoan(c);
-  return x?.price && x.deals >= PLACE_FEW ? { p: x.price, period: LOANS.price_period, pooled: true, own: true } : { ...anDeal(c), own: false };
-}
-const placeSelect = c => placeHas(c) ? `<label class="place"><span>行政區</span><select id="anplace"><option value="">全市平均</option>${areas(CITY.indexOf(c)).map(a => `<option${LOANS.areas[a] ? '' : ' disabled'}${a === placeAt(c) ? ' selected' : ''} value="${a}">${a}${LOANS.areas[a] ? '' : '（貸款不到 10 筆）'}</option>`).join('')}</select></label>` : '';
+const PLACE_FEW = 30, DOWN_FROM = 98; // 不到幾筆要提醒；鑑價占成交價低於多少 % 要提醒
 function placeNote(c) {
-  const a = placeAt(c), d = placeDeal(c), mid = `${a && d.own ? a : c} ${SIZE} 坪的中位數總價，${startWhen(d)}約 ${f(Math.round(d.p * SIZE))} 萬元`;
-  const base = `<p>預設是${mid}，${d.p * SIZE < DIAL.deal.min ? `低於滑桿的最低價 ${DIAL.deal.min} 萬元，所以從最低價開始` : '取最接近的一格'}。${a && !d.own ? `${a}的成交太少，所以用全市的價格。` : ''}</p>`; if (!a) return base;
-  const x = LOANS.areas[a], y = LOANS.areas[c], wan = v => f(Math.round(v / 10)) + ' 萬', row = (n, k, show) => [n, show(x[k]), show(y[k])], pct = v => v.toFixed(1) + '%';
-  return base + `<p>${a}新辦房貸平均每筆 ${wan(x.loan)}元，是銀行鑑價的 ${pct(x.ltv)}（全市 ${pct(y.ltv)}），利率 ${x.rate.toFixed(2)}%。${x.n < PLACE_FEW ? `只有 ${x.n} 筆貸款，一兩筆就會改變平均，參考性低。` : ''}${x.ratio < DOWN_FROM ? '銀行鑑價平均比成交價低，實際的自備款可能比下圖多。' : ''}</p><details class="more"><summary>${a}和全市的房貸比較</summary><div class="fit placefit">${table([`${ym(LOANS.period)}新辦房貸`, a, '全市'], [row('平均每筆貸款', 'loan', wan), row('銀行平均鑑價', 'appraisal', wan), row('貸款占鑑價（成數）', 'ltv', pct), row('鑑價占成交價', 'ratio', pct), row('平均利率', 'rate', v => v.toFixed(2) + '%'), row('貸款筆數', 'n', f)])}</div>`
-    + `<p class="mute">平均金額是實際買的房子，大小和類型不一，和滑桿的總價不同。下圖的貸款成數和利率用${a}的平均，契稅仍是全市平均。</p></details>`;
+  const d = anDeal(c), own = c === PICKED, mid = `${own && !d.own ? zoneTowns() : nameOf(c)} ${SIZE} 坪的中位數總價，${startWhen(d)}約 ${f(Math.round(d.p * SIZE))} 萬元`;
+  return `<p>預設是${mid}，${d.p * SIZE < DIAL.deal.min ? `低於滑桿的最低價 ${DIAL.deal.min} 萬元，所以從最低價開始` : '取最接近的一格'}。${own && !d.own ? `${nameOf(c)}的成交不到 ${PLACE_FEW} 件，所以用${zoneTowns()}的價格。` : ''}</p>${own ? zoneLoanNote() : ''}`;
 }
 
 
@@ -1682,7 +1669,7 @@ const GRACE = 3; // 寬限期幾年，一般銀行最長 3 年
 const dealTop = Object.fromEntries(Object.entries(LUXURY.at).map(([c, v]) => [c, v * 2]));
 const DIAL = { deal: { min: 500, max: dealTop, step: 100, unit: '萬元', name: '房屋總價' }, make: { min: 1000, max: LUXURY.at, step: 100, unit: '萬元', name: '一戶預售屋總價' }, rent: { min: 5000, max: Object.fromEntries(CITY.map(c => [c, 150000])), step: 1000, unit: '元', name: '每月租金' } };
 const dialState = {}, dialFit = (k, c, v) => { const d = DIAL[k]; return Math.min(d.max[c], Math.max(d.min, Math.round(v / d.step) * d.step)); };
-const dialMid = { deal: c => placeDeal(c).p * SIZE, rent: c => startRent(c).v };
+const dialMid = { deal: c => anDeal(c).p * SIZE, rent: c => startRent(c).v };
 const dialAt = (k, c) => k === 'make' ? dialFit(k, c, dialAt('deal', c)) : dialState[c + k] ?? dialFit(k, c, dialMid[k](c)); // 建商跟著買方，超出範圍就停在兩端
 const dialText = (k, v) => `${f(v)} ${DIAL[k].unit}`, dialSaid = (k, c, v) => dialText(k, v) + (k === 'deal' && v >= LUXURY.at[c] ? '，已到高價住宅門檻' : ''), dialMove = k => `${f(DIAL[k].step)} ${DIAL[k].unit}`;
 
@@ -1709,12 +1696,13 @@ function dialBind(c, draw) {
 const wanOf = v => v >= 100 ? f(Math.round(v)) : v < 1 ? v.toFixed(2) : v.toFixed(1), wanRange = (a, b) => wanOf(a) === wanOf(b) ? wanOf(a) : `${wanOf(a)} 到 ${wanOf(b)}`;
 const buyFees = c => ({ deed: DEED[c].v / 1e4, scrivener: .95 }); // 契稅和代書費，萬元
 function startBuyer(c) {
-  if (!anDeal(c)) return null; const d = placeDeal(c), own = placeLoan(c), s = anData().C[c];
-  const last = m => m.get(Math.max(...m.keys()));
-  return { ...LS.entry({ price: dialAt('deal', c), ltv: own?.ltv ?? last(s.ltv), cap: dialAt('deal', c) >= LUXURY.at[c] ? LUXURY.ltv : 100, rate: own?.rate ?? last(s.rate), ...buyFees(c) }), unit: d.p, period: d.period, pooled: d.pooled };
+  const d = anDeal(c); if (!d) return null;
+  const own = c === PICKED ? zoneLoan() : null, last = k => { const m = anData().C[c][k]; return m.get(Math.max(...m.keys())); };
+  return { ...LS.entry({ price: dialAt('deal', c), ltv: own?.ltv ?? last('ltv'), cap: dialAt('deal', c) >= LUXURY.at[c] ? LUXURY.ltv : 100, rate: own?.rate ?? last('rate'), ...buyFees(c) }), unit: d.p, period: d.period, pooled: d.pooled };
 }
 
 function startRent(c) {
+  if (c === PICKED) return zoneRent();
   for (const [d, pooled] of [[R?.year, true], [R, false]]) { const a = d?.areas?.[c]?.t, j = a ? a.findLastIndex(v => v != null) : -1; if (j >= 0) return { v: a[j], period: d.periods[j], pooled }; }
   return null;
 }
@@ -1773,21 +1761,23 @@ const homeName = k => k === '1' ? '套房或 1 房' : k.replace('-', ' 房 ') + 
 
 function homeRank(c, kind) {
   const n = H?.periods?.length || 0; if (n < 12) return [];
-  return geo.filter(g => CITY[g.c] === c).map(g => ({ a: g.n, v: (H.areas[g.n]?.[kind]?.n || []).slice(-12).reduce((t, x) => t + (x || 0), 0) })).filter(x => x.v).sort((x, y) => y.v - x.v).slice(0, 3);
+  return zoneAreas(c).map(a => ({ a, v: (H.areas[a]?.[kind]?.n || []).slice(-12).reduce((t, x) => t + (x || 0), 0) })).filter(x => x.v).sort((x, y) => y.v - x.v).slice(0, c === PICKED ? undefined : 3);
 }
 
 function homeArea(x) {
   if (!x) return '沒有這一區的房型統計'; const [n, key, count, ping, age] = x;
   return n < 10 ? `此價位成交少（${n} 筆）` : `此價位 ${f(n)} 筆${count >= 5 ? `，最多是${key === '1' ? '' : ' '}${homeName(key)}，約 ${ping} 坪${age == null ? '' : `、屋齡 ${age} 年`}` : ''}`;
 }
+
+const homeList = (title, rows) => `<div class="ex"><b>${title}</b><ol>${rows.slice(0, 5).join('')}</ol>${rows.length > 5 ? `<details><summary>其他 ${rows.length - 5} 區</summary><ol start="6">${rows.slice(5).join('')}</ol></details>` : ''}</div>`;
 function startHomes(c, price) {
   if (!LAY) return '';
-  const G = LAY.grid, i = G.reduce((a, g, i) => Math.abs(Math.log(g / price)) < Math.abs(Math.log(G[a] / price)) ? i : a, 0); let ranked = false;
+  const G = LAY.grid, i = G.reduce((a, g, i) => Math.abs(Math.log(g / price)) < Math.abs(Math.log(G[a] / price)) ? i : a, 0); let ranked = false; const own = c === PICKED;
   const cols = [['預售屋', 'presale'], ['新成屋', 'new'], ['中古屋', 'existing']].map(([k, kind]) => {
-    const [n, top] = LAY.homes[c][kind].at[i], rank = homeRank(c, kind); ranked ||= rank.length > 0;
-    return `<div><h4>${k}<small>${n ? `${f(n)} 筆成交` : '沒有成交'}</small></h4>${top.map(([key, count, lo, mid, hi, car, age]) => `<div class="hm"><b>${homeName(key)}</b><span>${Math.round(100 * count / n)}%</span><i style="width:${100 * count / n}%"></i><p>約 ${mid} 坪${lo < hi ? `，多在 ${lo} 到 ${hi} 坪` : ''}<br>${car < 1 ? '沒有車位' : `${car}% 有車位`}${age == null ? '' : `，屋齡約 ${age} 年`}</p></div>`).join('') || (n ? '<p class="mute">樣本不足，不列格局。</p>' : '')}${rank.length ? `<div class="ex"><b>${k}成交前三名</b><ol>${rank.map(r => `<li>${r.a}　${f(r.v)} 件<br><small>${homeArea(LAY.homes[c][kind].areas[r.a]?.[i])}</small></li>`).join('')}</ol></div>` : ''}</div>`;
+    const Z = own ? zoneHomes(kind, i) : { top: LAY.homes[c][kind].at[i], areas: LAY.homes[c][kind].areas }, [n, top] = Z.top, rank = homeRank(c, kind), cell = a => own ? Z.areas[a] : Z.areas[a]?.[i]; ranked ||= rank.length > 0;
+    return `<div><h4>${k}<small>${n ? `${f(n)} 筆成交` : '沒有成交'}</small></h4>${top.map(([key, count, lo, mid, hi, car, age]) => `<div class="hm"><b>${homeName(key)}</b><span>${Math.round(100 * count / n)}%</span><i style="width:${100 * count / n}%"></i><p>約 ${mid} 坪${lo < hi ? `，多在 ${lo} 到 ${hi} 坪` : ''}<br>${car < 1 ? '沒有車位' : `${car}% 有車位`}${age == null ? '' : `，屋齡約 ${age} 年`}</p></div>`).join('') || (n ? '<p class="mute">樣本不足，不列格局。</p>' : '')}${rank.length ? homeList(own ? `各區的${k}` : `${k}成交前三名`, rank.map(r => `<li>${r.a}　${f(r.v)} 件<br><small>${homeArea(cell(r.a))}</small></li>`)) : ''}</div>`;
   }).join('');
-  return `<h3>這個總價可能買到的房子</h3><div class="homes">${cols}</div>${ranked ? `<p class="mute">前三名依全部價位的成交件數，統計 ${ym(H.periods.at(-12))}到 ${ym(H.periods.at(-1))}，資料日期 ${(data.data_date || data.date).replaceAll('-', '/')}，匯入新資料時會自動重算。</p>` : ''}<p class="mute">房型是全市總價約 ${f(Math.round(G[i] / 1.1))} 到 ${f(Math.round(G[i] * 1.1))} 萬元的成交，統計 ${layoutSpan()}，匯入新資料時會自動更新。各行政區差異很大，同樣的錢在不同區買到的坪數和屋齡可能差很多。坪數不含車位；中古大樓有些車位沒有分開登記，坪數可能偏大、有車位的比例可能偏低。新成屋是完工不滿 2 年，不含預售屋交屋。房型統計不含透天，前三名的件數包含透天。</p>`;
+  return `<h3>這個總價可能買到的房子</h3><div class="homes">${cols}</div>${ranked ? `<p class="mute">${own ? '各區的件數是全部價位的成交' : '前三名依全部價位的成交件數'}，統計 ${ym(H.periods.at(-12))}到 ${ym(H.periods.at(-1))}，資料日期 ${(data.data_date || data.date).replaceAll('-', '/')}，匯入新資料時會自動重算。</p>` : ''}<p class="mute">房型是${own ? nameOf(c) : '全市'}總價約 ${f(Math.round(G[i] / 1.1))} 到 ${f(Math.round(G[i] * 1.1))} 萬元的成交，統計 ${layoutSpan()}，匯入新資料時會自動更新。${own ? '' : '各行政區差異很大，同樣的錢在不同區買到的坪數和屋齡可能差很多。'}坪數不含車位；中古大樓有些車位沒有分開登記，坪數可能偏大、有車位的比例可能偏低。新成屋是完工不滿 2 年，不含預售屋交屋。房型統計不含透天，${own ? '各區' : '前三名'}的件數包含透天。</p>`;
 }
 
 
@@ -1823,8 +1813,8 @@ function startNotes(c, b) {
 const VIEW = {
   buyer(c) {
     const b = startBuyer(c), all = b.price, row = (n, [lo, hi], ref, max) => costLine(n, `${max ? '最多 ' : ''}${wanRange(lo, hi)} 萬元`, (max ? '最多 ' : '') + pctOf(lo, hi, all), ref), top = buyerTop(c, b);
-    return [`${placeAt(c) ? `在${placeAt(c)}` : ''}買 ${f(all)} 萬元的房子，${startSay(b)}${top ? '' : '（無寬限期）'}。`, startCompare(c, b),
-      startNotes(c, b) + `<h4>一開始</h4>` + row('自備款', [b.down, b.down], top ? REF.luxury : [REF.ltv[0], `聯徵中心${placeName(c)}新承做房貸平均成數，貸款占銀行鑑價的比例`]) + row('仲介費，直接向建商買則無', [b.agentBuy, b.agentBuy], REF.split) + row('契稅', [b.deed, b.deed], ['官方統計', DEED[c].t + '。不隨滑桿改變', DEED[c].u]) + row('印花稅、移轉登記費', [b.stamp, b.stamp], REF.stamp, true) + row('抵押權設定費', [b.pledge, b.pledge], REF.pledge) + row('代書費', [b.scrivener, b.scrivener], REF.scrivener)
+    return [`${c === PICKED ? `在${nameOf(c)}` : ''}買 ${f(all)} 萬元的房子，${startSay(b)}${top ? '' : '（無寬限期）'}。`, startCompare(c, b),
+      startNotes(c, b) + `<h4>一開始</h4>` + row('自備款', [b.down, b.down], top ? REF.luxury : [REF.ltv[0], `聯徵中心${nameOf(c)}新承做房貸平均成數，貸款占銀行鑑價的比例`]) + row('仲介費，直接向建商買則無', [b.agentBuy, b.agentBuy], REF.split) + row('契稅', [b.deed, b.deed], ['官方統計', DEED[c].t + '。不隨滑桿改變', DEED[c].u]) + row('印花稅、移轉登記費', [b.stamp, b.stamp], REF.stamp, true) + row('抵押權設定費', [b.pledge, b.pledge], REF.pledge) + row('代書費', [b.scrivener, b.scrivener], REF.scrivener)
       + '<h4>之後每個月</h4>' + costLine('貸款', `${f(Math.round(b.loan))} 萬元`, pctOf(b.loan, b.loan, all)) + costLine('房貸本息，無寬限期', `${f(Math.round(b.pay))} 元`, '30 年') + (top ? '' : costLine(`房貸，有寬限期的前 ${GRACE} 年`, `${f(Math.round(b.interest))} 元`, '只繳利息', REF.grace) + costLine(`房貸，有寬限期的第 ${GRACE + 1} 年起`, `${f(Math.round(LS.grace(b.loan, b.rate, GRACE).after))} 元`, `${30 - GRACE} 年`)) + costLine('誰沒有寬限期', '', '', REF.noGrace) + costLine('持有費用', `${f(Math.round(b.hold))} 元`, '', ['本站假設', '稅、管理費和修繕，每年是房價的 0.5%，和「買或租」相同']) + costLine('建議月收入，無寬限期', `至少 ${f(Math.ceil(b.income / 1000) * 1000)} 元`, '', REF.third) + (top ? '' : costLine('建議月收入，有寬限期', `至少 ${f(Math.ceil(LS.grace(b.loan, b.rate, GRACE).after * 3 / 1000) * 1000)} 元`, '用期滿後的月付'))
       + '<p class="mute">仲介費、印花稅和登記費都用最大值。利息和本金是第一個月的，之後利息會慢慢變少。各銀行自訂審核條件和要附的財力文件，查不到統一的官方標準。每個人能貸的成數也不同。</p>', startHomes(c, all)];
   },
@@ -1878,7 +1868,7 @@ function startModels(c, b) {
 const DIAL_PARTS = { deal: ['buyer', 'seller'], make: ['maker'], rent: ['tenant', 'owner'] };
 function startDeal(c) {
   const d = anDeal(c); if (!d) return '';
-  return startBlock('買房要準備多少錢', '買方', `${placeHas(c) ? '選行政區，再拖動滑桿' : '拖動滑桿'}，看不同總價要準備多少錢。`, 'deal', c, 'buyer', `${placeSelect(c)}<div id="placenote" aria-live="polite">${placeNote(c)}</div>`);
+  return startBlock('買房要準備多少錢', '買方', `拖動滑桿，看${c === PICKED ? `在${nameOf(c)}買房，` : ''}不同總價要準備多少錢。`, 'deal', c, 'buyer', `<div id="placenote">${placeNote(c)}</div>`);
 }
 function startMake(c) {
   if (!startBuilder(c, LUXURY.at[c])) return '';
@@ -1886,7 +1876,7 @@ function startMake(c) {
 }
 function startLease(c) {
   const r = startRent(c); if (!r) return '';
-  return startBlock('簽約要準備多少錢', '租客', `租金和房價沒有固定比例，所以這裡直接拖動月租，每格 1,000 元。預設是${c}${startWhen(r)}的月租中位數 ${f(Math.round(r.v))} 元，取最接近的一格。`, 'rent', c, 'tenant');
+  return startBlock('簽約要準備多少錢', '租客', `租金和房價沒有固定比例，所以這裡直接拖動月租，每格 1,000 元。預設是${c === PICKED && !r.own ? zoneTowns() : nameOf(c)}${startWhen(r)}的月租中位數 ${f(Math.round(r.v))} 元，取最接近的一格。${c === PICKED && !r.own ? `${nameOf(c)}的整戶租約不到 ${PLACE_FEW} 筆，所以用${zoneTowns()}的數字。` : ''}`, 'rent', c, 'tenant');
 }
 const startOwner = c => startRent(c) ? startBlock('仲介費、押金和報稅', '', '月租和上面共用同一個滑桿。', 'rent', c, 'owner') : '';
 function startDraw(c) {
@@ -1899,27 +1889,25 @@ function startDraw(c) {
     if (!inPrice(x, now)) dialState[c + 'deal'] = dialFit('make', c, x.price[1]); // 這個總價很少有這種格局，移到它的中位數
     dialShow(c); draw('deal'); draw('make'); pick.querySelector(`[data-lay="${key}"]`)?.focus({ preventScroll: true });
   };
-  // 換行政區：讀者拖過的總價留著，方便用同一個預算比較；沒拖過就跟著該區的中位數。
-  if ($('anplace')) $('anplace').onchange = e => { placePick[c] = e.target.value; const open = $('placenote').querySelector('details')?.open; $('placenote').innerHTML = placeNote(c); if (open && placeAt(c)) $('placenote').querySelector('details').open = true; dialShow(c); draw('deal'); };
   Object.keys(DIAL_PARTS).forEach(draw); landlordBind(c, () => draw('home')); dialBind(c, k => { draw(k); if (k === 'rent') rentFindDraw(c); if (k === 'deal') draw('make'); });
   sellBind(c, k => { dialShow(c); draw(k); });
 }
 const START_HOW = {
-  buy: () => `<p><b>買房要準備多少錢</b>自備款是房價減掉平均貸款。總價到央行的高價住宅門檻（${LUXTEXT}，2026/12/18 起）改用上限 4 成，已經不高於 4 成時不變。高價住宅沒有寬限期，只列從第一個月開始還本金的算法。貸款 30 年本息平均攤還，利率用同一季的新承做房貸利率。選行政區時，成數和利率改用該區最近一季的平均，總價的中位數改用該區近四季的中古屋；來源不列不到 10 筆貸款的區，所以不能選。有寬限期時，前 ${GRACE} 年每月只繳利息，之後把全部本金用剩下的 ${30 - GRACE} 年本息平均攤還，總利息是 30 年付出的錢減掉貸款，假設利率不變。建議月收入是月付的 3 倍，有寬限期時用期滿後的月付。總額的仲介費用最大值 2%，直接向建商買則沒有，印花稅和登記費也用最高值。每月的持有費用是房價的 0.5% 除以 12。沒有算裝潢、搬家、保險和銀行手續費。</p>`,
+  buy: () => `<p><b>買房要準備多少錢</b>自備款是房價減掉平均貸款。總價到央行的高價住宅門檻（${LUXTEXT}，2026/12/18 起）改用上限 4 成，已經不高於 4 成時不變。高價住宅沒有寬限期，只列從第一個月開始還本金的算法。貸款 30 年本息平均攤還，利率用同一季的新承做房貸利率。複選行政區時，成數和利率改用所選各區最近一季的平均（依貸款筆數和金額加權），總價的中位數把所選各區近四季的中古屋成交合在一起重算。來源不列不到 10 筆貸款的區，那些區不算進成數和利率。契稅仍是縣市平均，跨縣市時依成交件數加權。有寬限期時，前 ${GRACE} 年每月只繳利息，之後把全部本金用剩下的 ${30 - GRACE} 年本息平均攤還，總利息是 30 年付出的錢減掉貸款，假設利率不變。建議月收入是月付的 3 倍，有寬限期時用期滿後的月付。總額的仲介費用最大值 2%，直接向建商買則沒有，印花稅和登記費也用最高值。每月的持有費用是房價的 0.5% 除以 12。沒有算裝潢、搬家、保險和銀行手續費。</p>`,
   sell: () => sellHow,
   build: () => `<p><b>一戶房子的錢花在哪裡</b>房價 ÷（1＋利潤率）÷（1＋利息率）－ 營造、設計、廣告銷售、管理和稅捐＝土地。利息率＝年利率 ×（土地占比＋建物占比的一半）× 年數。費率取範圍的中間值，再用最低和最高算出範圍。坪數和車位用該格局小、中、大三種常見值，不隨總價放大。造價用該價位常見建物的官方單價，乘上一戶連車位的坪數。車位的售價和造價都算在內。高樓蓋得比較久，這裡仍一律用 3 年，利息可能偏低。</p>`,
   rent: () => '<p><b>簽約要準備多少錢</b>預設是全市整戶月租的中位數，不分坪數，所以和「買或租」用 30 坪估算的月租不同。押金和仲介費都用法定上限，實際可以更少。</p>',
   let: () => landlordHow + '<p><b>仲介費、押金和報稅</b>仲介費和押金都用法定上限，實際可以更少。</p>',
 };
 function startRows(c, page) {
-  const b = page === 'buy' && startBuyer(c), r = (n, lo, hi, u) => [n.startsWith('買方') ? placeName(c) : c, n, +lo.toFixed(2), +hi.toFixed(2), u], out = [];
+  const b = page === 'buy' && startBuyer(c), r = (n, lo, hi, u) => [c === PICKED ? zoneAreas(c).join('、') : c, n, +lo.toFixed(2), +hi.toFixed(2), u], out = [];
   if (b) out.push(r('房屋總價', b.price, b.price, '萬元'), r('買方：貸款成數', b.ltv, b.ltv, '%'), r('買方：自備款', b.down, b.down, '萬元'), r('買方：仲介費（直接向建商買則無）', 0, b.agentBuy, '萬元'), r('買方：契稅', b.deed, b.deed, '萬元'), r('買方：印花稅與移轉登記費', 0, b.stamp, '萬元'), r('買方：抵押權設定費', b.pledge, b.pledge, '萬元'), r('買方：代書費', b.scrivener, b.scrivener, '萬元'), r('買方：合計', b.first, b.first, '萬元'), r('買方：合計（直接向建商買）', b.direct, b.direct, '萬元'), r('買方：每月還款（無寬限期）', b.pay, b.pay, '元'), ...(b.price >= LUXURY.at[c] ? [] : [LS.grace(b.loan, b.rate, GRACE)].flatMap(g => [r(`買方：每月還款（寬限期前 ${GRACE} 年）`, g.interest, g.interest, '元'), r(`買方：每月還款（寬限期滿後）`, g.after, g.after, '元'), r('買方：寬限期多付的總利息', ...[g.total - LS.grace(b.loan, b.rate, 0).total].flatMap(v => [v, v]), '萬元'), r('買方：建議月收入（有寬限期）', g.after * 3, g.after * 3, '元')])), r('買方：每月持有費用', b.hold, b.hold, '元'), r('買方：建議月收入（無寬限期）', b.income, b.income, '元'));
   if (page === 'sell') out.push(...sellRows(c).map(x => r(...x)));
   const m0 = ['rent', 'let'].includes(page) && startRent(c) && dialAt('rent', c);
   if (m0) out.push(r('月租', m0, m0, '元'), r('押金', 0, m0 * 2, '元'), r('第一個月租金', m0, m0, '元'), r('租賃仲介費（雙方合計）', 0, m0 * 1.5, '元'), ...(page === 'let' ? landlordRows(c) : []));
   const m = page === 'build' && startBuilder(c);
   if (m) out.push(r('建商：一戶總價', m.price, m.price, '萬元'), r(`建商：坪數（${homeName(m.l.key)}，不含車位）`, m.z.ping, m.z.ping, '坪'), r('建商：土地', ...m.landRange.map(v => v * m.area), '萬元'), r('建商：營造', m.build * m.area, m.build * m.area, '萬元'), r('建商：設計', ...m.design[1].map(v => v * m.area), '萬元'), r('建商：廣告與代銷', ...m.ads[1].map(v => v * m.area), '萬元'), r('建商：管理和稅捐', ...m.admin[1].map(v => v * m.area), '萬元'), r('建商：利息', m.interest * m.area, m.interest * m.area, '萬元'), r('建商：利潤', ...m.profit[1].map(v => v * m.area), '萬元'));
-  return out.length ? [['城市', '項目', '低', '高', '單位'], ...out, []] : [];
+  return out.length ? [['地區', '項目', '低', '高', '單位'], ...out, []] : [];
 }
 
 'use strict';
@@ -1927,7 +1915,7 @@ function startRows(c, page) {
 
 const RH_KINDS = [['room', '雅房'], ['suite', '分租套房'], ['one', '獨立套房或 1 房'], ['two', '2 房'], ['three', '3 房'], ['four', '4 房以上']];
 const RH = { kind: {}, add: false, people: 1, who: 'young', kids: 1, weak: 'none' }, RH_FEW = 30; // 不到幾筆要提醒
-const rhData = () => R?.kinds?.areas || null, rhName = k => RH_KINDS.find(x => x[0] === k)[1], rhCode = c => CITY.indexOf(c);
+const rhData = () => R?.kinds?.areas || null, rhName = k => RH_KINDS.find(x => x[0] === k)[1];
 
 
 
@@ -1955,13 +1943,13 @@ function subsidyFor({ city, area = '', people, who, kids = 0, weak = 'none' }) {
 const subsidyReach = (budget, s) => Math.max(budget, Math.min(s.rent, budget + s.most));
 
 
-const rhMine = (c, area) => subsidyFor({ city: c, area, people: RH.people, who: RH.who, kids: RH.kids, weak: RH.weak });
+const rhMine = (c, area) => subsidyFor({ city: c === PICKED ? townOf(area) : c, area, people: RH.people, who: RH.who, kids: RH.kids, weak: RH.weak });
 const rhBudget = (c, area, add = RH.add) => { const v = dialAt('rent', c); return add ? subsidyReach(v, rhMine(c, area)) : v; };
 
 function rhSplit(c, kind, add) {
-  const out = { yes: [], some: [], no: [], few: 0 };
-  for (const a of areas(rhCode(c))) {
-    const x = rhData()[a]?.[kind]; if (!x) continue; if (x.length === 1) { out.few++; continue; }
+  const out = { yes: [], some: [], no: [], few: [] };
+  for (const a of zoneAreas(c)) {
+    const x = rhData()[a]?.[kind]; if (!x) continue; if (x.length === 1) { out.few.push(a); continue; }
     const [n, lo, mid, hi, ping] = x, b = rhBudget(c, a, add); out[b >= mid ? 'yes' : b >= lo ? 'some' : 'no'].push({ a, n, lo, mid, hi, ping, b });
   }
   for (const l of [out.yes, out.some, out.no]) l.sort((x, y) => x.mid - y.mid || (x.a < y.a ? -1 : 1));
@@ -1976,6 +1964,10 @@ function rhKind(c) {
 const rhNames = l => [...l].sort((x, y) => y.n - x.n).slice(0, 3).map(x => x.a).join('、'); // 租約最多的三區
 function rhSay(c, k, s) {
   const head = `每月 ${f(dialAt('rent', c))} 元${RH.add ? '加上補貼' : ''}找${/^\d/.test(rhName(k)) ? ' ' : ''}${rhName(k)}，`;
+  if (c === PICKED) {
+    const names = l => l.length > 4 ? `${rhNames(l)}等 ${l.length} 區` : l.map(x => x.a).join('、'), part = [[s.yes, '過半的租約在預算內'], [s.some, '要挑比較便宜的'], [s.no, '不容易租到']].filter(([l]) => l.length).map(([l, t]) => names(l) + t);
+    return head + (part.length ? part.join('；') + '。' : '所選的區都不到 10 筆租約，無法比較。');
+  }
   if (s.yes.length) return `${head}${c}有 ${s.yes.length} 區過半的租約在預算內，例如${rhNames(s.yes)}。${s.some.length ? `另外 ${s.some.length} 區要挑比較便宜的。` : ''}`;
   if (s.some.length) return `${head}只能挑比較便宜的，例如${rhNames(s.some)}。`;
   return `${head}${c}各區都不容易，可以看小一點的房型，或把預算調高。`;
@@ -1984,13 +1976,13 @@ function rhRows(l, max) {
   const at = v => (100 * Math.min(v, max) / max).toFixed(2);
   return l.map(x => `<div class="rh" role="img" aria-label="${x.a}，月租中位數 ${f(x.mid)} 元，中間一半在 ${f(x.lo)} 到 ${f(x.hi)} 元，${f(x.n)} 筆"><span>${x.a}</span><div><i class="${x.b >= x.mid ? 'yes' : x.b >= x.lo ? 'some' : ''}" style="left:${at(x.lo)}%;width:${(at(x.hi) - at(x.lo)).toFixed(2)}%"></i><s style="left:${at(x.mid)}%"></s><u style="left:${at(x.b)}%"></u></div><b>${f(x.mid)}</b><em>${f(x.n)} 筆${x.n < RH_FEW ? '＊' : ''}</em></div>`).join('');
 }
-function rhList(s) {
-  const all = [...s.yes, ...s.some, ...s.no]; if (!all.length) return '<p>這種房型各區都不到 10 筆租約，無法比較。</p>';
+function rhList(s, picked) {
+  const all = [...s.yes, ...s.some, ...s.no]; if (!all.length) return '<p>這種房型在這些行政區都不到 10 筆租約，無法比較。</p>';
   const max = Math.max(...all.map(x => x.hi)) * 1.04, part = (t, l) => l.length ? `<h4>${t}（${l.length} 區）</h4>${rhRows(l, max)}` : '', ping = all.filter(x => x.ping).map(x => x.ping);
   const axis = '<div class="rh h"><span></span><span></span><b>中位數</b><em>租約</em></div>';
   return `<div class="key rhk"><span><i class="yes"></i>過半在預算內</span><span><i class="some"></i>要挑便宜的</span><span><i class="no"></i>不容易</span><span><s></s>月租中位數</span><span><u></u>${RH.add ? '預算加補貼' : '你的預算'}</span></div>${axis}${part('過半的租約在預算內', s.yes)}${part('只有比較便宜的在預算內', s.some)}`
-    + (s.no.length ? `<details class="more" data-rhno${s.yes.length + s.some.length ? '' : ' open'}><summary>不容易租到的 ${s.no.length} 區</summary>${rhRows(s.no, max)}</details>` : '')
-    + `<p class="mute">橫條是中間一半租約的月租範圍，單位是元。${ping.length ? `坪數多在 ${Math.min(...ping)} 到 ${Math.max(...ping)} 坪，各區不同。` : ''}${all.some(x => x.n < RH_FEW) ? `＊不到 ${RH_FEW} 筆，參考性較低。` : ''}${s.few ? `不到 10 筆的 ${s.few} 區不列。` : ''}</p>`;
+    + (s.no.length ? `<details class="more" data-rhno${s.yes.length + s.some.length && !picked ? '' : ' open'}><summary>不容易租到的 ${s.no.length} 區</summary>${rhRows(s.no, max)}</details>` : '')
+    + `<p class="mute">橫條是中間一半租約的月租範圍，單位是元。${ping.length ? `坪數多在 ${Math.min(...ping)} 到 ${Math.max(...ping)} 坪，各區不同。` : ''}${all.some(x => x.n < RH_FEW) ? `＊不到 ${RH_FEW} 筆，參考性較低。` : ''}${s.few.length ? `不到 10 筆的${s.few.length > 5 ? ` ${s.few.length} 區` : s.few.join('、')}不列。` : ''}</p>`;
 }
 
 
@@ -2000,24 +1992,30 @@ const rhPick = (id, name, list, now) => `<label>${name}<select id="${id}">${list
 const rhHasKids = () => RH.who === 'kids' || RH.who === 'baby';
 const rhForm = () => rhPick('rhpeople', '家庭人數', [1, 2, 3, 4, 5, 6].map(n => [n, `${n} 人`]), RH.people) + rhPick('rhwho', '家庭狀況', RH.people === 1 ? RH_WHO.solo : RH_WHO.more, RH.who)
   + (rhHasKids() ? rhPick('rhkids', '未成年子女（含胎兒）', Array.from({ length: RH.people - 1 }, (_, i) => [i + 1, `${i + 1} 名`]), RH.kids) : '') + rhPick('rhweak', '弱勢身分', RH_WEAK, RH.weak);
-function rhSubsidy(c, kind) {
-  const s = rhMine(c, ''), FAR = SUBSIDY.far[c], far = FAR ? rhMine(c, FAR[0]) : null, budget = dialAt('rent', c), a = rhSplit(c, kind, false).yes.length, b = rhSplit(c, kind, true).yes.length;
-  return `<p class="verdict">每月最多補貼 ${f(s.most)} 元${far ? `，${FAR.slice(0, 2).join('、')}等 ${FAR.length} 個較遠的區是 ${f(far.most)} 元` : ''}。</p><p>${budget >= s.rent ? `月租超過 ${f(s.rent)} 元就不能申請，所以這個預算加上補貼也不會變多。` : b > a ? `加上補貼，${rhName(kind)}過半租得到的區從 ${a} 個變成 ${b} 個。` : `加上補貼，${rhName(kind)}過半租得到的區還是 ${a} 個。`}</p>
-<ul class="rhc"><li>每人每月平均所得低於 ${f(s.income)} 元${RH.people > 1 ? `，${RH.people} 人合計一年低於 ${f(Math.floor(s.income * 12 * RH.people / 1e3) / 10)} 萬元` : `，一年低於 ${f(Math.floor(s.income * 12 / 1e3) / 10)} 萬元`}</li><li>月租不超過 ${f(s.rent)} 元，補貼也不會超過實際租金</li><li>全家都沒有自己的房子</li><li>租的是合法住宅，房東不是家人或直系親屬</li></ul>`;
+
+function rhGrades(c) {
+  const out = []; for (const n of zoneCities(c)) { const far = SUBSIDY.far[n] || [], mine = zoneAreas(c).filter(a => townOf(a) === n), isFar = mine.filter(a => far.includes(a)); if (isFar.length < mine.length) out.push([n, rhMine(n, '')]); if (isFar.length) out.push([c === PICKED ? isFar.join('、') : `${isFar.slice(0, 2).join('、')}等 ${isFar.length} 個較遠的區`, rhMine(n, isFar[0])]); }
+  return out;
 }
-const rhReady = c => !!rhData()?.[c];
+function rhSubsidy(c, kind) {
+  const list = rhGrades(c), each = zoneCities(c).map(n => [n, rhMine(n, '')]), budget = dialAt('rent', c), a = rhSplit(c, kind, false).yes.length, b = rhSplit(c, kind, true).yes.length, one = each.length === 1;
+  const per = fn => one ? fn(each[0][1]) : each.map(([n, s]) => `${n} ${fn(s)}`).join('、'), year = s => `${f(Math.floor(s.income * 12 * RH.people / 1e3) / 10)} 萬元`;
+  return `<p class="verdict">每月最多補貼${list.length > 1 && !one ? '：' : ' '}${list.map(([n, s], i) => `${one && !i ? '' : n + (one ? '是 ' : ' ')}${f(s.most)} 元`).join(one ? '，' : '、')}。</p><p>${each.every(([, s]) => budget >= s.rent) ? `月租超過${one ? ' ' : ''}${per(s => f(s.rent) + ' 元')}就不能申請，所以這個預算加上補貼也不會變多。` : b > a ? `加上補貼，${rhName(kind)}過半租得到的區從 ${a} 個變成 ${b} 個。` : `加上補貼，${rhName(kind)}過半租得到的區還是 ${a} 個。`}</p>
+<ul class="rhc"><li>每人每月平均所得低於${one ? ' ' : ''}${per(s => f(s.income) + ' 元')}，${RH.people > 1 ? `${RH.people} 人合計` : ''}一年低於${one ? ' ' : ''}${per(year)}</li><li>月租不超過${one ? ' ' : ''}${per(s => f(s.rent) + ' 元')}，補貼也不會超過實際租金</li><li>全家都沒有自己的房子</li><li>租的是合法住宅，房東不是家人或直系親屬</li></ul>`;
+}
+const rhReady = c => zoneCities(c).some(n => rhData()?.[n]);
 function rentFind(c) {
   if (!rhReady(c)) return '';
-  const K = R.kinds, extra = RH_REF[c] || ['其他加碼', `${c}有沒有另外的租金補貼，資料不足，請向市府或縣府確認`];
-  return group('用預算找房', `<p>拖動每月預算，看${c}哪些行政區租得到。預算是房租，水電另計。</p>${dial('rent', c)}<div class="lay rhl" id="rhkinds" role="group" aria-label="房型"></div><p class="mute">區數是過半租約在預算內的行政區，點房型看各區。</p><p class="verdict" id="rhsay" aria-live="polite"></p><div id="rhlist"></div>
+  const K = R.kinds, extra = zoneCities(c).map(n => RH_REF[n] || ['其他加碼', `${n}有沒有另外的租金補貼，資料不足，請向市府或縣府確認`]);
+  return group('用預算找房', `<p>拖動每月預算，看${c === PICKED ? '所選的' : c + '哪些'}行政區${c === PICKED ? '租不租得到' : '租得到'}。預算是房租，水電另計。</p>${dial('rent', c)}<div class="lay rhl" id="rhkinds" role="group" aria-label="房型"></div><p class="mute">區數是過半租約在預算內的行政區，點房型看各區。</p><p class="verdict" id="rhsay" aria-live="polite"></p><div id="rhlist"></div>
 <h3 class="rhs">你可能領到的租金補貼</h3><p>中央的租金補貼，2027 年度 1 月 1 日開始受理。選你的情況，看每月最多領多少。</p><div class="fm rhf" id="rhform">${rhForm()}</div><div id="rhsub" aria-live="polite"></div><label class="rhadd"><input type="checkbox" id="rhadd"${RH.add ? ' checked' : ''}>把補貼加進上面的預算</label>
-<details class="more"><summary>資料怎麼來，和補貼的依據</summary><div class="start"><p>月租是實價登錄 ${ym(K.from)}到 ${ym(K.to)}簽的租約，房東或仲介申報的才有，不是現在招租的物件。月租可能含管理費、網路費或車位。獨立套房和整戶不含社會住宅、包租和轉租；雅房和分租套房包含業者轉租給租客的租約。</p><p>補貼是上限的試算，實際資格和金額由政府核定。同時符合幾種加碼時，只用最高的一種。新生兒的倍數依未成年子女總數計算，是本站對附表的解讀。家庭人數只算本人、配偶、未成年子女（含胎兒）和受監護的人。</p><p>符合資格的人也可以申請社會住宅包租代管，租金通常比市價低，但不能和租金補貼同時領。</p><div class="refs">${[RH_REF.rule, RH_REF.open, extra].filter(Boolean).map(refOf).join('')}</div></div></details>`);
+<details class="more"><summary>資料怎麼來，和補貼的依據</summary><div class="start"><p>月租是實價登錄 ${ym(K.from)}到 ${ym(K.to)}簽的租約，房東或仲介申報的才有，不是現在招租的物件。月租可能含管理費、網路費或車位。獨立套房和整戶不含社會住宅、包租和轉租；雅房和分租套房包含業者轉租給租客的租約。</p><p>補貼是上限的試算，實際資格和金額由政府核定。同時符合幾種加碼時，只用最高的一種。新生兒的倍數依未成年子女總數計算，是本站對附表的解讀。家庭人數只算本人、配偶、未成年子女（含胎兒）和受監護的人。</p><p>符合資格的人也可以申請社會住宅包租代管，租金通常比市價低，但不能和租金補貼同時領。</p><div class="refs">${[RH_REF.rule, RH_REF.open, ...extra].map(refOf).join('')}</div></div></details>`);
 }
 function rentFindDraw(c) {
   if (!document.getElementById('rhlist')) return;
   const kind = rhKind(c), s = rhSplit(c, kind), box = $('rhlist'), opened = box.querySelector('[data-rhno]')?.open && box.dataset.kind === c + kind;
   $('rhkinds').innerHTML = RH_KINDS.map(([k, name]) => { const x = rhSplit(c, k), n = rhAll(x); return `<button type="button" data-kind="${k}" aria-pressed="${k === kind}"><b>${name}</b><span>${x.yes.length} 區</span><i style="width:${n ? 100 * x.yes.length / n : 0}%"></i></button>`; }).join('');
-  $('rhsay').textContent = rhSay(c, kind, s); box.innerHTML = rhList(s); box.dataset.kind = c + kind; if (opened && box.querySelector('[data-rhno]')) box.querySelector('[data-rhno]').open = true;
+  $('rhsay').textContent = rhSay(c, kind, s); box.innerHTML = rhList(s, c === PICKED); box.dataset.kind = c + kind; if (opened && box.querySelector('[data-rhno]')) box.querySelector('[data-rhno]').open = true;
   $('rhsub').innerHTML = rhSubsidy(c, kind);
   $('rhkinds').onclick = e => { const k = e.target.closest('[data-kind]')?.dataset.kind; if (!k) return; RH.kind[c] = k; rentFindDraw(c); $('rhkinds').querySelector(`[data-kind="${k}"]`).focus({ preventScroll: true }); };
   $('rhadd').onchange = e => { RH.add = e.target.checked; rentFindDraw(c); };
@@ -2028,7 +2026,7 @@ function rentFindDraw(c) {
   };
 }
 
-const rentFindRows = c => rhReady(c) ? [['行政區', '房型', '租約筆數', '月租 25%', '月租中位數', '月租 75%', '坪數中位數', '期間'], ...areas(rhCode(c)).flatMap(a => RH_KINDS.filter(([k]) => rhData()[a]?.[k]?.length > 1).map(([k, name]) => { const [n, lo, mid, hi, ping] = rhData()[a][k]; return [a, name, n, lo, mid, hi, ping ?? '', `${R.kinds.from} 到 ${R.kinds.to}`]; })), []] : [];
+const rentFindRows = c => rhReady(c) ? [['行政區', '房型', '租約筆數', '月租 25%', '月租中位數', '月租 75%', '坪數中位數', '期間'], ...zoneAreas(c).flatMap(a => RH_KINDS.filter(([k]) => rhData()[a]?.[k]?.length > 1).map(([k, name]) => { const [n, lo, mid, hi, ping] = rhData()[a][k]; return [a, name, n, lo, mid, hi, ping ?? '', `${R.kinds.from} 到 ${R.kinds.to}`]; })), []] : [];
 
 'use strict';
 
@@ -2254,6 +2252,121 @@ function sellRows(c) {
 'use strict';
 
 
+
+const PICKED = '所選區域', ZONE_PAGES = ['buy', 'rent'], ZONE_KEY = 'zone-' + REGION.key, ZONE_ROWS = 10; // 比較表超過幾列就收合
+let DEALS = null, dealsJob = '', zoneMemo = {}; // dealsJob：busy 讀取中、failed 讀不到
+const townOf = a => CITY[geo.find(g => g.n === a).c];
+const ZONE = (() => { // 記在讀者自己的瀏覽器，每個分區各一份
+  let x = {}; try { x = JSON.parse(keep(ZONE_KEY)) || {}; } catch { /* 記錄壞掉就當作沒選 */ }
+  return { on: !!x.on, picks: (Array.isArray(x.picks) ? x.picks : []).filter(a => geo.some(g => g.n === a)), open: {} };
+})();
+
+const zoneAt = page => ZONE_PAGES.includes(page) && ZONE.on && ZONE.picks.length && DEALS ? PICKED : AN.city;
+const zoneAreas = c => c === PICKED ? ZONE.picks : areas(CITY.indexOf(c));
+const zoneCities = c => c === PICKED ? CITIES.filter(n => ZONE.picks.some(a => townOf(a) === n)) : [c];
+const nameOf = c => c === PICKED && ZONE.picks.length === 1 ? ZONE.picks[0] : c; // 句子裡用的簡稱
+const zoneTowns = () => { const l = zoneCities(PICKED); return l.length > 1 ? l.join('加') : l[0] + '全市'; }; // 所選的區在哪些縣市，樣本不足時改用它們
+
+
+const zoneOnce = (k, fn) => zoneMemo[k] ??= fn();
+const zonePool = (k, list) => list.flatMap(a => DEALS.areas[a]?.[k] || []).sort((a, b) => a - b), zoneMid = v => (v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2;
+const zoneAll = () => zoneCities(PICKED).flatMap(zoneAreas), zoneEnough = (k, min) => { const v = zonePool(k, ZONE.picks); return v.length >= min ? [v, true] : [zonePool(k, zoneAll()), false]; };
+
+const zoneDeal = () => zoneOnce('deal', () => {
+  const [unit, own] = zoneEnough('unit', PLACE_FEW), rents = zonePool('rentUnit', ZONE.picks), y = own && rents.length >= FEW ? rents : zonePool('rentUnit', zoneAll()), base = y === rents ? unit : zonePool('unit', zoneAll());
+  return { p: +zoneMid(unit).toFixed(2), n: unit.length, y: +(zoneMid(y) * 12 / 1e4 / zoneMid(base) * 100).toFixed(2), ownYield: y === rents, period: DEALS.windows.price.period, pooled: true, own };
+});
+const zoneRent = () => zoneOnce('rent', () => { const [v, own] = zoneEnough('rent', PLACE_FEW); return { v: zoneMid(v), n: v.length, period: DEALS.windows.rent.period, pooled: true, own }; });
+
+const zoneLoan = () => zoneOnce('loan', () => {
+  if (!LOANS) return null; const have = ZONE.picks.filter(a => LOANS.areas[a]), l = (have.length ? have : zoneCities(PICKED)).map(a => LOANS.areas[a]).filter(Boolean); if (!l.length) return null;
+  const sum = fn => l.reduce((t, x) => t + fn(x), 0), n = sum(x => x.n), loan = sum(x => x.n * x.loan), worth = sum(x => x.n * x.appraisal), rest = { own: have.length > 0, miss: ZONE.picks.filter(a => !LOANS.areas[a]) };
+  return l.length === 1 ? { ...l[0], ...rest } : { n, loan: loan / n, appraisal: worth / n, ltv: +(100 * loan / worth).toFixed(2), ratio: worth / sum(x => x.n * x.appraisal / x.ratio), rate: +(sum(x => x.n * x.rate) / n).toFixed(2), ...rest };
+});
+
+const zonePrices = (() => { const g = [500]; while (g.at(-1) < 16000) g.push(g.at(-1) * 1.1); return g; })();
+function zoneHomes(kind, i) {
+  const lo = zonePrices[i] / 1.1, hi = zonePrices[i] * 1.1, at = (v, p) => [...v].sort((a, b) => a - b)[Math.round(p * (v.length - 1))], K = DEALS.keys, all = [], cells = {};
+  const common = list => { const m = new Map(); for (const d of list) (m.get(d[1]) || m.set(d[1], []).get(d[1])).push(d); return [...m].sort((a, b) => b[1].length - a[1].length || (K[a[0]] < K[b[0]] ? -1 : 1)); };
+  const pings = l => l.map(d => d[2]).filter(v => v >= 0), ages = l => l.map(d => d[4]).filter(v => v >= 0), aged = l => kind === 'existing' && ages(l).length ? [at(ages(l), .5)] : [];
+  for (const a of ZONE.picks) {
+    const h = DEALS.areas[a]?.homes[kind] || [], list = []; for (let j = 0; j < h.length; j += 5) if (h[j] >= lo && h[j] <= hi) list.push(h.slice(j, j + 5));
+    const [k, l] = common(list)[0] || []; all.push(...list); cells[a] = list.length < 10 || !pings(l).length ? [list.length] : [list.length, K[k], l.length, at(pings(l), .5), ...aged(l)];
+  }
+  const top = all.length < 30 ? [] : common(all).slice(0, 3).filter(([, l]) => l.length >= 10 && l.length / all.length >= .05 && pings(l).length).map(([k, l]) => [K[k], l.length, ...[.25, .5, .75].map(p => at(pings(l), p)), Math.round(100 * l.filter(d => d[3]).length / l.length), ...aged(l)]);
+  return { top: [all.length, top], areas: cells };
+}
+
+const zoneBlend = (c, fn) => { const l = zoneCities(c); if (l.length === 1) return fn(l[0]); const w = l.map(n => zonePool('unit', ZONE.picks.filter(a => townOf(a) === n)).length + 1), all = w.reduce((a, b) => a + b, 0); return l.reduce((t, n, i) => t + fn(n) * w[i] / all, 0); };
+
+const zoneValue = (table, get) => Object.defineProperty(table, PICKED, { get });
+zoneValue(LUXURY.at, () => Math.min(...zoneCities(PICKED).map(n => LUXURY.at[n]))); // 跨縣市用較低的門檻，不會高估能貸的錢
+zoneValue(dealTop, () => Math.max(...zoneCities(PICKED).map(n => dealTop[n]))); zoneValue(DIAL.rent.max, () => 150000);
+zoneValue(DEED, () => { const l = zoneCities(PICKED); return l.length === 1 ? DEED[l[0]] : { v: zoneBlend(PICKED, n => DEED[n].v), t: `${l.join('、')}的平均每件買賣契稅，含非住宅，依所選各區的成交件數加權`, u: l.map(n => DEED[n].u) }; });
+
+
+function zoneLoad() {
+  if (DEALS || dealsJob === 'busy') return; dealsJob = 'busy';
+  get('deals').then(d => { if (!d.complete) throw 0; DEALS = d; dealsJob = ''; }).catch(() => { dealsJob = 'failed'; }).then(() => { if (ZONE_PAGES.includes(shown)) render(); });
+}
+const zoneShort = a => a.replace(/^基隆(?=.+區$)/, '');
+function zonePicker() {
+  if (!ZONE.on) return ''; const has = a => ZONE.picks.includes(a), n = ZONE.picks.length;
+  const state = !n ? `還沒選，下面先顯示${AN.city}全市。` : dealsJob === 'failed' ? `讀不到各區的成交資料，下面先顯示${AN.city}全市。<button type="button" data-zone="again">再試一次</button>` : !DEALS ? '正在讀取各區的成交資料…' : '下面的數字都只看所選的區。' + (zoneCities(PICKED).includes('新竹市') ? '新竹市的登錄沒有寫行政區，本站用路名和地段判斷，判斷不出來的案件不算在內。' : '');
+  return `<div class="zone" id="zone"><p class="zs" role="status"><b>${n ? `已選 ${n} 區` : '可以跨縣市複選行政區'}</b>　${state}</p>${n ? `<div class="zp">${ZONE.picks.map(a => `<button type="button" data-area="${a}" data-from="top" aria-label="移除${a}">${a} ✕</button>`).join('')}<button type="button" class="zc" data-zone="clear">全部清除</button></div>` : ''}
+${CITIES.map((c, i) => { const l = areas(CITY.indexOf(c)), k = l.filter(has).length; return `<details data-city="${c}"${ZONE.open[c] ?? (!n && c === AN.city) ? ' open' : ''}><summary>${c}${k ? `<small>已選 ${k} 區</small>` : ''}</summary><div class="zl" role="group" aria-label="${c}的行政區">${l.map(a => `<button type="button" data-area="${a}" aria-pressed="${has(a)}">${zoneShort(a)}</button>`).join('')}<button type="button" class="zc" data-all="${c}">${k === l.length ? '取消全選' : '全選'}</button></div></details>`; }).join('')}</div>`;
+}
+
+const zoneTabs = page => [...CITIES.map(c => [c, c]), ...(ZONE_PAGES.includes(page) ? [['+', `複選行政區${ZONE.picks.length ? `（${ZONE.picks.length}）` : ''}`]] : [])];
+const zoneTab = page => ZONE_PAGES.includes(page) && ZONE.on ? '+' : AN.city;
+function zoneSet(change) { // change 裡才改 AN.city 和 ZONE
+  const before = AN.input[PICKED] && DEALS && ZONE.picks.length ? anDefaults(PICKED) : null, was = zoneAt(shown); change(); zoneMemo = {};
+  keep(ZONE_KEY, JSON.stringify({ on: ZONE.on, picks: ZONE.picks })); if (ZONE.on) zoneLoad();
+  // 「買或租」的條件：讀者改過的留著，其餘換成新選區域的預設。
+  if (before && ZONE.picks.length) { const x = AN.input[PICKED], now = anDefaults(PICKED); for (const k in now) if (Object.is(x[k], before[k])) x[k] = now[k]; } else if (!ZONE.picks.length) delete AN.input[PICKED];
+  // 拖過的總價和月租跟著帶過來，方便用同一個預算比較。
+  const now = ZONE.on && ZONE.picks.length ? PICKED : AN.city;
+  for (const k of ['deal', 'rent']) { const v = dialState[(now === was ? now : dialState[was + k] == null ? now : was) + k]; if (v != null) dialState[now + k] = dialFit(k, now, v); }
+  render();
+}
+function zoneBind() {
+  const box = $('zone'); if (!box) return; if (!dealsJob) zoneLoad();
+  box.querySelectorAll('details').forEach(d => { d.ontoggle = () => { ZONE.open[d.dataset.city] = d.open; }; });
+  box.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; const { area, all, from, zone } = b.dataset, y = box.getBoundingClientRect().bottom;
+    box.querySelectorAll('details').forEach(d => { ZONE.open[d.dataset.city] = d.open; });
+    if (zone === 'again') { dealsJob = ''; zoneLoad(); return render(); }
+    zoneSet(() => {
+      if (zone === 'clear') ZONE.picks = [];
+      else if (all) { const l = areas(CITY.indexOf(all)), full = l.every(a => ZONE.picks.includes(a)); ZONE.picks = [...ZONE.picks.filter(a => !l.includes(a)), ...(full ? [] : l)]; }
+      else ZONE.picks = ZONE.picks.includes(area) ? ZONE.picks.filter(a => a !== area) : [...ZONE.picks, area];
+    });
+    // 整頁重畫後，按鈕留在手指下方原來的位置。
+    const now = $('zone'); if (!from && now) scrollBy(0, now.getBoundingClientRect().bottom - y);
+    (area && !from ? now?.querySelector(`.zl [data-area="${area}"]`) : all ? now?.querySelector(`[data-all="${all}"]`) : now?.querySelector('.zp button, summary'))?.focus({ preventScroll: true });
+  };
+}
+
+
+const zoneRow = a => { const v = DEALS.areas[a]?.unit || []; return { a, n: v.length, p: v.length >= FEW ? zoneMid(v) : null, loan: LOANS?.areas[a] || null }; };
+const zoneTotal = p => p == null ? '件數不足' : f(Math.round(p * SIZE)) + ' 萬';
+function zoneLoanNote() {
+  const x = zoneLoan(), d = zoneDeal(), rows = ZONE.picks.map(zoneRow).sort((a, b) => (b.p ?? -1) - (a.p ?? -1)), pct = v => v == null ? '—' : v.toFixed(1) + '%', rate = v => v == null ? '—' : v.toFixed(2) + '%', wan = v => v == null ? '—' : f(Math.round(v / 10)) + ' 萬', many = rows.length > 1;
+  const lux = zoneCities(PICKED).map(n => [n, LUXURY.at[n]]), mixed = new Set(lux.map(l => l[1])).size > 1, towns = zoneCities(PICKED).map(n => ({ a: n, p: anDeal(n)?.p ?? null, n: LOANS?.areas[n]?.deals ?? null, loan: LOANS?.areas[n] || null }));
+  const all = [...rows, ...(many ? [{ a: '合計', p: d.own ? d.p : null, n: rows.reduce((t, r) => t + r.n, 0), loan: x?.own ? x : null }] : []), ...towns];
+  const first = table(['行政區', `${SIZE} 坪總價`, '每坪', '貸款成數', '利率'], all.map(r => [r.a, zoneTotal(r.p), r.p == null ? '—' : r.p.toFixed(1) + ' 萬', pct(r.loan?.ltv), rate(r.loan?.rate)]));
+  const more = table(['行政區', '成交件數', '平均貸款', '銀行鑑價', '鑑價占成交價', '貸款筆數'], all.map(r => [r.a, r.n == null ? '—' : f(r.n), wan(r.loan?.loan), wan(r.loan?.appraisal), pct(r.loan?.ratio), r.loan ? f(r.loan.n) : '不到 10']));
+  return (x ? `<p>${x.own ? nameOf(PICKED) : zoneTowns()}新辦房貸平均每筆 ${wan(x.loan)}元，是銀行鑑價的 ${pct(x.ltv)}，利率 ${rate(x.rate)}。${x.miss.length ? x.own ? `${x.miss.join('、')}不到 10 筆房貸，沒有算進成數和利率。` : `${nameOf(PICKED)}不到 10 筆房貸，所以用${zoneTowns()}的平均。` : ''}${x.n < PLACE_FEW ? `只有 ${x.n} 筆貸款，一兩筆就會改變平均，參考性低。` : ''}${x.ratio < DOWN_FROM ? '銀行鑑價平均比成交價低，實際的自備款可能比下圖多。' : ''}</p>` : '')
+    + (mixed ? `<p>高價住宅門檻各縣市不同（${lux.map(([n, v]) => `${n} ${f(v)} 萬元`).join('、')}），跨縣市時用較低的門檻計算。</p>` : '')
+    + (rows.length > ZONE_ROWS ? `<details class="more"><summary>${rows.length} 區比較</summary><div class="fit zonefit">${first}</div></details>` : `<h3 class="zh">${many ? '所選各區比較' : `${rows[0].a}和全市比較`}</h3><div class="fit zonefit">${first}</div>`)
+    + `<details class="more"><summary>成交件數、鑑價和貸款筆數</summary><div class="zonefit">${more}</div><p class="mute">總價是${startWhen(d)}中古屋每坪單價的中位數乘以 ${SIZE} 坪，不到 ${FEW} 件不列。寫縣市名稱的列是全市。合計是把所選各區的成交合在一起重算，不是各區平均。房貸是 ${LOANS ? ym(LOANS.period) : ''}新辦的，實際買的房子大小和類型不一，和滑桿的總價不同。</p></details>`;
+}
+
+const zoneRows = c => c !== PICKED ? [] : [['行政區', '縣市', `中古屋每坪單價中位數（萬元，到${DEALS.windows.price.period}近四季）`, '成交件數', '貸款成數%', '平均利率%', '貸款筆數'], ...ZONE.picks.map(zoneRow).map(r => [r.a, townOf(r.a), r.p == null ? '' : +r.p.toFixed(2), r.n, r.loan?.ltv ?? '', r.loan?.rate ?? '', r.loan?.n ?? '']), []];
+
+'use strict';
+
+
 let RENTS = null; // 房租指數與消費者物價，取自 /api/v1/index 的 rents。沒有時不出現「比較買或租」和房租的連動
 const AN = { city: CITIES.includes(keep('city')) ? keep('city') : CITIES[0], pair: 'ltv|sale', scene: 'half', open: false, input: {},
   names: { rate: '房貸利率', ltv: '核貸成數', sale: '成交量', hpi: '房價', permit: '住宅建照', cost: '營造成本', cloan: '全國建築貸款', rent: '房租', cpi: '消費者物價' },
@@ -2337,10 +2450,10 @@ const anHow = {
   links: ['誰和誰一起動：每一季和一年前比，看兩個項目在 0 到 8 季後是否同步，再排除巧合。', '難易度：每個指標排在自己過去 40 季的哪個位置，再平均成 0 到 100 分。', '房租和物價用官方指數，從 2010 年算起，關係強弱的算法相同。', '看到一起動，不代表前者造成後者。'],
 };
 function anPage(page) {
-  const c = AN.city, cmp = anRenting() ? anBuyRent(page) : '';
+  const c = zoneAt(page), cmp = anRenting() ? anBuyRent(page) : '';
   const body = { buy: () => startDeal(c) + cmp, sell: () => sellBlock(c), rent: () => rentFind(c) + startLease(c) + cmp, let: () => landlordBlock(c) + startOwner(c), build: () => startMake(c), cmp: anCmp, links: () => anLinks() + (anRenting() ? anRent() : '') }[page]();
   return `<aside class="est"><strong>計算推估，僅供參考</strong><p>本頁由本站用官方公開資料計算，不是官方公布的數字，也不是投資或購屋建議。<button id="anmore">看計算方式</button></p></aside>
-<div class="pick typick"><div class="seg" id="ancity" role="group" aria-label="城市"></div></div>` + body + anMethod(page) + '<p style="margin:20px 0"><button id="ancsv">下載本頁計算結果 CSV</button></p>';
+<div class="pick typick"><div class="seg" id="ancity" role="group" aria-label="城市"></div></div>${ZONE_PAGES.includes(page) ? zonePicker() : ''}` + body + anMethod(page) + '<p style="margin:20px 0"><button id="ancsv">下載本頁計算結果 CSV</button></p>';
 }
 const anKinds = () => `<div class="key">${Object.values(AN.kinds).map(k => `<span><svg class="ln" viewBox="0 0 34 10" aria-hidden="true"><path d="M0 5H34" stroke="currentColor" stroke-width="${k[1]}" stroke-dasharray="${k[2]}"/></svg>${k[0]}</span>`).join('')}<span><i style="background:var(--d6)"></i>同向</span><span><i style="background:var(--d0)"></i>反向</span></div>`;
 const anRow = (o, tag, attr = '') => `<${tag} ${attr}><span>${AN.names[o.x]} → ${AN.names[o.y]}</span><span>${AN.kinds[o.k][0]}</span><em>最明顯在${o.best.lag ? ' ' : ''}${anLag(o.best.lag)}，相關 ${anSign(o.best.r)}</em></${tag}>`;
@@ -2406,11 +2519,12 @@ function anMethod(page) {
 
 
 function anDraw(page) {
-  seg('ancity', CITIES.map(c => [c, c]), AN.city, c => { AN.city = c; keep('city', c); render(); });
+  seg('ancity', zoneTabs(page), zoneTab(page), c => { const go = () => { if (c !== '+') { AN.city = c; keep('city', c); } }; if (ZONE_PAGES.includes(page)) zoneSet(() => { go(); ZONE.on = c === '+'; }); else { go(); render(); } });
+  if (ZONE_PAGES.includes(page)) zoneBind();
   $('anmore').onclick = () => { const e = $('anhow'); e.open = true; e.scrollIntoView(); e.querySelector('summary').focus({ preventScroll: true }); };
   $('ancsv').onclick = () => anSave(page);
   const { C } = anData(), s = C[AN.city];
-  startDraw(AN.city);
+  startDraw(zoneAt(page));
   if (page === 'links') {
     anPick();
     document.querySelectorAll('.strip').forEach(x => { x.onpointermove = e => tip(e, e.target.dataset.t); x.onpointerleave = () => tip(); });
@@ -2484,19 +2598,20 @@ function anLags(s, o) {
 
 const AN_YEARS = 20, AN_STAYS = [5, 10, 20];
 function anDefaults(c) {
-  const s = anData().C[c], k = Math.max(...s.yield.keys()), last = m => s[m].get(Math.max(...s[m].keys())), deal = anDeal(c);
-  const price = Math.round(deal.p * 30), ltv = +(s.ltv.get(k) ?? last('ltv')).toFixed(1), rate = s.rate.get(k) ?? last('rate');
-  return { price, yield: deal.y, ltv, rate, rentUp: +(LS.growth(s.rent) ?? 1).toFixed(1), up: NaN, term: 30, invest: 2, hold: .5, buyCost: +LS.entry({ price, ltv, rate, ...buyFees(c) }).costs.toFixed(1), sellCost: 4, self: true };
+  const town = zoneCities(c)[0], s = anData().C[town], k = Math.max(...s.yield.keys()), last = m => s[m].get(Math.max(...s[m].keys())), deal = anDeal(c), own = c === PICKED ? zoneLoan() : null;
+  const price = Math.round(deal.p * 30), ltv = +(own?.ltv ?? s.ltv.get(k) ?? last('ltv')).toFixed(1), rate = own?.rate ?? s.rate.get(k) ?? last('rate');
+  return { price, yield: deal.y, ltv, rate, rentUp: +zoneBlend(c, n => LS.growth(anData().C[n].rent) ?? 1).toFixed(1), up: NaN, term: 30, invest: 2, hold: .5, buyCost: +LS.entry({ price, ltv, rate, ...buyFees(c) }).costs.toFixed(1), sellCost: 4, self: true };
 }
 
 function anDeal(c) {
+  if (c === PICKED) return zoneDeal();
   for (const [d, pooled] of [[R?.year, true], [R, false]]) { const a = d?.areas?.[c], j = a?.y ? a.y.findLastIndex((v, i) => v != null && a.p[i] != null) : -1; if (j >= 0) return { p: a.p[j], y: a.y[j], period: d.periods[j], pooled }; }
   return null;
 }
 const anInput = c => AN.input[c] ||= anDefaults(c);
 
 function anScenes(c) {
-  const avg = +(LS.growth(anData().C[c].hpi) ?? 2).toFixed(1), own = anInput(c).up, text = v => v === 0 ? '房價不漲' : `每年${v < 0 ? '跌' : '漲'} ${Math.abs(v)}%`;
+  const avg = +zoneBlend(c, n => LS.growth(anData().C[n].hpi) ?? 2).toFixed(1), own = anInput(c).up, text = v => v === 0 ? '房價不漲' : `每年${v < 0 ? '跌' : '漲'} ${Math.abs(v)}%`;
   return [['zero', 0], ['half', +(avg / 2).toFixed(1)], ['avg', avg], ...(Number.isFinite(own) ? [['own', own]] : [])].map(([k, up]) => ({ k, up, text: text(up) + (k === 'own' ? '（自訂）' : '') }));
 }
 const anScene = c => { const l = anScenes(c); return l.find(s => s.k === AN.scene) || l[1]; };
@@ -2511,21 +2626,21 @@ function anVerdict(r) {
   return `只有住約 ${y(last[0])} 到 ${Math.floor(last[1] / 12)} 年時買比較省，更久又是租比較省`;
 }
 function anBuyRent(page) {
-  const c = AN.city;
-  return group('買和租，哪個比較省', `<p>同一間 30 坪的房子，比較住幾年後，買和租各自一共花掉多少。買的一邊已經扣掉賣房拿回的錢，也算進賣房要繳的房地合一稅。預設用${c}中位數，總價約 ${f(anDefaults(c).price)} 萬元${page === 'cmp' ? '' : '，不跟著上面的滑桿變'}，可以在「進階」改。</p><div class="pick anscene"><div class="seg" id="anscene" role="group" aria-label="房價情境"></div></div><p class="mute">${anScenes(c).filter(s => s.k !== 'zero' && s.k !== 'own').map(s => `${s.up}% 是${c}房價指數過去十年平均年漲幅${s.k === 'half' ? '的一半' : ''}`).join('，')}。過去的漲幅不代表未來。</p><div id="anres" aria-live="polite"></div>
+  const c = zoneAt(page), towns = zoneCities(c).join('、'), own = c === PICKED;
+  return group('買和租，哪個比較省', `<p>同一間 30 坪的房子，比較住幾年後，買和租各自一共花掉多少。買的一邊已經扣掉賣房拿回的錢，也算進賣房要繳的房地合一稅。預設用${own && !anDeal(c).own ? zoneTowns() : nameOf(c)}中位數，總價約 ${f(anDefaults(c).price)} 萬元${page === 'cmp' ? '' : '，不跟著上面的滑桿變'}，可以在「進階」改。</p><div class="pick anscene"><div class="seg" id="anscene" role="group" aria-label="房價情境"></div></div><p class="mute">${anScenes(c).filter(s => s.k !== 'zero' && s.k !== 'own').map(s => `${s.up}% 是${towns}房價指數過去十年平均年漲幅${s.k === 'half' ? '的一半' : ''}`).join('，')}。過去的漲幅不代表未來。${own ? `房價和房租的漲幅沒有各區的長期資料，用${towns}的${zoneCities(c).length > 1 ? '，依成交件數加權' : ''}。${anDeal(c).ownYield ? '' : `所選區域的租約太少，毛投報率用${zoneTowns()}的。`}` : ''}</p><div id="anres" aria-live="polite"></div>
 <details class="more" id="anadv"${AN.open ? ' open' : ''}><summary>進階：換成自己的條件</summary><p class="mute">前五項的預設值取自官方資料，貸款年限以後是假設。「房價每年漲」留空就用上面的情境，填了會多一個自訂情境。</p><form id="anform" class="fm"></form></details>`);
 }
 function anForm() {
-  const x = anInput(AN.city);
+  const c = zoneAt(shown), x = anInput(c);
   $('anform').innerHTML = AN.fields.map(([k, t]) => `<label for="an-${k}">${t}<input id="an-${k}" type="number" inputmode="decimal" step="any" value="${Number.isFinite(x[k]) ? x[k] : ''}"></label>`).join('') + `<label class="chk" for="an-self"><input id="an-self" type="checkbox"${x.self ? ' checked' : ''}><span>買來自住，賣的時候符合房地合一稅的自住優惠</span></label>` + '<button type="button" id="anreset">恢復預設值</button>';
   $('anadv').ontoggle = () => { AN.open = $('anadv').open; };
-  $('anreset').onclick = () => { delete AN.input[AN.city]; AN.scene = 'half'; anForm(); $('anreset').focus(); };
+  $('anreset').onclick = () => { delete AN.input[c]; AN.scene = 'half'; anForm(); $('anreset').focus(); };
   $('anform').onsubmit = e => e.preventDefault();
   $('anform').oninput = e => { const k = e.target.id.slice(3); if (!(k in x)) return; if (k === 'self') { x.self = e.target.checked; return anCalc(); } x[k] = e.target.value === '' ? NaN : +e.target.value; if (k === 'up') AN.scene = Number.isFinite(x.up) ? 'own' : 'half'; anCalc(); };
   anCalc();
 }
 function anCalc() {
-  const c = AN.city, bad = anBad(anInput(c)), wan = v => f(Math.round(Math.abs(v))) + ' 萬';
+  const c = zoneAt(shown), bad = anBad(anInput(c)), wan = v => f(Math.round(Math.abs(v))) + ' 萬';
   if (bad.length) { $('anres').innerHTML = `<p class="note">請檢查${bad.map(([, t]) => `「${t.replace(/（.*/, '')}」`).join('、')}：年限要在 1 到 50 年，成數不超過 100%，除了房價漲幅都不能是負的。</p>`; return; }
   const list = anScenes(c), now = anScene(c), r = anRun(c, now.up), yuan = v => f(Math.round(v * 1e4)) + ' 元';
   seg('anscene', list.map(s => [s.k, s.text]), now.k, k => { AN.scene = k; anCalc(); });
@@ -2562,7 +2677,7 @@ function anCost(s, r) {
 
 
 function anSave(page) {
-  const c = AN.city, { C } = anData(), s = C[c], v = (x, d) => x == null ? '' : +x.toFixed(d), q = k => LS.qs(k), file = FILE[c];
+  const c = zoneAt(page), { C } = anData(), s = C[c], v = (x, d) => x == null ? '' : +x.toFixed(d), q = k => LS.qs(k), file = FILE[c] || 'districts';
   const rel = list => list.map(o => [o.c, AN.names[o.x], AN.names[o.y], AN.kinds[o.k][0], o.best.lag, v(o.best.r, 3), v(o.best.ci[0], 3), v(o.best.ci[1], 3), o.best.n, v(o.p, 4), v(o.q, 4), ...o.parts.map(z => v(z.r, 3))]);
   const head = list => ['城市', '先看的項目', '後看的項目', '判斷', '落後季數', '相關係數', '可能範圍下限', '可能範圍上限', '配對季數', '巧合機會', '校正後', ...list[0].parts.map(z => z.name)];
   const cmp = () => !anRenting() || anBad(anInput(c)).length ? [] : [['住幾年', ...anScenes(c).flatMap(x => [`${x.text} 買（萬元）`, `${x.text} 租（萬元）`, `${x.text} 其中房地合一稅（萬元）`])], ...Array.from({ length: AN_YEARS + 1 }, (_, i) => [i, ...anScenes(c).flatMap(x => { const q = anRun(c, x.up); return [...q.path[i * 12], q.tax[i * 12]].map(z => v(z, 1)); })]), []];
@@ -2576,7 +2691,7 @@ function anSave(page) {
       const e = anYield(c).est, d = anDistrictRows(c);
       return [...cmp(), ['季', '推估毛投報率%', '實際毛投報率%', '新承做房貸利率%', '推估差距（百分點）'], ...[...e.keys()].sort((x, y) => x - y).map(k => [q(k), v(e.get(k), 3), s.yield.get(k), s.rate.get(k), s.rate.has(k) ? v(e.get(k) - s.rate.get(k), 3) : '']), ...(d?.rows.length ? [[], ['行政區', `近四季毛投報率%（到${d.p}）`, '件數', '全市房貸利率%'], ...d.rows.map(r => [...r, d.rate])] : [])];
     },
-    buy: () => [...startRows(c, page), ...cmp()], rent: () => [...startRows(c, page), ...rentFindRows(c), ...cmp()],
+    buy: () => [...startRows(c, page), ...zoneRows(c), ...cmp()], rent: () => [...startRows(c, page), ...rentFindRows(c), ...cmp()],
   }[page] || (() => startRows(c, page));
   moveSave(`housing-${{ buy: 'buying', sell: 'selling', rent: 'renting', let: 'letting', build: 'building', cmp: 'buy-or-rent', links: 'links' }[page]}-${file}.csv`, rows());
 }
