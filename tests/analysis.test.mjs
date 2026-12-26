@@ -13,7 +13,8 @@ import { parseTaipeiRentIndex, parseNationalCpi } from '../tools/rentindex.mjs';
 backoff.ms = 1;
 const fx = n => { const b = readFileSync(new URL('fixtures/' + n, import.meta.url)); return (n.endsWith('.gz') ? gunzipSync(b) : b).toString('utf8'); };
 const rent = fx('taipei-rent-index.csv'), cpi = fx('national-cpi.xml.gz');
-const LS = vm.runInThisContext(readFileSync(new URL('../dist/linkstats.js', import.meta.url), 'utf8') + '\nLS');
+Object.assign(globalThis, { CITIES: ['台北市', '新北市'], ID: { 台北市: 'taipei', 新北市: 'ntpc' } }); // 平常由 tools/site.mjs 放在程式前面
+const LS = vm.runInThisContext(readFileSync(new URL('../web/app/linkstats.js', import.meta.url), 'utf8') + '\nLS');
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`);
 
 // ---------- 房租指數與物價的來源 ----------

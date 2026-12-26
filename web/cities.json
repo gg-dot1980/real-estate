@@ -1,0 +1,272 @@
+{
+ "taipei": {
+  "name": "台北市",
+  "house": 66,
+  "land": 223.8,
+  "deed": 7.13,
+  "none": [
+   3.2,
+   3.2,
+   3.8,
+   4.2,
+   4.8
+  ],
+  "filed": [
+   1.5,
+   1.5,
+   1.5,
+   2,
+   2.4
+  ],
+  "lux": 8000,
+  "share": 14.5,
+  "cap": 39000,
+  "houseTaxUrl": "https://www-ws.gov.taipei/001/Upload/336/relfile/16016/137731/367fa217-fd40-4b0d-b73f-0c8b1de4ec05.pdf",
+  "build": {
+   "cost": 162975.2005,
+   "base": "2023-11",
+   "note": "臺北市都市更新處 2024 年 2 月，中高級建材，每平方公尺 49,300 元",
+   "url": "https://www-ws.gov.taipei/Download.ashx?u=LzAwMS9VcGxvYWQvNDU5L3JlbGZpbGUvMjI2MTQvNzkzMjYzOC83NWEyMDg0NC05NTA2LTQ1NmMtYTU0Mi01ZTYxODJhMTZlMWUucGRm&n=6Ie65YyX5biC6YO95biC5pu05paw5LqL5qWtKOmHjeW7uuWNgOautSnlu7rnr4nnianlt6XnqIvpgKDlg7nopoHpoIVfMTEzMDIucGRm&icon=..pdf"
+  }
+ },
+ "newtaipei": {
+  "name": "新北市",
+  "house": 51.4,
+  "land": 61.8,
+  "deed": 5.33,
+  "none": [
+   3.2,
+   3.2,
+   3.8,
+   4.2,
+   4.8
+  ],
+  "filed": [
+   1.5,
+   1.5,
+   1.5,
+   2,
+   2.4
+  ],
+  "lux": 7000,
+  "share": 10.9,
+  "cap": 35000,
+  "houseTaxUrl": "https://www.tax.ntpc.gov.tw/dl-6891-b0801f80fbd94f9186d8c37cd5d91bf9.html",
+  "build": {
+   "cost": 147815,
+   "base": "2023-04",
+   "note": "新北市都市更新基準 2023 年 8 月，總樓地板 2,500 到 7,500 坪",
+   "url": "https://uract.nlma.gov.tw/uploads/rule/B310212-11208.pdf"
+  }
+ },
+ "keelung": {
+  "name": "基隆市",
+  "house": 30,
+  "land": 23.5,
+  "deed": 2.08,
+  "none": [
+   2.6,
+   3.2,
+   3.2,
+   3.8,
+   4.8
+  ],
+  "filed": [
+   1.5,
+   1.5,
+   1.5,
+   2,
+   2.4
+  ],
+  "lux": 5000,
+  "share": 10.9,
+  "cap": 22000,
+  "houseTaxUrl": "https://exlaw.klcg.gov.tw/LawContent.aspx?id=GL000250",
+  "build": {
+   "cost": 100440,
+   "base": "2013-10",
+   "note": "基隆市都市更新標準單價表，第二級建材",
+   "url": "https://uract.nlma.gov.tw/uploads/rule/B3103103065800000.pdf"
+  }
+ },
+ "taoyuan": {
+  "name": "桃園市",
+  "house": 52.4,
+  "land": 36.5,
+  "deed": 6.45,
+  "none": [
+   3.2,
+   3.2,
+   3.8,
+   4.2,
+   4.8
+  ],
+  "filed": [
+   1.5,
+   1.5,
+   1.5,
+   2,
+   2.4
+  ],
+  "lux": 5000,
+  "share": 10.9,
+  "cap": 35000,
+  "houseTaxUrl": "https://tytax.tycg.gov.tw/cp.aspx?n=4462",
+  "build": {
+   "cost": 103700,
+   "base": "2017-08",
+   "note": "桃園市都市更新營建單價基準，總樓地板 2,300 到 7,800 坪",
+   "url": "https://uract.nlma.gov.tw/uploads/rule/B31041070614200000.pdf"
+  }
+ },
+ "hsinchu": {
+  "name": "新竹市",
+  "house": 48.5,
+  "land": 49.3,
+  "deed": 5.25,
+  "none": [
+   2.6,
+   3.2,
+   3.2,
+   3.8,
+   4.8
+  ],
+  "filed": [
+   1.5,
+   1.5,
+   1.5,
+   2,
+   2.4
+  ],
+  "lux": 5000,
+  "share": 10.9,
+  "cap": 35000,
+  "houseTaxUrl": "https://law.hccg.gov.tw/LawContent.aspx?id=FL085352",
+  "build": {
+   "cost": 96905,
+   "base": "2011-07",
+   "note": "新竹市都市更新標準單價表，第二級建材",
+   "url": "https://uract.nlma.gov.tw/uploads/rule/B31051000710900000.pdf"
+  }
+ },
+ "hsinchucounty": {
+  "name": "新竹縣",
+  "house": 58.1,
+  "land": 26.9,
+  "deed": 5.37,
+  "none": [
+   2.6,
+   3.2,
+   3.2,
+   3.8,
+   4.8
+  ],
+  "filed": [
+   1.6,
+   1.6,
+   1.6,
+   2,
+   2.4
+  ],
+  "lux": 5000,
+  "share": 10.9,
+  "cap": 35000,
+  "houseTaxUrl": "https://www.chutax.gov.tw/cp.aspx?n=271&s=147",
+  "build": {
+   "cost": 87200,
+   "base": "2014-05",
+   "note": "新竹縣都市更新工程造價表，第二級建材",
+   "url": "https://uract.nlma.gov.tw/uploads/rule/B3106103107100020.pdf"
+  }
+ },
+ "taichung": {
+  "name": "台中市",
+  "house": 49.6,
+  "land": 21,
+  "deed": 5.86,
+  "none": [
+   3.2,
+   3.2,
+   3.8,
+   4.2,
+   4.8
+  ],
+  "filed": [
+   1.5,
+   1.5,
+   1.5,
+   2,
+   2.4
+  ],
+  "lux": 5000,
+  "share": 10.9,
+  "cap": 35000,
+  "houseTaxUrl": "https://www.tax.taichung.gov.tw/4499/4592/4626/4634/4635/6094/",
+  "build": {
+   "cost": 127500,
+   "base": "2021-07",
+   "note": "沒有查到市府的單價表，改用估價師公會第四號公報（2021 年 11 月）房價每坪 40 到 50 萬元那一級，範圍 107,000 到 148,000 元的中間",
+   "url": "https://cpaf.com.tw/wp-content/uploads/2022/08/4.%E7%AC%AC%E5%9B%9B%E8%99%9F%E5%85%AC%E5%A0%B1110.11.1.pdf"
+  }
+ },
+ "tainan": {
+  "name": "台南市",
+  "house": 46.9,
+  "land": 38.2,
+  "deed": 4.51,
+  "none": [
+   2.6,
+   2.6,
+   3.8,
+   4.2,
+   4.8
+  ],
+  "filed": [
+   1.5,
+   1.5,
+   1.5,
+   2,
+   2.4
+  ],
+  "lux": 5000,
+  "share": 10.9,
+  "cap": 29000,
+  "houseTaxUrl": "https://law01.tainan.gov.tw/glrsnewsout/LawContent.aspx?id=GL000960",
+  "build": {
+   "cost": 113018,
+   "base": "2021-01",
+   "note": "臺南市都市更新工程造價要項，第二級建材",
+   "url": "https://uract.nlma.gov.tw/uploads/rule/B254-11005.pdf"
+  }
+ },
+ "kaohsiung": {
+  "name": "高雄市",
+  "house": 56.1,
+  "land": 49.4,
+  "deed": 5.85,
+  "none": [
+   3.2,
+   3.2,
+   3.8,
+   4.2,
+   4.8
+  ],
+  "filed": [
+   1.5,
+   1.5,
+   1.5,
+   2,
+   2.4
+  ],
+  "lux": 5000,
+  "share": 10.9,
+  "cap": 29000,
+  "houseTaxUrl": "https://www.kctax.gov.tw/DefPage/index.aspx?MenuID=1055",
+  "build": {
+   "cost": 138842.97,
+   "base": "2022-12",
+   "note": "高雄市都市更新工程造價要項，每平方公尺 42,000 元",
+   "url": "https://uract.nlma.gov.tw/uploads/rule/B3115170-11208.pdf"
+  }
+ }
+}

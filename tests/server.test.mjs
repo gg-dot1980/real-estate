@@ -11,7 +11,7 @@ import { signer, loadPrivateKey } from '../tools/dev-client.mjs';
 
 const HOST = 'housing.test', BASE = 'https://' + HOST;
 const root = new URL('../', import.meta.url);
-const bundled = JSON.parse(JSON.stringify(vm.runInNewContext(readFileSync(new URL('dist/data.js', root), 'utf8') + '\nsnapshot')));
+const bundled = JSON.parse(JSON.stringify(vm.runInNewContext(readFileSync(new URL('web/app/data.js', root), 'utf8') + '\nsnapshot')));
 const batchDir = new URL('data/batches/', root);
 const batches = readdirSync(batchDir).sort().map(f => JSON.parse(readFileSync(new URL(f, batchDir), 'utf8')));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -48,7 +48,7 @@ test('migrations are re-runnable and 0001 matches database/001.sql', () => {
   assert.equal(db.raw.prepare('SELECT COUNT(*) n FROM schema_version').get().n, 2);
 });
 
-test('historic snapshot imports with original periods and the page snapshot matches dist/data.js', async () => {
+test('historic snapshot imports with original periods and the page snapshot matches web/app/data.js', async () => {
   const { call } = await seeded();
   const snap = (await call('GET', '/api/v1/snapshot', { key: null })).body;
   assert.equal(snap.complete, true);
