@@ -73,14 +73,14 @@ export function appCode(region) {
   return `window.startRegion = OPT => {\n${prelude(region, geo)}${wording(code, region, geo.length).replace(/^\/\/ .*$/gm, '')}\n};\n`;
 }
 
-// 全國頁的資料完成度：每個縣市看它所在的第一個分區，由高到低。[代號, 百分比, 沒有的項目, [部分有的項目, 說明]]
+// 全國頁的資料完成度：每個縣市看它所在的第一個分區，依固定順序列出，不隨百分比改變。[代號, 百分比, 沒有的項目, [部分有的項目, 說明]]
+const LISTED = ['keelung', 'taipei', 'newtaipei', 'taoyuan', 'hsinchu', 'hsinchucounty', 'taichung', 'tainan', 'kaohsiung'];
 export function completeness() {
-  const rows = Object.keys(CITY).map(c => {
+  return LISTED.map(c => {
     const r = REGIONS.find(r => r.cities.includes(c)), geo = json(`web/geo/${r.key}.json`), n = r.cities.indexOf(c), files = {}, feed = f => files[f] ||= json(`dist/data/${r.key}/${f}.json`);
     const items = coverage(feed, CITY[c].name, KEY[c] || c, geo.filter(g => g.c === n).map(g => g.n));
     return [c, percent(items), items.filter(i => !i[1]).map(i => i[0]), items.filter(i => i[1] === 0.5).map(i => [i[0], i[2]])];
   });
-  return rows.sort((a, b) => b[1] - a[1]);
 }
 
 export function build(paths = true) {

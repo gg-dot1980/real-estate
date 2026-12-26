@@ -51,8 +51,8 @@ test('Taoyuan shows its official price index next to our estimate, the same in b
   assert.equal(a.taoyuan.est, true); assert.equal(a.taoyuan_official.values['全市'][a.taoyuan_official.periods.indexOf('2026-09')], 149.79);
 });
 test('data completeness on the national map: nine cities, 27 items, from the files the pages read', () => {
-  const rows = completeness(); assert.equal(rows.length, 9); assert.ok(rows.every((r, i) => !i || rows[i - 1][1] >= r[1]));
-  assert.deepEqual(rows[0], ['taipei', 100, [], []]);
+  const rows = completeness(); assert.equal(rows.length, 9); assert.deepEqual(rows.map(r => r[0]), ['keelung', 'taipei', 'newtaipei', 'taoyuan', 'hsinchu', 'hsinchucounty', 'taichung', 'tainan', 'kaohsiung']);
+  assert.deepEqual(rows[1], ['taipei', 100, [], []]);
   for (const [c, p, none, part] of rows) { assert.equal(p, Math.round((27 - none.length - part.length / 2) / 27 * 100), c); assert.ok(part.every(x => x[1]), c + ' lacks a reason'); }
   assert.ok(read('dist/main.js').includes('COVER = ' + JSON.stringify(rows)));
 });
