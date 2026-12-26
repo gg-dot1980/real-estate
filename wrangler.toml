@@ -18,4 +18,4 @@ migrations_dir = "migrations"
 
 [vars]
 RE_SITE_HOST = "taipei-housing.audihsu.chatgpt.site"
-RE_APP_VERSION = "0.18.3"
+RE_APP_VERSION = "0.18.5"

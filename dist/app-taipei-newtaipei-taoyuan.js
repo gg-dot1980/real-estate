@@ -45,12 +45,24 @@ let R = null;
 const ENOUGH = 30; // 近 4 季的漲跌，兩期都要滿這個件數才列
 const rolling = () => !!R?.year, rentData = () => R.year || R, rentName = s => (rolling() ? '近四季' : '') + s;
 const kindCount = (a, k, p) => { const i = R.periods.indexOf(p), v = R.areas[a]?.[k].slice(rolling() ? Math.max(0, i - 3) : i, i + 1) || []; return !v.length || v.includes(null) ? null : v.reduce((x, y) => x + y, 0); };
+
+const rentKind = () => R?.kindYears && S.rk !== 'all' ? S.rk : null;
+const KIND_TAB = { all: '全部整戶', room: '雅房', suite: '分租套房', one: '套房、1 房', two: '2 房', three: '3 房', four: '4 房以上' };
+const KIND_CUTS = LOW ? { room: [5000, 6000, 7500, 9000], suite: [6500, 7500, 8500, 10000], one: [8000, 11000, 13000, 16000], two: [17000, 19000, 21000, 23000], three: [19000, 22000, 25000, 28000], four: [24000, 27000, 30000, 33000] }
+  : { room: [8000, 10000, 12000, 14000], suite: [9000, 12000, 15000, 18000], one: [13000, 17000, 21000, 27000], two: [20000, 24000, 30000, 40000], three: [20000, 26000, 32000, 45000], four: [30000, 35000, 45000, 70000] };
+const kindCell = (a, k, p = X.periods[I]) => { const c = R.kindYears?.areas[a]?.[k], i = R.kindYears?.periods.indexOf(p); return c && i >= 0 ? { n: c.n[i], lo: c.lo[i], mid: c.mid[i], hi: c.hi[i] } : { n: 0, lo: null, mid: null, hi: null }; };
+function rentByKind(rk, city) {
+  const D = R.kindYears, all = CITY[city], P = D.periods, out = i => i < 0 || i >= P.length, at = (a, f, i) => D.areas[a]?.[rk]?.[f][i] ?? null, name = '近四季' + (/^\d/.test(rhName(rk)) ? ' ' : '') + rhName(rk) + '月租中位數';
+  return { min: 0, unit: '元', cuts: KIND_CUTS[rk], name, short: name, back: 4, vs: '比一年前', enough: ENOUGH, long: true, home: true, rent: true, price: true, k: 'rt', rk, at: 'rent', periods: P, all, list: areas(city),
+    n: (a, i) => out(i) ? null : at(a, 'n', i) ?? 0, get: (a, i) => out(i) ? null : at(a, 'mid', i), lack: (a, i) => `租約 ${at(a, 'n', i) ?? 0} 件，樣本不足` };
+}
 const RENT = {
   ru: { f: 'r', n: 'rn', name: '租金單價中位數', tab: '租金單價', unit: '元/坪', cuts: LOW ? [[500, 600, 700, 800]] : [[700, 900, 1100, 1400], [700, 900, 1100, 1400]] },
   rt: { f: 't', n: 'tn', name: '整戶月租中位數', tab: '月租', unit: '元', cuts: LOW ? [[18000, 21000, 24000, 28000]] : [[18000, 24000, 32000, 45000], [18000, 24000, 32000, 45000]] },
   ry: { f: 'y', n: 'yn', name: '毛投報率', tab: '毛投報率', unit: '%', pts: true, cuts: LOW ? [[2.6, 2.9, 3.2, 3.6]] : [[1.8, 2.1, 2.4, 2.8], [1.8, 2.1, 2.4, 2.8]] },
 };
 function rent(k, city = S.city) {
+  if (k === 'rt' && rentKind()) return rentByKind(rentKind(), city);
   const s = RENT[k], all = CITY[city], D = rentData(), at = (a, f, i) => D.areas[a]?.[f][i] ?? null;
   // 毛投報率要等該季買賣登記到齊，所以最後一期可能比租金早一季。
   const last = k === 'ry' ? D.periods.findLastIndex((_, i) => at(all, 'y', i) != null) + 1 : D.periods.length, P = D.periods.slice(0, last), out = i => i < 0 || i >= P.length;
@@ -64,16 +76,33 @@ const RENT_NOTE = {
   rt: () => `一般市場的整戶住宅租約，${span4()}。月租含附車位的租約，會受坪數影響，比較租金高低請看租金單價。`,
   ry: () => `毛投報率＝${rentName('租金單價中位數')} × 12 ÷ ${rolling() ? '同期' : '同一季'}中古屋單價中位數。沒有扣稅、管理費、修繕和空租。出租的和成交的不是同一批房子，屋齡、坪數、樓層都不同，適合看各區高低和走勢，不適合當成某一間的報酬。`,
 };
+const RENT_NOTE_ALL = ' 不含社會住宅包租代管、包租業的包租與轉租，也不含套房和雅房。資料是有申報的租約，多半經由仲介或租賃業者，房東自己出租的常常沒有登記。';
 const span4 = () => rolling() ? '每一期合併當季和前三季的租約' : '依訂約季計算';
-const rentNote = () => (RENT_NOTE[X.k]?.() || '') + ' 不含社會住宅包租代管、包租業的包租與轉租，也不含套房和雅房。資料是有申報的租約，多半經由仲介或租賃業者，房東自己出租的常常沒有登記。';
+const kindNote = k => `${rhName(k)}的租約，${span4()}。月租是申報的總額，可能含管理費、網路費或車位。${k === 'room' || k === 'suite' ? '分租的房間多由業者轉租，所以也算進業者轉租給租客的租約。' : '不含業者轉租的租約，因為多半是商務或企業承租，月租明顯較高。'}不含社會住宅包租代管，也不含房東租給業者的租約。${k === 'one' ? '包含登記為獨立套房的，和整戶出租的 1 房。' : ''}資料是有申報的租約，房東自己出租的常常沒有登記。`;
+const rentNote = () => X.rk ? kindNote(X.rk) : (RENT_NOTE[X.k]?.() || '') + RENT_NOTE_ALL + (R.kindYears ? X.k === 'rt' ? '各房型請用上面的房型切換。' : '各房型只有月租，選了房型會改看月租。' : '');
 function rentWhy(a) {
   const t = [X.pts ? `租金依 ${f(rentData().areas[a].rn[I])} 件租約計算。` : `依 ${f(X.n(a, I))} 件租約計算。`];
+  if (X.rk) { const c = kindCell(a, X.rk); t.push(`中間一半在 ${f(c.lo)} 到 ${f(c.hi)} 元。`); }
   if (thin(a)) t.push(`兩期沒有都滿 ${X.enough} 件，不列漲跌。`);
   if (S.area && val(X.all) != null) t.push(`${X.all}是 ${f(val(X.all))}${X.pts ? '' : ' '}${X.unit}。`);
   return t;
 }
 
+function rentKindRows(a) {
+  const rows = R.kindYears ? RH_KINDS.map(([k, name]) => ({ k, name, ...kindCell(a, k) })).filter(r => r.n) : []; if (!rows.some(r => r.mid != null)) return '';
+  const max = Math.max(...rows.map(r => r.hi || 0)) * 1.02, at = v => +(100 * v / max).toFixed(2);
+  return `<h3>${ym(X.periods[I])}各房型的月租</h3><div class="rks">` + rows.map(r => `<button type="button" class="rk" data-rk="${r.k}" aria-pressed="${r.k === X.rk}" aria-label="${r.name}，${r.mid == null ? `${r.n} 件，樣本不足` : `月租中位數 ${f(r.mid)} 元，中間一半在 ${f(r.lo)} 到 ${f(r.hi)} 元，${f(r.n)} 件`}"><span>${KIND_TAB[r.k]}</span><b>${r.mid == null ? '樣本不足' : f(r.mid)}</b><i>${r.mid == null ? '' : `<u style="left:${at(r.lo)}%;width:${(at(r.hi) - at(r.lo)).toFixed(2)}%"></u><s style="left:${at(r.mid)}%"></s>`}</i><small>${r.mid == null ? `只有 ${r.n} 件` : `${f(r.lo)} 到 ${f(r.hi)}，${f(r.n)} 件`}</small></button>`).join('') + '</div><p class="mute" style="margin-top:8px">近四季，單位是元。橫條是中間一半租約的範圍，直線是中位數。</p>';
+}
+
+function rentKindSide(a) {
+  const c = kindCell(a, X.rk), P = X.periods, hi = P.map((p, i) => [val(a, i), p]).filter(r => r[0] != null).sort((x, y) => y[0] - x[0])[0], ping = I === P.length - 1 ? R.kinds?.areas[a]?.[X.rk]?.[4] : null;
+  const facts = [[X.vs, change(a), cl(chg(a))], ['中間一半的月租', c.lo == null ? '樣本不足' : `${f(c.lo)} 到 ${f(c.hi)} 元`], ['租約', f(c.n) + ' 件'], ...(ping ? [['坪數中位數', ping + ' 坪']] : []), ['這段期間最高', hi ? `${f(hi[0])}，${ym(hi[1])}` : '—']];
+  return [facts, rentKindRows(a) + (S.area ? '' : movers())];
+}
+const pickRentKind = k => { S.rk = k; if (k !== 'all') S.rent = 'rt'; draw(); };
+
 function rentSide(a) {
+  if (X.rk) return rentKindSide(a);
   const P = X.periods, D = rentData(), c = D.areas[a], hi = P.map((p, i) => [val(a, i), p]).filter(r => r[0] != null).sort((x, y) => y[0] - x[0])[0], show = (k, u) => { const v = rent(k).get(a, I); return v == null ? '樣本不足' : f(v) + ' ' + u; };
   const facts = [[X.vs, change(a), cl(chg(a))]], loan = cityLoanRate(X.all, P[I]);
   if (X.pts) {
@@ -82,7 +111,7 @@ function rentSide(a) {
   } else facts.push(X.k === 'ru' ? ['整戶月租中位數', show('rt', '元')] : ['租金單價中位數', show('ru', '元/坪')], ['毛投報率', D.areas[X.all].y[I] == null ? '等買賣登記到齊' : show('ry', '%')]);
   facts.push(['這段期間最高', hi ? `${f(hi[0])}，${ym(hi[1])}` : '—']);
   const same = P.map((p, i) => [p, val(a, i), i]).filter(([p]) => mo(p) === mo(P[I]));
-  let more = `<h3>${rolling() ? `歷年近四季，到第 ${mo(P[I])} 季` : `歷年第 ${mo(P[I])} 季`}</h3>` + same.map(([p, x, i]) => bar(p.slice(0, 4) + ' 年', x, top0(same.map(r => r[1])), i === I)).join('');
+  let more = (X.k === 'rt' ? rentKindRows(a) : '') + `<h3${X.k === 'rt' ? ' style="margin-top:18px"' : ''}>${rolling() ? `歷年近四季，到第 ${mo(P[I])} 季` : `歷年第 ${mo(P[I])} 季`}</h3>` + same.map(([p, x, i]) => bar(p.slice(0, 4) + ' 年', x, top0(same.map(r => r[1])), i === I)).join('');
   const n = ['market', 'social', 'sublet'].map(k => kindCount(a, k, P[I]));
   if (!n.includes(null)) {
     const kinds = [['一般市場', n[0]], ['社會住宅', n[1]], ['包租轉租', n[2]]], sum = kinds.reduce((s, r) => s + r[1], 0);
@@ -90,7 +119,7 @@ function rentSide(a) {
   }
   return [facts, more + (S.area ? '' : movers())];
 }
-const rentQuality = () => R ? group('實價登錄租金與毛投報率', `<div class="line"><b>北桃 54 區整戶住宅租約</b>　<span class="tag">已接入</span><p>${ym(R.periods[0])}到 ${ym(R.periods.at(-1))}，依訂約季計算。${ym(R.periods[0])}以前的檔案沒有出租型態和社會住宅欄位，分不出整戶與補貼租約，所以不列。${rolling() ? `市場總覽的租金每期合併近四季，從 ${ym(R.year.periods[0])}開始；兩期都滿 ${ENOUGH} 件才列漲跌。新北的社宅還原是估算值，只供對照，不計入租金中位數和毛投報率。` : ''}${rentNote()} 租約或中古屋成交不到 ${FEW} 件就不列。</p><small><a target="_blank" rel="noopener" href="https://plvr.land.moi.gov.tw/DownloadOpenData">內政部不動產成交案件實際資訊 ↗</a></small></div>`) : '';
+const rentQuality = () => R ? group('實價登錄租金與毛投報率', `<div class="line"><b>北桃 54 區整戶住宅租約</b>　<span class="tag">已接入</span><p>${ym(R.periods[0])}到 ${ym(R.periods.at(-1))}，依訂約季計算。${ym(R.periods[0])}以前的檔案沒有出租型態和社會住宅欄位，分不出整戶與補貼租約，所以不列。${rolling() ? `市場總覽的租金每期合併近四季，從 ${ym(R.year.periods[0])}開始；兩期都滿 ${ENOUGH} 件才列漲跌。新北的社宅還原是估算值，只供對照，不計入租金中位數和毛投報率。` : ''}${RENT_NOTE_ALL} 租約或中古屋成交不到 ${FEW} 件就不列。</p><small><a target="_blank" rel="noopener" href="https://plvr.land.moi.gov.tw/DownloadOpenData">內政部不動產成交案件實際資訊 ↗</a></small></div>`) : '';
 
 function rentSocial(box) {
   const D = R?.year, p = X.periods[I], i = D ? D.periods.indexOf(p) : -1; if (!D || X.k !== 'ru' || !isNT() || i < 0) return false;
@@ -2635,7 +2664,7 @@ const MENU = [['我想🔍', ROLES.map(k => ['', [k]])], ['市場總覽', [['各
 const file = k => fetch(DATA + k + '.json').then(r => r.ok ? r.json() : Promise.reject(r.status));
 const get = path => { const [k, q] = path.split('?'); return k === 'types' && q ? file('typeareas').then(d => ({ series: { [decodeURIComponent(q.slice(5))]: d.series[decodeURIComponent(q.slice(5))] || {} } })) : file(k === 'prices' && q ? 'prices-all' : k); };
 let data = snapshot, origin = '內建快照', L = fromSnapshot(snapshot), H = null; // H：實價登錄房價，取自 /api/v1/prices
-const S = { city: START,  topic: 'deal', kind: 'existing', what: 'hu', rent: 'ru', level: 'qty', met: 'mon', at: {}, wide: false, area: null, mode: 'yoy', sort: 'v', find: '', zoom: +!!ZOOMED[CITY[START]] };
+const S = { city: START,  topic: 'deal', kind: 'existing', what: 'hu', rent: 'ru', rk: 'all', level: 'qty', met: 'mon', at: {}, wide: false, area: null, mode: 'yoy', sort: 'v', find: '', zoom: +!!ZOOMED[CITY[START]] };
 
 
 const f = n => n == null ? '—' : n.toLocaleString('zh-TW', { maximumFractionDigits: 2 });
@@ -2951,6 +2980,7 @@ function side() {
   $('side').innerHTML = h + '<div class="facts">' + facts.map(([t, x, c]) => `<div><span>${t}</span><b class="${c || ''}">${x}</b></div>`).join('') + '</div>' + more;
   if (S.area) $('back').onclick = () => pick(S.area);
   $('side').querySelectorAll('.mv button').forEach(b => { b.onclick = () => pick(b.dataset.a); });
+  $('side').querySelectorAll('.rk').forEach(b => { b.onclick = () => { const k = b.dataset.rk; pickRentKind(k === X.rk ? 'all' : k); $('side').querySelector(`[data-rk="${k}"]`)?.focus({ preventScroll: true }); }; });
 }
 function drawHeat() {
   const strip = X.long && X.k !== 'mon' && X.periods.length > 2, P = X.periods, n = P.length, V = a => P.map((_, i) => val(a, i));
@@ -2959,7 +2989,7 @@ function drawHeat() {
   rows.sort((a, b) => S.sort === 'n' ? a.localeCompare(b, 'zh-TW') : S.sort === 'd' ? (K(b) > K(a) ? 1 : K(b) < K(a) ? -1 : 0) : (val(b) ?? -1) - (val(a) ?? -1));
   $('heath').textContent = strip ? `各區${n === 60 ? '五年' : X.wide ? ` ${P[0].slice(0, 4)} 年起` : isQ(P[0]) ? ` ${n} 季` : ` ${n} 個月`}熱度` : `${ym(P[I])}各區比較`;
   $('heatn').textContent = strip && X.price ? `顏色是${X.rent ? rolling() ? '每一期' : '每一季' : '每個月'}和該區自己期間平均的差距，藍色較低，橘色較高。點一列看該區。` : strip ? '顏色是每個月和該區自己期間平均的差距，大區小區都看得出冷熱。點一列看該區。' : X.list.every(a => val(a) == null) ? '這一期只有全市數字，沒有各區資料。' : (Y ? '每月移轉沒有分區資料，這裡是全年棟數。' : '') + '點一列看該區。';
-  const max = top0(rows.map(a => val(a))), box = $('heat'), every = Math.ceil(36 / ((box.clientWidth - (innerWidth <= 560 ? 190 : 330)) / n * (isQ(P[0]) ? 4 : 12)));
+  const max = top0(rows.map(a => val(a))), box = $('heat'), money = box.classList.toggle('money', X.k === 'rt'), every = Math.ceil(36 / ((box.clientWidth - (innerWidth <= 560 ? money ? 205 : 190 : 330)) / n * (isQ(P[0]) ? 4 : 12)));
   let h = strip && rows.length ? `<div class="r h"><span></span><div class="yr">${P.map((p, i) => mo(p) === 1 && +p.slice(0, 4) % every === 0 ? `<span style="left:${i / n * 100}%">${p.slice(0, 4)}</span>` : '').join('')}</div><span>${X.rent ? rolling() ? '本期' : '本季' : '本月'}</span><span>比去年</span></div>` : '';
   h += rows.map(a => {
     const l = V(a), m = mean(l), v = val(a), c = X.few ? delta(a) : chg(a);
@@ -2984,9 +3014,9 @@ function drawHeat() {
   $('hkey').innerHTML = strip && rows.length ? changeKey() : '';
   $('small').textContent = X.none || X.list.every(a => val(a) == null) && !X.price ? `${X.all}各行政區的${X.name}：資料不足。` : !strip ? `右欄${X.vs}${X.few ? '增減的' + X.unit + '數' : ''}。` : low.length && X.price ? `另有 ${low.length} 區超過一半的${X.rent ? '季樣本' : '月份成交'}不到 ${FEW} 件，不畫熱度：${low.join('、')}。` : low.length ? `另有 ${low.length} 區每月平均不到 10 ${X.unit}，不畫熱度，避免一兩棟看起來像大漲大跌。本月：${low.map(a => a + ' ' + f(val(a))).join('、')}。` : '';
   $('export').onclick = () => districts(() => {
-    const q = [...rows, ...low, ...(X.home ? [X.all] : [])], head = X.home ? `${X.name}（${X.unit}）` : `行政區（${X.unit}）`, csv = [[head, ...P], ...q.map(a => [a, ...V(a).map(x => x ?? '')])].map(r => r.join(',')).join('\r\n'), a = document.createElement('a');
+    const q = [...rows, ...low, ...(X.home ? [X.all] : [])], head = X.home ? `${X.name}（${X.unit}）` : `行政區（${X.unit}）`, csv = [[head, ...P], ...q.flatMap(a => [[a, ...V(a).map(x => x ?? '')], ...(X.rk ? [['lo', '25%'], ['hi', '75%']].map(([k, t]) => [`${a}，${t}`, ...P.map(p => kindCell(a, X.rk, p)[k] ?? '')]) : [])])].map(r => r.join(',')).join('\r\n'), a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = (X.rent ? `${FILE[CITY[S.city]]}-${{ ru: 'rent-per-ping', rt: 'monthly-rent', ry: 'gross-yield' }[X.k]}` : X.home ? `${FILE[CITY[S.city]]}-${S.kind}-${{ hu: 'unit-price', ht: 'total-price', hn: 'deals' }[X.k]}` : FILE[CITY[S.city]] + { nt: '-transfers', mon: '-transfers-monthly', tx: '-transactions', amt: '-amount', ann: '-transfers-annual', can: '-presale-cancellations' }[X.k]) + '-' + P[0].replace('-', '') + '-' + P[n - 1].replace('-', '') + '.csv';
+    a.download = (X.rent ? `${FILE[CITY[S.city]]}-${{ ru: 'rent-per-ping', rt: 'monthly-rent', ry: 'gross-yield' }[X.k]}${X.rk ? '-' + X.rk : ''}` : X.home ? `${FILE[CITY[S.city]]}-${S.kind}-${{ hu: 'unit-price', ht: 'total-price', hn: 'deals' }[X.k]}` : FILE[CITY[S.city]] + { nt: '-transfers', mon: '-transfers-monthly', tx: '-transactions', amt: '-amount', ann: '-transfers-annual', can: '-presale-cancellations' }[X.k]) + '-' + P[0].replace('-', '') + '-' + P[n - 1].replace('-', '') + '.csv';
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
 }
@@ -3035,9 +3065,9 @@ function quality() {
 function draw() {
   tip(); sync();
   seg('city', CITY.map((n, i) => [i, n]), S.city, x => { S.city = +x; S.area = null; S.zoom = +!!ZOOMED[CITY[x]]; draw(); });
-  $('topic').hidden = !H && !R; $('kind').hidden = !X.home || !!X.rent; $('what').hidden = !X.home && isNT();
+  $('topic').hidden = !H && !R; $('kind').hidden = !X.home || !!X.rent && !R.kindYears; $('kind').setAttribute('aria-label', X.rent ? '房型' : '房屋類型'); $('what').hidden = !X.home && isNT();
   if (H || R) seg('topic', [['deal', '交易量'], ...(H ? [['price', '房價']] : []), ...(R ? [['rent', '租金']] : [])], S.topic, x => { S.topic = x; draw(); });
-  if (X.rent) seg('what', Object.entries(RENT).map(([k, r]) => [k, r.tab]), S.rent, x => { S.rent = x; draw(); });
+  if (X.rent) { if (R.kindYears) seg('kind', Object.entries(KIND_TAB), S.rk, pickRentKind); seg('what', Object.entries(RENT).map(([k, r]) => [k, r.tab]), S.rent, x => { S.rent = x; if (x !== 'rt') S.rk = 'all'; draw(); }); }
   else if (X.home) { seg('kind', Object.entries(KIND), S.kind, x => { S.kind = x; draw(); }); seg('what', Object.entries(HOME).map(([k, h]) => [k, h.tab]), S.what, x => { S.what = x; draw(); }); }
   else if (!isNT()) seg('what', ['mon', ...(hasM('nt') ? ['nt'] : []), 'ann', 'tx', 'amt', 'can'].map(m => [m, SPEC[m].tab]), X.k, m => { S.met = m; if (m === 'mon') S.area = null; draw(); });
   $('sort').options[0].textContent = X.pts ? '依本期投報率排序' : X.rent ? '依本期租金排序' : X.price ? '依本期價格排序' : '依本期數量排序';
