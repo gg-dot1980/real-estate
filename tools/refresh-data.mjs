@@ -50,7 +50,7 @@ export function compare(k, was, now) {
 async function fetchHome(base) {
   const get = async path => { for (let i = 0; ; i++) try { const r = await fetch(new URL('/api/v1/' + path, base), { signal: AbortSignal.timeout(60e3) }); if (r.status !== 200) throw new Error(`${path}: HTTP ${r.status}`); return await r.json(); } catch (e) { if (i === 3) throw e; await new Promise(ok => setTimeout(ok, 1000 * 2 ** i)); } };
   const out = {}; for (const k of FEEDS) if (k !== 'typeareas') { out[k] = await get(k === 'prices-all' ? 'prices?range=all' : k); if (out[k].complete !== true) throw new Error(`${k} is not complete`); }
-  const old = read(HOME, 'rents'); if (old.kindYears) out.rents.kindYears = old.kindYears; // 由 tools/rentkind-years.mjs 寫，不在資料庫
+  const old = read(HOME, 'rents'); for (const k of ['kindYears', 'kindEst']) if (old[k]) out.rents[k] = old[k]; // 由 tools/rentkind-years.mjs 寫，不在資料庫
   if (J(bare(like(out.types, read(HOME, 'types')))) !== J(bare(read(HOME, 'types')))) {
     const series = {}; for (const a of Object.keys(read(HOME, 'typeareas').series)) Object.assign(series, (await get('types?area=' + encodeURIComponent(a))).series);
     out.typeareas = { complete: true, series };
@@ -80,7 +80,7 @@ async function main() {
     const own = spawnSync(process.execPath, ['--no-warnings', 'tools/city-extra.mjs'], { cwd: root, encoding: 'utf8' }); console.log(own.stdout.trim()); if (own.status && own.status !== 2) throw new Error('city-extra failed: ' + own.stderr.slice(-300));
     report.notes = own.stdout.trim().split('\n').filter(l => l.startsWith('失敗') || l.includes('要補'));
   }
-  const kindsOf = () => Object.fromEntries(REGIONS.map(r => { const { kinds, kindYears } = read(r.key, 'rents'); return [r.key, { kinds, kindYears }]; }));
+  const kindsOf = () => Object.fromEntries(REGIONS.map(r => { const { kinds, kindYears, kindEst } = read(r.key, 'rents'); return [r.key, { kinds, kindYears, kindEst }]; }));
   const make = () => { const home = Object.fromEntries(FEEDS.map(k => [k, read(HOME, k)])), out = regionFeeds({ home, stores: loadStores(), extra: loadExtra(), kinds: kindsOf() }); for (const r in out) for (const k of FEEDS) put(r, k, out[r][k]); };
   make();
   // 各房型的月租由另一支程式從租約計算，租約有新的一季才重做。

@@ -13,7 +13,7 @@ import { hsinchuCases, hsinchuDistricts } from '../tools/rentkind-years.mjs';
 const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), feed = (r, k) => JSON.parse(read(`dist/data/${r}/${k}.json`));
 
 test('the other five regions are exactly what the Taipei files and data/cities make: change those, not dist/data', () => {
-  const home = Object.fromEntries(FEEDS.map(k => [k, feed(HOME, k)])), kinds = Object.fromEntries(REGIONS.map(r => { const { kinds, kindYears } = feed(r.key, 'rents'); return [r.key, { kinds, kindYears }]; }));
+  const home = Object.fromEntries(FEEDS.map(k => [k, feed(HOME, k)])), kinds = Object.fromEntries(REGIONS.map(r => { const { kinds, kindYears, kindEst } = feed(r.key, 'rents'); return [r.key, { kinds, kindYears, kindEst }]; }));
   const out = regionFeeds({ home, stores: loadStores(), extra: loadExtra(), kinds });
   for (const r in out) for (const k of FEEDS) assert.ok(JSON.stringify(bare(like(out[r][k], feed(r, k)))) === JSON.stringify(bare(feed(r, k))), `${r}/${k}.json differs: run node tools/refresh-data.mjs --offline`);
 });
