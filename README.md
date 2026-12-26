@@ -1,5 +1,7 @@
 # 台灣房市觀測站 v0.18
 
+**第一次接手先讀 [AGENTS.md](AGENTS.md)，再做 [初始任務](tasks/START.md)。**
+
 ## CG 與 DEV 協作
 
 [CG 提示詞](tasks/CG.md) · [DEV 提示詞](tasks/DEV.md) · [交接協定](tasks/PROTOCOL.md) · [工作佇列](tasks/QUEUE.md) · [資料需求](tasks/METRICS.md)
