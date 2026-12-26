@@ -2253,12 +2253,12 @@ function sellRows(c) {
 
 
 
-const PICKED = '所選區域', ZONE_PAGES = ['buy', 'rent'], ZONE_KEY = 'zone-' + REGION.key, ZONE_ROWS = 10; // 比較表超過幾列就收合
+const PICKED = '所選區域', ZONE_PAGES = ['buy', 'rent'], ZONE_KEY = 'zone-' + REGION.key, ZONE_ROWS = 10, ZONE_CHIPS = 12, ZONE_HIGH = 460; // 比較表超過幾列就收合；選超過幾區就只列區數；地圖最高幾 px
 let DEALS = null, dealsJob = '', zoneMemo = {}; // dealsJob：busy 讀取中、failed 讀不到
 const townOf = a => CITY[geo.find(g => g.n === a).c];
-const ZONE = (() => { // 記在讀者自己的瀏覽器，每個分區各一份
+const ZONE = (() => { // on 是用複選還是看整個縣市，第一次來就先打開地圖。記在讀者自己的瀏覽器，每個分區各一份
   let x = {}; try { x = JSON.parse(keep(ZONE_KEY)) || {}; } catch { /* 記錄壞掉就當作沒選 */ }
-  return { on: !!x.on, picks: (Array.isArray(x.picks) ? x.picks : []).filter(a => geo.some(g => g.n === a)), open: {} };
+  return { on: x.on ?? true, how: x.how === 'list' ? 'list' : 'map', view: 'core', picks: (Array.isArray(x.picks) ? x.picks : []).filter(a => geo.some(g => g.n === a)), open: {} };
 })();
 
 const zoneAt = page => ZONE_PAGES.includes(page) && ZONE.on && ZONE.picks.length && DEALS ? PICKED : AN.city;
@@ -2313,15 +2313,36 @@ const zoneShort = a => a.replace(/^基隆(?=.+區$)/, '');
 function zonePicker() {
   if (!ZONE.on) return ''; const has = a => ZONE.picks.includes(a), n = ZONE.picks.length;
   const state = !n ? `還沒選，下面先顯示${AN.city}全市。` : dealsJob === 'failed' ? `讀不到各區的成交資料，下面先顯示${AN.city}全市。<button type="button" data-zone="again">再試一次</button>` : !DEALS ? '正在讀取各區的成交資料…' : '下面的數字都只看所選的區。' + (zoneCities(PICKED).includes('新竹市') ? '新竹市的登錄沒有寫行政區，本站用路名和地段判斷，判斷不出來的案件不算在內。' : '');
-  return `<div class="zone" id="zone"><p class="zs" role="status"><b>${n ? `已選 ${n} 區` : '可以跨縣市複選行政區'}</b>　${state}</p>${n ? `<div class="zp">${ZONE.picks.map(a => `<button type="button" data-area="${a}" data-from="top" aria-label="移除${a}">${a} ✕</button>`).join('')}<button type="button" class="zc" data-zone="clear">全部清除</button></div>` : ''}
-${CITIES.map((c, i) => { const l = areas(CITY.indexOf(c)), k = l.filter(has).length; return `<details data-city="${c}"${ZONE.open[c] ?? (!n && c === AN.city) ? ' open' : ''}><summary>${c}${k ? `<small>已選 ${k} 區</small>` : ''}</summary><div class="zl" role="group" aria-label="${c}的行政區">${l.map(a => `<button type="button" data-area="${a}" aria-pressed="${has(a)}">${zoneShort(a)}</button>`).join('')}<button type="button" class="zc" data-all="${c}">${k === l.length ? '取消全選' : '全選'}</button></div></details>`; }).join('')}</div>`;
+  const chips = n > ZONE_CHIPS ? `<p>${zoneCities(PICKED).map(c => { const l = areas(CITY.indexOf(c)), k = l.filter(has).length; return `${c}${k === l.length ? '全部' : ''} ${k} 區`; }).join('、')}</p>` : n ? `<div class="zp">${ZONE.picks.map(a => `<button type="button" data-area="${a}" data-from="top" aria-label="移除${a}">${a} ✕</button>`).join('')}</div>` : '';
+  const list = () => CITIES.map(c => { const l = areas(CITY.indexOf(c)), k = l.filter(has).length; return `<details data-city="${c}"${ZONE.open[c] ?? (!n && c === AN.city) ? ' open' : ''}><summary>${c}${k ? `<small>已選 ${k} 區</small>` : ''}</summary><div class="zl" role="group" aria-label="${c}的行政區">${l.map(a => `<button type="button" data-area="${a}" aria-pressed="${has(a)}">${zoneShort(a)}</button>`).join('')}<button type="button" class="zc" data-all="${c}">${k === l.length ? '取消全選' : '全選'}</button></div></details>`; }).join('');
+  const chart = () => `<div class="zv"><div class="seg" id="zoneview" role="group" aria-label="地圖範圍"></div></div><svg id="zonemap" role="group" aria-label="${REGION.name}行政區地圖，點選可複選"></svg><div class="key">${CITIES.length > 1 ? CITIES.map(c => `<span><i style="background:${zoneTint(CITY.indexOf(c))}"></i>${c}</span>`).join('') : ''}<span><i style="background:var(--on)"></i>已選</span></div>`;
+  return `<div class="zone" id="zone"><div class="zt"><div class="seg" id="zonehow" role="group" aria-label="選擇方式"></div><button type="button" data-zone="all"${n === geo.length ? ' disabled' : ''}>全選</button><button type="button" data-zone="clear"${n ? '' : ' disabled'}>清除</button></div><p class="zs" role="status"><b>${n ? `已選 ${n} 區` : `點選行政區，可以${CITIES.length > 1 ? '跨縣市' : ''}複選`}</b>　${state}</p>${chips}${ZONE.how === 'map' ? chart() : list()}</div>`;
+}
+const zoneTint = c => `color-mix(in srgb, ${COLOR[CITY[c]]} 24%, var(--bg))`;
+
+function zoneBox() {
+  if (ZONE.view === 'all') return [0, 0, 640, 600]; if (BOX[ZONE.view]) return BOX[ZONE.view];
+  const l = Object.values(BOX), x = Math.min(...l.map(b => b[0])), y = Math.min(...l.map(b => b[1])); return [x, y, Math.max(...l.map(b => b[0] + b[2])) - x, Math.max(...l.map(b => b[1] + b[3])) - y];
+}
+function zoneMap() {
+  const s = $('zonemap'); if (!s) return; const box = zoneBox(), W = s.getBoundingClientRect().width || 330, H = Math.min(W * box[3] / box[2], ZONE_HIGH), k = Math.max(box[2] / W, box[3] / H), fs = 13 * k, put = [], has = a => ZONE.picks.includes(a);
+  seg('zoneview', [...(CITIES.length > 1 ? [['core', '市區']] : []), ...CITIES.map(c => [c, CITIES.length > 1 ? c.slice(0, CITY.filter(n => n.slice(0, 2) === c.slice(0, 2)).length > 1 ? 3 : 2) : '市區']), ['all', '全圖']], ZONE.view === 'core' && CITIES.length === 1 ? CITIES[0] : ZONE.view, v => { ZONE.view = v; zoneMap(); });
+  s.setAttribute('viewBox', box.join(' ')); s.style.height = H + 'px';
+  const tag = g => { // 會重疊或超出畫面的名稱不放，點選後會列在上面
+    const t = short(g.n), x = g.x[0], y = g.x[1] + fs * .35, w = t.length * fs + 4 * k, q = [x - w / 2, y - fs, x + w / 2, y + fs * .3];
+    if (q[0] < box[0] || q[2] > box[0] + box[2] || q[1] < box[1] || q[3] > box[1] + box[3] || put.some(p => p[0] < q[2] && p[2] > q[0] && p[1] < q[3] && p[3] > q[1])) return ''; put.push(q);
+    return `<text class="${has(g.n) ? 'on' : ''}" x="${x}" y="${y}" style="font-size:${fs}px;stroke-width:${3 * k}px">${t}</text>`;
+  };
+  s.innerHTML = geo.map(g => `<path d="${g.p}" data-area="${g.n}" style="fill:${has(g.n) ? 'var(--on)' : zoneTint(g.c)}" tabindex="0" role="button" aria-pressed="${has(g.n)}" aria-label="${CITY[g.c]}${zoneShort(g.n)}"/>`).join('') + [...geo].sort((a, b) => has(b.n) - has(a.n)).map(tag).join('');
+  s.onpointermove = e => { const a = e.target.dataset.area; tip(e, a && e.pointerType === 'mouse' ? `<b>${CITY[geo.find(g => g.n === a).c]}${zoneShort(a)}</b><br>${has(a) ? '已選，再點一下取消' : '點一下加入'}` : ''); }; s.onpointerleave = () => tip();
+  s.onkeydown = e => { if (e.target.dataset.area && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } };
 }
 
 const zoneTabs = page => [...CITIES.map(c => [c, c]), ...(ZONE_PAGES.includes(page) ? [['+', `複選行政區${ZONE.picks.length ? `（${ZONE.picks.length}）` : ''}`]] : [])];
 const zoneTab = page => ZONE_PAGES.includes(page) && ZONE.on ? '+' : AN.city;
 function zoneSet(change) { // change 裡才改 AN.city 和 ZONE
   const before = AN.input[PICKED] && DEALS && ZONE.picks.length ? anDefaults(PICKED) : null, was = zoneAt(shown); change(); zoneMemo = {};
-  keep(ZONE_KEY, JSON.stringify({ on: ZONE.on, picks: ZONE.picks })); if (ZONE.on) zoneLoad();
+  keep(ZONE_KEY, JSON.stringify({ on: ZONE.on, how: ZONE.how, picks: ZONE.picks })); if (ZONE.on && ZONE.picks.length) zoneLoad();
   // 「買或租」的條件：讀者改過的留著，其餘換成新選區域的預設。
   if (before && ZONE.picks.length) { const x = AN.input[PICKED], now = anDefaults(PICKED); for (const k in now) if (Object.is(x[k], before[k])) x[k] = now[k]; } else if (!ZONE.picks.length) delete AN.input[PICKED];
   // 拖過的總價和月租跟著帶過來，方便用同一個預算比較。
@@ -2330,20 +2351,22 @@ function zoneSet(change) { // change 裡才改 AN.city 和 ZONE
   render();
 }
 function zoneBind() {
-  const box = $('zone'); if (!box) return; if (!dealsJob) zoneLoad();
+  const box = $('zone'); if (!box) return; if (!dealsJob && ZONE.picks.length) zoneLoad();
+  seg('zonehow', [['map', '地圖'], ['list', '清單']], ZONE.how, v => zoneSet(() => { ZONE.how = v; })); zoneMap();
   box.querySelectorAll('details').forEach(d => { d.ontoggle = () => { ZONE.open[d.dataset.city] = d.open; }; });
   box.onclick = e => {
-    const b = e.target.closest('button'); if (!b) return; const { area, all, from, zone } = b.dataset, y = box.getBoundingClientRect().bottom;
+    const b = e.target.closest('[data-area],[data-all],[data-zone]'); if (!b) return; const { area, all, from, zone } = b.dataset, y = box.getBoundingClientRect().bottom;
     box.querySelectorAll('details').forEach(d => { ZONE.open[d.dataset.city] = d.open; });
     if (zone === 'again') { dealsJob = ''; zoneLoad(); return render(); }
     zoneSet(() => {
-      if (zone === 'clear') ZONE.picks = [];
+      if (zone === 'clear') ZONE.picks = []; else if (zone === 'all') ZONE.picks = CITIES.flatMap(c => areas(CITY.indexOf(c)));
       else if (all) { const l = areas(CITY.indexOf(all)), full = l.every(a => ZONE.picks.includes(a)); ZONE.picks = [...ZONE.picks.filter(a => !l.includes(a)), ...(full ? [] : l)]; }
       else ZONE.picks = ZONE.picks.includes(area) ? ZONE.picks.filter(a => a !== area) : [...ZONE.picks, area];
     });
     // 整頁重畫後，按鈕留在手指下方原來的位置。
     const now = $('zone'); if (!from && now) scrollBy(0, now.getBoundingClientRect().bottom - y);
-    (area && !from ? now?.querySelector(`.zl [data-area="${area}"]`) : all ? now?.querySelector(`[data-all="${all}"]`) : now?.querySelector('.zp button, summary'))?.focus({ preventScroll: true });
+    if (e.target.closest('path') && e.detail) return; // 用滑鼠或手指點地圖時不必移動焦點
+    (area && !from ? now?.querySelector(`.zl [data-area="${area}"],path[data-area="${area}"]`) : all ? now?.querySelector(`[data-all="${all}"]`) : now?.querySelector(zone ? `[data-zone=${zone === 'all' ? 'clear' : 'all'}]` : '.zp button,[data-zone=all]'))?.focus({ preventScroll: true });
   };
 }
 
