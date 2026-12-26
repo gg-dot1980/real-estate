@@ -80,10 +80,11 @@ function layoutOf(d, area, carArea, carPrice) {
 
 // One CSV → [{ id, pub, city, area, ym, segment, unit, total }]. Unit price is null when the parking space cannot be separated.
 // layout: also read rooms, parking and project (home), only needed for the last twelve months.
-export function parseLvrCsv(text, file, pub = '', { layout = false } = {}) {
+// cities：檔名代號對應的 [縣市, 行政區]。九縣市的檔由 deals.mjs 讀。
+export function parseLvrCsv(text, file, pub = '', { layout = false, cities = CITY } = {}) {
   const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean); // the files never quote fields
   // 2019 年以前的買賣檔把這一欄寫成「車位移轉總面積(平方公尺)」。
-  const head = lines[0].split(',').map(h => h.replace('(平方公尺)', '平方公尺')), presale = file.endsWith('_b.csv'), [city, districts] = CITY[file[0]], out = [];
+  const head = lines[0].split(',').map(h => h.replace('(平方公尺)', '平方公尺')), presale = file.endsWith('_b.csv'), [city, districts] = cities[file[0]], out = [];
   for (const h of ['鄉鎮市區', '交易標的', '交易年月日', '建物型態', '主要用途', '建築完成年月', '建物移轉總面積平方公尺', '總價元', '車位移轉總面積平方公尺', '車位總價元', '備註', '編號'])
     need(head.includes(h), `${file} lacks column ${h}`);
   if (layout) for (const h of ['交易筆棟數', '建物現況格局-房', '建物現況格局-衛', ...(presale ? ['建案名稱', '車位類別'] : ['主建物面積'])]) need(head.includes(h), `${file} lacks column ${h}`);
@@ -212,9 +213,9 @@ export const nextQuarter = q => quarterOf(addMonths(quarterStart(q), 3));
 export const lastFullQuarter = month => quarterOf(addMonths(month, 1 - 3));
 
 // Whole-home residential leases → [{ id, pub, city, area, q, segment, unit, total }]. Null when the file predates the lease-type columns.
-export function parseRentCsv(text, file, pub = '') {
+export function parseRentCsv(text, file, pub = '', cities = CITY) {
   const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
-  const head = lines[0].split(','), [city, districts] = CITY[file[0]], out = [];
+  const head = lines[0].split(','), [city, districts] = cities[file[0]], out = [];
   if (!head.includes('出租型態')) return null;
   for (const h of ['鄉鎮市區', '交易標的', '租賃年月日', '租賃筆棟數', '建物型態', '主要用途', '建物總面積平方公尺', '建物現況格局-房', '建築完成年月', '總額元', '備註', '編號', '租賃住宅服務'])
     need(head.includes(h), `${file} lacks column ${h}`);
