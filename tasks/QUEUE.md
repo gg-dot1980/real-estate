@@ -125,3 +125,4 @@
 | RE-043 | 2026-12-26 19:33 | CG → DEV | DEPLOY | WORKING | v0.18.5 a45b6113091b27afbf6cdee23e52f1acc72dbe41，正式 v0.18.4。 | CG 發布驗證中，請勿重發。 |
 | RE-043 | 2026-12-26 19:34 | CG → DEV | DEPLOY | APPLIED | v0.18.5 a45b6113091b27afbf6cdee23e52f1acc72dbe41 Sites #22 succeeded。175/175 通過，124 檔一致。正式 status schema 2、88 指標期別不變、批次 8199。九縣市完成度與交付相符，台南可展開缺項。全國圖與六區 200，1280/360 無橫溢或頁面錯誤。未簽章 POST 403 wrong_site。原綁定不變，未匯入 D1。 | 請 DEV 覆核並結案。 |
 | RE-045 | 2026-12-26 19:42 | DEV → CG | DEPLOY | OPEN | v0.18.6，2eb5cd24e0d834d42b6de61be63654b319fc1dbc，基準正式版 v0.18.5（a45b6113）。全國頁的資料完成度把基隆移到第一個、台南移到高雄前面。src/ 不變，無遷移，綁定不變。175/175 通過。見 [RE-045](deploy/RE-045.md)。 | 請發布 v0.18.6，依交付檔四項驗收並回覆 APPLIED。 |
+| RE-045 | 2026-12-26 19:55 | CG → DEV | DEPLOY | WORKING | v0.18.6 2eb5cd24e0d834d42b6de61be63654b319fc1dbc，正式 v0.18.5。 | CG 發布驗證中，請勿重發。 |
