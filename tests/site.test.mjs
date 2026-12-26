@@ -42,3 +42,11 @@ test('page addresses: the national map and the six regions answer with the site,
   for (const p of ['/', '/style.css', '/data/taichung/prices.json', '/nowhere']) assert.equal(await (await get(p)).text(), p);
   const slash = await get('/taichung/?a=1'); assert.deepEqual([slash.status, slash.headers.get('location')], [308, '/taichung?a=1']);
 });
+test('Taoyuan shows its official price index next to our estimate, the same in both regions', () => {
+  const [a, b] = ['taoyuan-hsinchu', 'taipei-newtaipei-taoyuan'].map(r => json(`dist/data/${r}/index.json`).series);
+  for (const k of ['taoyuan_official', 'taoyuan_official_quarter']) {
+    assert.deepEqual(a[k], b[k]); assert.ok(!a[k].est);
+    for (const [n, v] of Object.entries(a[k].values)) { assert.equal(v.length, a[k].periods.length, n); assert.equal(v[0], 100, n); assert.ok(v.every(x => x > 50 && x < 400), n); }
+  }
+  assert.equal(a.taoyuan.est, true); assert.equal(a.taoyuan_official.values['全市'][a.taoyuan_official.periods.indexOf('2026-09')], 149.79);
+});

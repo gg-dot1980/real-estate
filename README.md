@@ -13,7 +13,7 @@ CG 更新及驗收正式網站，同一排程每天 08:00、20:00 發布及驗�
 - 網址：/taiwan 是全國圖，只用來選分區。/taipei-newtaipei 雙北、/keelung-taipei-newtaipei 基北、/taipei-newtaipei-taoyuan 北桃、/taoyuan-hsinchu 桃竹、/taichung 台中、/tainan-kaohsiung 南高，頁面接在 # 後面（/taichung#types）。/ 會轉到 /taiwan；v0.17 以前的分享連結（/#overview）會開雙北的同一頁。
 - 六個分區用同一份程式。`web/app/` 是頁面程式，文字以雙北為準；`web/regions.json` 是分區與縣市；`web/cities.json` 是各縣市的房屋稅率、高價住宅門檻、社宅租金上限、官方造價與出處；`web/geo/` 是界線。改完執行 `node tools/site.mjs` 產生 `dist/`，**不要直接改 dist/ 的程式**，npm test 會檢查兩邊一致。
 - 這一版的頁面讀隨版資料 `dist/data/<分區>/*.json`，形狀和 /api/v1 的同名介面相同（prices-all 是 ?range=all，typeareas 是 types?area= 的合併檔），不讀 D1。所以每日排程匯入 D1 的新資料，要另外更新這些檔案並發版才會出現在頁面上。唯讀與維護介面照舊。
-- 各縣市缺少的資料：頁面、分頁與按鈕都保留，寫「資料不足」。沒有官方房價指數的縣市用本站推估的指數（實價登錄中古屋單價，行政區比重固定，2018 年平均＝100），標「推估」。
+- 各縣市缺少的資料：頁面、分頁與按鈕都保留，寫「資料不足」。沒有官方房價指數的縣市用本站推估的指數（實價登錄中古屋單價，行政區比重固定，2018 年平均＝100），標「推估」。桃園市另有地政局的官方指數（taoyuan_official 每月、taoyuan_official_quarter 每季，只含住宅大樓，2020-07 起，取自每月 15 日的統計月報表二十四、二十五，每月整組換新）：價格指數頁的數字用官方的，長期走勢與其他頁的計算仍用推估。
 - 沒有台北的分區，房價與租金的地圖用較低的分級（`LOW`）。行政區同名時（基隆與台北的中山區等）基隆加上縣市名。
 - 瀏覽器檢查：`npm run dev`，再執行 `node tests/ui.check.mjs --width 360`（或 1280）。
 
