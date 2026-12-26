@@ -74,7 +74,7 @@ export function appCode(region) {
 }
 
 // 全國頁的資料完成度：每個縣市看它所在的第一個分區，依固定順序列出，不隨百分比改變。[代號, 百分比, 沒有的項目, [部分有的項目, 說明]]
-const LISTED = ['taipei', 'newtaipei', 'taoyuan', 'keelung', 'hsinchu', 'hsinchucounty', 'taichung', 'tainan', 'kaohsiung'];
+const LISTED = ['keelung', 'taipei', 'newtaipei', 'taoyuan', 'hsinchu', 'hsinchucounty', 'taichung', 'tainan', 'kaohsiung'];
 export function completeness() {
   return LISTED.map(c => {
     const r = REGIONS.find(r => r.cities.includes(c)), geo = json(`web/geo/${r.key}.json`), n = r.cities.indexOf(c), files = {}, feed = f => files[f] ||= json(`dist/data/${r.key}/${f}.json`);
