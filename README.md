@@ -51,12 +51,22 @@ CG 更新及驗收正式網站，同一排程每天 08:00、20:00 發布及驗�
 - tools/sources.mjs：新北市地政局月報 PDF（i.land.ntpc.gov.tw/iland/images/YYYYMM.pdf，買賣移轉棟數統計表，每份含前月與當月兩欄）與臺北市地政局新聞稿（land.gov.taipei 新聞發布「N月臺北市房市交易量…」，全市交易件數、總額、住宅價格指數四類、行政區增減區數及前月比較值）的解析器。批號 live-<指標>-<期別>-<內容雜湊>，內容不變即冪等重放，數值變動才追加修訂版。
 - tools/fetch-sources.mjs：讀正式站已驗證期別，抓最新已公布文件及之後各期，經簽章介面匯入（站端驗區數、全市合計與範圍，不合格標 rejected 不覆蓋前版），同步預計／實際發布日；未公布、逾期或來源故障寫入 checks 並附 retry_at（下一個平日 17:30 台北時間）。--dry-run 只解析、--since YYYY-MM 回補歷史、--report 輸出非敏感執行紀錄。需 pdftotext（poppler-utils）。
 - 金鑰：RE_DEV_KEY_B64_ENV 指定存放 base64 PKCS8 DER 私鑰的環境變數名稱，私鑰不落地、不輸出；或沿用 RE_DEV_KEY_FILE。例：RE_BASE=https://站台 RE_DEV_KEY_B64_ENV=DC_READER_KEY node tools/fetch-sources.mjs --report run.json
-- 排程：DEV 雲端環境的排程任務於週一至五 17:12（台北時間）啟動新工作階段執行上列指令，目標 17:30 前完成首輪、17:50 前彙整缺口；有新期別、修訂或阻塞時才在 QUEUE 追加 DATA 列。發布行事曆為依歷史推估：新北次月 1–2 日、臺北資料月後第 3 個月下旬。
+- 排程：DEV 雲端環境的排程任務於週一至五 17:12（台北時間）啟動新工作階段執行上列指令，目標 17:30 前完成首輪、17:50 前彙整缺口；有新期別、修訂或阻塞時才在 QUEUE 追加 DATA 列，接著跑 tools/refresh-data.mjs 備好新版（見「隨版資料的自動更新」），經 Audi 同意才合併發布。發布行事曆為依歷史推估：新北次月 1–2 日、臺北資料月後第 3 個月下旬。
 - 臺北 12 區明細取自新聞稿附件「動態資訊重點整理」PDF（www-ws.gov.taipei，批次 source_url 記新聞稿頁、raw_summary 記附件網址），站端以新聞稿全市值核對 12 區合計。2026-08 起的版面可解析；更早期為無區名的長條圖，留缺不推估。行政區交易總額需站台 0.3.0（RE-004）才接受，抓取程式依 status.version 自動切換。
 - 新北舊檔分散在 images/、images/NEW/、images/地價科/ 三個資料夾，依序嘗試。2021-2026 版面有標題、無標題（2022 以前）、標題字距與相容字（2023-03）、欄名斷行（2023-10～12）四種，均以「棟數 棟數」欄名列定位第一張表。2024-12 三處皆無檔，留缺。
 - 新北可回補到 2018-12（取自 201901 檔的前月欄，--source ntpc --since 2019-01）。2020-07、2020-12 由次月檔的前月欄補上；images/NEW/202010.pdf 檔名有誤，內容是 2020-09（tools/sources.mjs 的 MISFILED）。2020-10、2020-11 找不到檔案，與 2024-12 同樣留缺。
 - 臺北年刊（地政統計年刊，land.gov.taipei 列表頁，PDF 在 www-ws.gov.taipei）：表十「建物所有權登記棟數」的「買賣」欄，指標 taipei_building_transfers（期別四位數年、12 區、全市合計核對；拍賣等另列不計）。與 taipei_transactions（實價登錄件數）口徑不同。站台 status 列出此指標後抓取程式才送年刊（--source yearbook，--since YYYY-MM 取其年）。涵蓋 2003 年起；2003～2013 年的 PDF 無法可靠抽出文字，數字由人工讀出放在 TAIPEI_YEARBOOK_READ（附頁碼、sha256），每年 12 區加總都等於表列合計。2001、2002 年沒有拍賣欄、繼承棟數只有 2003 年的三分之一左右，分類不同，不收錄。
 - 雲端環境的 Node fetch 須加 NODE_USE_ENV_PROXY=1 才走代理（否則 www-ws.gov.taipei 解析失敗）。
+
+## 隨版資料的自動更新（v0.18 起）
+
+- 頁面讀 `dist/data`，所以資料庫有新的一期之後，要重做資料檔、發一個新版，讀者才看得到。`tools/refresh-data.mjs` 做這件事，只改檔案，不匯入也不發布：NODE_USE_ENV_PROXY=1 node tools/refresh-data.mjs --base https://站台 --work 暫存資料夾 --release。沒有新數字時不改任何檔案；有新數字時重做六個分區的檔案、把版本號加一、更新「頁面更新」日期，並重跑 tools/site.mjs。
+- 順序：讀正式站 /api/v1/*（雙北與全國）→ tools/city-fetch.mjs（七個縣市）→ tools/city-extra.mjs（中央社會住宅、台南市各區買賣與拍賣）→ tools/city-feeds.mjs 產生其他五個分區 → 有新一季租約時跑 tools/rentkind-years.mjs → 有 tools/deals.mjs 時最後跑它。
+- 雙北以外五個分區的 `dist/data` 不要直接改，會被蓋掉，測試也會擋。改 `data/cities/<代號>.json`（一行一個數列：第一期、每期的值、每期的筆數）或 `data/cities/extra.json`（屋齡、都更、社宅、官方指數、房型格局，整份更換），再跑 node tools/refresh-data.mjs --offline。
+- tools/city-fetch.mjs 以雙北為準：雙北有新的一期、某縣市還沒有，才抓那個來源，並重讀最近幾期收錄修訂。它把 src/ 和 tools/ 複製到暫存資料夾，把「台北市」的位置換成該縣市後執行 fetch-sources.mjs --dry-run（tools/city-slot.mjs），所以篩選條件與核對規則和雙北相同。每條替換都要剛好對得上，改了抓取程式後 npm test 會指出要跟著改的地方。相同的檔案一次執行只下載一次。
+- 執行結果在 refresh.md 與 refresh.json。結束代碼 0 正常；2 有縣市或來源沒抓到（其他的照樣更新，該縣市那一期留空白）；3 有原來的數字不見了，要先查原因，不要發布。變動超過三成的數字會列出來，要逐一看是不是修訂。
+- 新竹市的來源沒有行政區：先看路名（tools/hsinchu-roads.json），再看地段（tools/hsinchu-sections.json），都判斷不出來的只算進全市。
+- 還要人工更新的（來源沒有固定網址或一年才一次）：桃園市官方房價指數（每月中旬，指數統計月報 PDF 的表 24、25，整個數列更換）、台南市官方房價指數（每月，PDF 附表 4-1，整個數列更換）、新竹市官方指數（每季）、桃園各區買賣移轉（每年）、桃園與台南屋齡、基隆與台南的各區地價調幅（每年 1 月）、房貸負擔率與房價所得比（每季，內政部 PDF）、台南各區買賣的年度資料集編號（每年 1 月，tools/city-extra.mjs 的 TAINAN）。
 
 ## 實價登錄房價（v0.5）
 
