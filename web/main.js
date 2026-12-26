@@ -62,7 +62,9 @@ async function nation() {
   by('reg').onfocusin = by('reg').onpointerover;
   by('reg').onclick = e => { const a = e.target.closest('a'); if (a) { city = ''; inPage(e, a.dataset.r); } };
   by('say').onclick = e => { const a = e.target.closest('a'); if (a) inPage(e, a.dataset.r); };
-  by('cover').innerHTML = COVER.map(([c, p, none, part]) => `<li><details><summary><b>${NAMES[c]}</b><span class="cb"><i style="width:${p}%"></i></span><em>${p}%</em></summary><div>${none.length + part.length ? '' : '<p>27 項都有。</p>'}${none.length ? `<p><b>還沒有</b>　${none.join('、')}</p>` : ''}${part.length ? `<p><b>只有部分</b>　${part.map(([n, why]) => `${n}（${why}）`).join('、')}</p>` : ''}</div></details></li>`).join('');
+  // 依六個分區分組，組內由北到南（COVER 的順序）。同一個縣市在幾個分區就出現幾次。
+  const row = ([c, p, none, part]) => `<li><details><summary><b>${NAMES[c]}</b><span class="cb"><i style="width:${p}%"></i></span><em>${p}%</em></summary><div>${none.length + part.length ? '' : '<p>27 項都有。</p>'}${none.length ? `<p><b>還沒有</b>　${none.join('、')}</p>` : ''}${part.length ? `<p><b>只有部分</b>　${part.map(([n, why]) => `${n}（${why}）`).join('、')}</p>` : ''}</div></details></li>`;
+  by('cover').innerHTML = REGIONS.map(r => `<h3>${r[1]}</h3><ul>${COVER.filter(x => r[2].includes(x[0])).map(row).join('')}</ul>`).join('');
   try { MAP ||= await fetch('data/nation.json' + V).then(r => r.ok ? r.json() : Promise.reject()); } catch { if (me === job) by('nm').textContent = '地圖暫時讀不到，請從分區名稱進入。'; return; }
   if (me !== job) return;
   const draw = (g, first) => g.c.map(([id, , d]) => id ? `<path d="${d}" data-c="${id}" ${first ? 'tabindex="0" role="button"' : ''} aria-label="${NAMES[id]}"/>` : `<path d="${d}"/>`).join('');
