@@ -37,9 +37,15 @@ async function crawl(region) {
   for (const p of ['buy', 'rent']) {
     at = `${region} ${p} 複選`; await page.evaluate(h => { location.hash = h; }, p); await page.waitForTimeout(300); await tap('#ancity [data-k="+"]'); await page.waitForTimeout(200);
     // 地圖是預設：每個範圍各看一次，點兩區再清除；全選與清除按鍵。
-    await tap('#zonehow [data-k=map]'); assert.equal(await page.locator('#zonemap path').count(), await page.evaluate(() => new Set([...document.querySelectorAll('#zonemap path')].map(x => x.dataset.area)).size));
-    for (let i = 0; i < await page.locator('#zoneview button').count(); i++) { await tap('#zoneview button', i); await look(); }
-    for (const i of [0, -1]) { await page.locator('#zonemap path').nth(i).dispatchEvent('click'); await page.waitForTimeout(700); await look(); }
+    await tap('#zonehow [data-k=map]'); assert.equal(await page.locator('#zonemap path[data-area]').count(), await page.evaluate(() => new Set([...document.querySelectorAll('#zonemap path[data-area]')].map(x => x.dataset.area)).size));
+    for (let i = 0, n = await page.locator('#zoneview button').count(); i < n; i++) {
+      await tap('#zoneview button', i); await look(); if (i === n - 1 || width < 500 && n === 5 && !i && region.includes('taipei')) continue; // 全圖和手機上三個縣市並排的「市區」太密，選單一縣市或放大後才有全部名稱
+      const lost = await page.evaluate(() => { const box = document.querySelector('#zonemap').getBoundingClientRect(), names = [...document.querySelectorAll('#zonemap text')].map(t => t.textContent); return [...document.querySelectorAll('#zonemap path[data-area]')].filter(e => { const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return x > box.x && x < box.right && y > box.y && y < box.bottom && !names.some(t => e.getAttribute('aria-label').includes(t)); }).map(e => e.dataset.area); });
+      if (lost.length) bad.add(`${at} 範圍 ${i} 沒有名稱 ${lost}`);
+    }
+    // 縮放：放大後範圍變小，縮到底就是整個分區。
+    const wide = () => page.locator('#zonemap').evaluate(e => +e.getAttribute('viewBox').split(' ')[2]), full = await wide(); await tap('#zonein'); assert.ok(await wide() < full * .7); await look(); await tap('#zoneout'); assert.ok(Math.abs(await wide() - full) < 1); assert.ok(await page.locator('#zoneout').isDisabled());
+    for (const i of [0, -1]) { await page.locator('#zonemap path[data-area]').nth(i).dispatchEvent('click'); await page.waitForTimeout(700); await look(); }
     assert.equal(await page.locator('#zonemap path[aria-pressed=true]').count(), 2); await tap('#zone [data-zone=all]'); await look(); assert.equal(await page.locator('#zonemap path[aria-pressed=false]').count(), 0); await tap('#zone [data-zone=clear]'); await look(); assert.equal(await page.locator('#zonemap path[aria-pressed=true]').count(), 0);
     await tap('#zonehow [data-k=list]');
     const cities = await page.locator('#zone details').count();
