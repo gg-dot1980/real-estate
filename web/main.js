@@ -1,6 +1,6 @@
 // 全國圖只負責選分區；選好後載入該分區的觀測站（app-<分區>.js，由 tools/site.mjs 產生）。
 // 正式站：/taiwan 是全國圖，/<分區>#<頁> 是分區裡的頁面。預覽（沒有 data-paths）：#taiwan、#<分區>/<頁>。
-const REGIONS = /*REGIONS*/[], NAMES = /*NAMES*/{};
+const REGIONS = /*REGIONS*/[], NAMES = /*NAMES*/{}, COVER = /*COVER*/[];
 const PATHS = 'paths' in document.documentElement.dataset && location.protocol.startsWith('http');
 const V = new URL(document.currentScript.src, location.href).search;
 const root = document.getElementById('root'), by = id => document.getElementById(id);
@@ -62,6 +62,7 @@ async function nation() {
   by('reg').onfocusin = by('reg').onpointerover;
   by('reg').onclick = e => { const a = e.target.closest('a'); if (a) { city = ''; inPage(e, a.dataset.r); } };
   by('say').onclick = e => { const a = e.target.closest('a'); if (a) inPage(e, a.dataset.r); };
+  by('cover').innerHTML = COVER.map(([c, p, none, part]) => `<li><details><summary><b>${NAMES[c]}</b><span class="cb"><i style="width:${p}%"></i></span><em>${p}%</em></summary><div>${none.length + part.length ? '' : '<p>27 項都有。</p>'}${none.length ? `<p><b>還沒有</b>　${none.join('、')}</p>` : ''}${part.length ? `<p><b>只有部分</b>　${part.map(([n, why]) => `${n}（${why}）`).join('、')}</p>` : ''}</div></details></li>`).join('');
   try { MAP ||= await fetch('data/nation.json' + V).then(r => r.ok ? r.json() : Promise.reject()); } catch { if (me === job) by('nm').textContent = '地圖暫時讀不到，請從分區名稱進入。'; return; }
   if (me !== job) return;
   const draw = (g, first) => g.c.map(([id, , d]) => id ? `<path d="${d}" data-c="${id}" ${first ? 'tabindex="0" role="button"' : ''} aria-label="${NAMES[id]}"/>` : `<path d="${d}"/>`).join('');
