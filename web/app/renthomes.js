@@ -3,7 +3,7 @@
 // 共用 start.js 的 dial、dialAt、refOf，app.js 的 f、ym、areas、group。補貼規則是人工整理，內政部修正時改 SUBSIDY。
 const RH_KINDS = [['room', '雅房'], ['suite', '分租套房'], ['one', '獨立套房或 1 房'], ['two', '2 房'], ['three', '3 房'], ['four', '4 房以上']];
 const RH = { kind: {}, add: false, people: 1, who: 'young', kids: 1, weak: 'none' }, RH_FEW = 30; // 不到幾筆要提醒
-const rhData = () => R?.kinds?.areas || null, rhName = k => RH_KINDS.find(x => x[0] === k)[1], rhCode = c => CITY.indexOf(c);
+const rhData = () => R?.kinds?.areas || null, rhName = k => RH_KINDS.find(x => x[0] === k)[1];
 
 // ---------- 租金補貼 ----------
 // 300 億元中央擴大租金補貼，內政部 2026 年 10 月 6 日修正的附表。grade 是第一、二、三級每月上限，far 是新北 11 個區。
@@ -31,13 +31,13 @@ function subsidyFor({ city, area = '', people, who, kids = 0, weak = 'none' }) {
 const subsidyReach = (budget, s) => Math.max(budget, Math.min(s.rent, budget + s.most));
 
 // ---------- 預算對照月租 ----------
-const rhMine = (c, area) => subsidyFor({ city: c, area, people: RH.people, who: RH.who, kids: RH.kids, weak: RH.weak });
+const rhMine = (c, area) => subsidyFor({ city: c === PICKED ? townOf(area) : c, area, people: RH.people, who: RH.who, kids: RH.kids, weak: RH.weak });
 const rhBudget = (c, area, add = RH.add) => { const v = dialAt('rent', c); return add ? subsidyReach(v, rhMine(c, area)) : v; };
 // 一種房型在各區：yes 過半的租約在預算內，some 只有較便宜的在預算內（至少四分之一），no 不容易。few 是不到 10 筆、不列的區。
 function rhSplit(c, kind, add) {
-  const out = { yes: [], some: [], no: [], few: 0 };
-  for (const a of areas(rhCode(c))) {
-    const x = rhData()[a]?.[kind]; if (!x) continue; if (x.length === 1) { out.few++; continue; }
+  const out = { yes: [], some: [], no: [], few: [] };
+  for (const a of zoneAreas(c)) {
+    const x = rhData()[a]?.[kind]; if (!x) continue; if (x.length === 1) { out.few.push(a); continue; }
     const [n, lo, mid, hi, ping] = x, b = rhBudget(c, a, add); out[b >= mid ? 'yes' : b >= lo ? 'some' : 'no'].push({ a, n, lo, mid, hi, ping, b });
   }
   for (const l of [out.yes, out.some, out.no]) l.sort((x, y) => x.mid - y.mid || (x.a < y.a ? -1 : 1));
@@ -52,6 +52,10 @@ function rhKind(c) {
 const rhNames = l => [...l].sort((x, y) => y.n - x.n).slice(0, 3).map(x => x.a).join('、'); // 租約最多的三區
 function rhSay(c, k, s) {
   const head = `每月 ${f(dialAt('rent', c))} 元${RH.add ? '加上補貼' : ''}找${/^\d/.test(rhName(k)) ? ' ' : ''}${rhName(k)}，`;
+  if (c === PICKED) {
+    const names = l => l.length > 4 ? `${rhNames(l)}等 ${l.length} 區` : l.map(x => x.a).join('、'), part = [[s.yes, '過半的租約在預算內'], [s.some, '要挑比較便宜的'], [s.no, '不容易租到']].filter(([l]) => l.length).map(([l, t]) => names(l) + t);
+    return head + (part.length ? part.join('；') + '。' : '所選的區都不到 10 筆租約，無法比較。');
+  }
   if (s.yes.length) return `${head}${c}有 ${s.yes.length} 區過半的租約在預算內，例如${rhNames(s.yes)}。${s.some.length ? `另外 ${s.some.length} 區要挑比較便宜的。` : ''}`;
   if (s.some.length) return `${head}只能挑比較便宜的，例如${rhNames(s.some)}。`;
   return `${head}${c}各區都不容易，可以看小一點的房型，或把預算調高。`;
@@ -60,13 +64,13 @@ function rhRows(l, max) {
   const at = v => (100 * Math.min(v, max) / max).toFixed(2);
   return l.map(x => `<div class="rh" role="img" aria-label="${x.a}，月租中位數 ${f(x.mid)} 元，中間一半在 ${f(x.lo)} 到 ${f(x.hi)} 元，${f(x.n)} 筆"><span>${x.a}</span><div><i class="${x.b >= x.mid ? 'yes' : x.b >= x.lo ? 'some' : ''}" style="left:${at(x.lo)}%;width:${(at(x.hi) - at(x.lo)).toFixed(2)}%"></i><s style="left:${at(x.mid)}%"></s><u style="left:${at(x.b)}%"></u></div><b>${f(x.mid)}</b><em>${f(x.n)} 筆${x.n < RH_FEW ? '＊' : ''}</em></div>`).join('');
 }
-function rhList(s) {
-  const all = [...s.yes, ...s.some, ...s.no]; if (!all.length) return '<p>這種房型各區都不到 10 筆租約，無法比較。</p>';
+function rhList(s, picked) {
+  const all = [...s.yes, ...s.some, ...s.no]; if (!all.length) return '<p>這種房型在這些行政區都不到 10 筆租約，無法比較。</p>';
   const max = Math.max(...all.map(x => x.hi)) * 1.04, part = (t, l) => l.length ? `<h4>${t}（${l.length} 區）</h4>${rhRows(l, max)}` : '', ping = all.filter(x => x.ping).map(x => x.ping);
   const axis = '<div class="rh h"><span></span><span></span><b>中位數</b><em>租約</em></div>';
   return `<div class="key rhk"><span><i class="yes"></i>過半在預算內</span><span><i class="some"></i>要挑便宜的</span><span><i class="no"></i>不容易</span><span><s></s>月租中位數</span><span><u></u>${RH.add ? '預算加補貼' : '你的預算'}</span></div>${axis}${part('過半的租約在預算內', s.yes)}${part('只有比較便宜的在預算內', s.some)}`
-    + (s.no.length ? `<details class="more" data-rhno${s.yes.length + s.some.length ? '' : ' open'}><summary>不容易租到的 ${s.no.length} 區</summary>${rhRows(s.no, max)}</details>` : '')
-    + `<p class="mute">橫條是中間一半租約的月租範圍，單位是元。${ping.length ? `坪數多在 ${Math.min(...ping)} 到 ${Math.max(...ping)} 坪，各區不同。` : ''}${all.some(x => x.n < RH_FEW) ? `＊不到 ${RH_FEW} 筆，參考性較低。` : ''}${s.few ? `不到 10 筆的 ${s.few} 區不列。` : ''}</p>`;
+    + (s.no.length ? `<details class="more" data-rhno${s.yes.length + s.some.length && !picked ? '' : ' open'}><summary>不容易租到的 ${s.no.length} 區</summary>${rhRows(s.no, max)}</details>` : '')
+    + `<p class="mute">橫條是中間一半租約的月租範圍，單位是元。${ping.length ? `坪數多在 ${Math.min(...ping)} 到 ${Math.max(...ping)} 坪，各區不同。` : ''}${all.some(x => x.n < RH_FEW) ? `＊不到 ${RH_FEW} 筆，參考性較低。` : ''}${s.few.length ? `不到 10 筆的${s.few.length > 5 ? ` ${s.few.length} 區` : s.few.join('、')}不列。` : ''}</p>`;
 }
 
 // ---------- 畫面 ----------
@@ -76,24 +80,30 @@ const rhPick = (id, name, list, now) => `<label>${name}<select id="${id}">${list
 const rhHasKids = () => RH.who === 'kids' || RH.who === 'baby';
 const rhForm = () => rhPick('rhpeople', '家庭人數', [1, 2, 3, 4, 5, 6].map(n => [n, `${n} 人`]), RH.people) + rhPick('rhwho', '家庭狀況', RH.people === 1 ? RH_WHO.solo : RH_WHO.more, RH.who)
   + (rhHasKids() ? rhPick('rhkids', '未成年子女（含胎兒）', Array.from({ length: RH.people - 1 }, (_, i) => [i + 1, `${i + 1} 名`]), RH.kids) : '') + rhPick('rhweak', '弱勢身分', RH_WEAK, RH.weak);
-function rhSubsidy(c, kind) {
-  const s = rhMine(c, ''), FAR = SUBSIDY.far[c], far = FAR ? rhMine(c, FAR[0]) : null, budget = dialAt('rent', c), a = rhSplit(c, kind, false).yes.length, b = rhSplit(c, kind, true).yes.length;
-  return `<p class="verdict">每月最多補貼 ${f(s.most)} 元${far ? `，${FAR.slice(0, 2).join('、')}等 ${FAR.length} 個較遠的區是 ${f(far.most)} 元` : ''}。</p><p>${budget >= s.rent ? `月租超過 ${f(s.rent)} 元就不能申請，所以這個預算加上補貼也不會變多。` : b > a ? `加上補貼，${rhName(kind)}過半租得到的區從 ${a} 個變成 ${b} 個。` : `加上補貼，${rhName(kind)}過半租得到的區還是 ${a} 個。`}</p>
-<ul class="rhc"><li>每人每月平均所得低於 ${f(s.income)} 元${RH.people > 1 ? `，${RH.people} 人合計一年低於 ${f(Math.floor(s.income * 12 * RH.people / 1e3) / 10)} 萬元` : `，一年低於 ${f(Math.floor(s.income * 12 / 1e3) / 10)} 萬元`}</li><li>月租不超過 ${f(s.rent)} 元，補貼也不會超過實際租金</li><li>全家都沒有自己的房子</li><li>租的是合法住宅，房東不是家人或直系親屬</li></ul>`;
+// 補貼金額相同的區放在一起：[名稱, 補貼上限與條件]。整個縣市時分成一般和較遠的區，複選時只列所選的區所在的。
+function rhGrades(c) {
+  const out = []; for (const n of zoneCities(c)) { const far = SUBSIDY.far[n] || [], mine = zoneAreas(c).filter(a => townOf(a) === n), isFar = mine.filter(a => far.includes(a)); if (isFar.length < mine.length) out.push([n, rhMine(n, '')]); if (isFar.length) out.push([c === PICKED ? isFar.join('、') : `${isFar.slice(0, 2).join('、')}等 ${isFar.length} 個較遠的區`, rhMine(n, isFar[0])]); }
+  return out;
 }
-const rhReady = c => !!rhData()?.[c];
+function rhSubsidy(c, kind) {
+  const list = rhGrades(c), each = zoneCities(c).map(n => [n, rhMine(n, '')]), budget = dialAt('rent', c), a = rhSplit(c, kind, false).yes.length, b = rhSplit(c, kind, true).yes.length, one = each.length === 1;
+  const per = fn => one ? fn(each[0][1]) : each.map(([n, s]) => `${n} ${fn(s)}`).join('、'), year = s => `${f(Math.floor(s.income * 12 * RH.people / 1e3) / 10)} 萬元`;
+  return `<p class="verdict">每月最多補貼${list.length > 1 && !one ? '：' : ' '}${list.map(([n, s], i) => `${one && !i ? '' : n + (one ? '是 ' : ' ')}${f(s.most)} 元`).join(one ? '，' : '、')}。</p><p>${each.every(([, s]) => budget >= s.rent) ? `月租超過${one ? ' ' : ''}${per(s => f(s.rent) + ' 元')}就不能申請，所以這個預算加上補貼也不會變多。` : b > a ? `加上補貼，${rhName(kind)}過半租得到的區從 ${a} 個變成 ${b} 個。` : `加上補貼，${rhName(kind)}過半租得到的區還是 ${a} 個。`}</p>
+<ul class="rhc"><li>每人每月平均所得低於${one ? ' ' : ''}${per(s => f(s.income) + ' 元')}，${RH.people > 1 ? `${RH.people} 人合計` : ''}一年低於${one ? ' ' : ''}${per(year)}</li><li>月租不超過${one ? ' ' : ''}${per(s => f(s.rent) + ' 元')}，補貼也不會超過實際租金</li><li>全家都沒有自己的房子</li><li>租的是合法住宅，房東不是家人或直系親屬</li></ul>`;
+}
+const rhReady = c => zoneCities(c).some(n => rhData()?.[n]);
 function rentFind(c) {
   if (!rhReady(c)) return '';
-  const K = R.kinds, extra = RH_REF[c] || ['其他加碼', `${c}有沒有另外的租金補貼，資料不足，請向市府或縣府確認`];
-  return group('用預算找房', `<p>拖動每月預算，看${c}哪些行政區租得到。預算是房租，水電另計。</p>${dial('rent', c)}<div class="lay rhl" id="rhkinds" role="group" aria-label="房型"></div><p class="mute">區數是過半租約在預算內的行政區，點房型看各區。</p><p class="verdict" id="rhsay" aria-live="polite"></p><div id="rhlist"></div>
+  const K = R.kinds, extra = zoneCities(c).map(n => RH_REF[n] || ['其他加碼', `${n}有沒有另外的租金補貼，資料不足，請向市府或縣府確認`]);
+  return group('用預算找房', `<p>拖動每月預算，看${c === PICKED ? '所選的' : c + '哪些'}行政區${c === PICKED ? '租不租得到' : '租得到'}。預算是房租，水電另計。</p>${dial('rent', c)}<div class="lay rhl" id="rhkinds" role="group" aria-label="房型"></div><p class="mute">區數是過半租約在預算內的行政區，點房型看各區。</p><p class="verdict" id="rhsay" aria-live="polite"></p><div id="rhlist"></div>
 <h3 class="rhs">你可能領到的租金補貼</h3><p>中央的租金補貼，2027 年度 1 月 1 日開始受理。選你的情況，看每月最多領多少。</p><div class="fm rhf" id="rhform">${rhForm()}</div><div id="rhsub" aria-live="polite"></div><label class="rhadd"><input type="checkbox" id="rhadd"${RH.add ? ' checked' : ''}>把補貼加進上面的預算</label>
-<details class="more"><summary>資料怎麼來，和補貼的依據</summary><div class="start"><p>月租是實價登錄 ${ym(K.from)}到 ${ym(K.to)}簽的租約，房東或仲介申報的才有，不是現在招租的物件。月租可能含管理費、網路費或車位。獨立套房和整戶不含社會住宅、包租和轉租；雅房和分租套房包含業者轉租給租客的租約。</p><p>補貼是上限的試算，實際資格和金額由政府核定。同時符合幾種加碼時，只用最高的一種。新生兒的倍數依未成年子女總數計算，是本站對附表的解讀。家庭人數只算本人、配偶、未成年子女（含胎兒）和受監護的人。</p><p>符合資格的人也可以申請社會住宅包租代管，租金通常比市價低，但不能和租金補貼同時領。</p><div class="refs">${[RH_REF.rule, RH_REF.open, extra].filter(Boolean).map(refOf).join('')}</div></div></details>`);
+<details class="more"><summary>資料怎麼來，和補貼的依據</summary><div class="start"><p>月租是實價登錄 ${ym(K.from)}到 ${ym(K.to)}簽的租約，房東或仲介申報的才有，不是現在招租的物件。月租可能含管理費、網路費或車位。獨立套房和整戶不含社會住宅、包租和轉租；雅房和分租套房包含業者轉租給租客的租約。</p><p>補貼是上限的試算，實際資格和金額由政府核定。同時符合幾種加碼時，只用最高的一種。新生兒的倍數依未成年子女總數計算，是本站對附表的解讀。家庭人數只算本人、配偶、未成年子女（含胎兒）和受監護的人。</p><p>符合資格的人也可以申請社會住宅包租代管，租金通常比市價低，但不能和租金補貼同時領。</p><div class="refs">${[RH_REF.rule, RH_REF.open, ...extra].map(refOf).join('')}</div></div></details>`);
 }
 function rentFindDraw(c) {
   if (!document.getElementById('rhlist')) return;
   const kind = rhKind(c), s = rhSplit(c, kind), box = $('rhlist'), opened = box.querySelector('[data-rhno]')?.open && box.dataset.kind === c + kind;
   $('rhkinds').innerHTML = RH_KINDS.map(([k, name]) => { const x = rhSplit(c, k), n = rhAll(x); return `<button type="button" data-kind="${k}" aria-pressed="${k === kind}"><b>${name}</b><span>${x.yes.length} 區</span><i style="width:${n ? 100 * x.yes.length / n : 0}%"></i></button>`; }).join('');
-  $('rhsay').textContent = rhSay(c, kind, s); box.innerHTML = rhList(s); box.dataset.kind = c + kind; if (opened && box.querySelector('[data-rhno]')) box.querySelector('[data-rhno]').open = true;
+  $('rhsay').textContent = rhSay(c, kind, s); box.innerHTML = rhList(s, c === PICKED); box.dataset.kind = c + kind; if (opened && box.querySelector('[data-rhno]')) box.querySelector('[data-rhno]').open = true;
   $('rhsub').innerHTML = rhSubsidy(c, kind);
   $('rhkinds').onclick = e => { const k = e.target.closest('[data-kind]')?.dataset.kind; if (!k) return; RH.kind[c] = k; rentFindDraw(c); $('rhkinds').querySelector(`[data-kind="${k}"]`).focus({ preventScroll: true }); };
   $('rhadd').onchange = e => { RH.add = e.target.checked; rentFindDraw(c); };
@@ -104,4 +114,4 @@ function rentFindDraw(c) {
   };
 }
 // 下載檔：每區每種房型的月租範圍，不受預算影響。
-const rentFindRows = c => rhReady(c) ? [['行政區', '房型', '租約筆數', '月租 25%', '月租中位數', '月租 75%', '坪數中位數', '期間'], ...areas(rhCode(c)).flatMap(a => RH_KINDS.filter(([k]) => rhData()[a]?.[k]?.length > 1).map(([k, name]) => { const [n, lo, mid, hi, ping] = rhData()[a][k]; return [a, name, n, lo, mid, hi, ping ?? '', `${R.kinds.from} 到 ${R.kinds.to}`]; })), []] : [];
+const rentFindRows = c => rhReady(c) ? [['行政區', '房型', '租約筆數', '月租 25%', '月租中位數', '月租 75%', '坪數中位數', '期間'], ...zoneAreas(c).flatMap(a => RH_KINDS.filter(([k]) => rhData()[a]?.[k]?.length > 1).map(([k, name]) => { const [n, lo, mid, hi, ping] = rhData()[a][k]; return [a, name, n, lo, mid, hi, ping ?? '', `${R.kinds.from} 到 ${R.kinds.to}`]; })), []] : [];
